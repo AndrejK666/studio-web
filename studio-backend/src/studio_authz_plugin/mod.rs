@@ -480,19 +480,6 @@ impl Service {
         }
     }
 
-    /// The subject the artifact sync's OAuth client resolves to, or `None`
-    /// when this deployment configures no client (then nobody is the sync).
-    ///
-    /// Looked up per request rather than held: studio-artifact-ingest
-    /// publishes it in its REST phase, after this gear has initialized.
-    async fn mirror_sync_subject(&self) -> Option<Uuid> {
-        let identity = self
-            .hub
-            .get::<crate::artifact_ingest::sdk::MirrorSyncIdentity>()
-            .ok()?;
-        identity.subject_id().await
-    }
-
     /// [`Self::read_access_config`] through the cache. An unreadable answer is
     /// never kept: it means "ask again", and keeping it would deny for the
     /// whole window after account-management recovered.
@@ -761,26 +748,23 @@ const MIRROR_RESOURCE_PREFIX: &str = "github_mirror.";
 /// list is refused to everybody, the sync included, until it is looked at.
 const MIRROR_ACTIONS: [&str; 4] = ["list", "get", "upsert", "sync"];
 
-/// The subject type the identity provider's client-credentials exchange gives
-/// a service (`s2s_oauth.default_subject_type` in every profile).
-const SERVICE_SUBJECT_TYPE: &str = "gts.cf.core.security.subject_service.v1~";
+/// Who the artifact sync is to the mirror (#1095): one fixed service subject,
+/// which studio-artifact-ingest calls the mirror as, in-process, in the
+/// organization's tenant. No identity provider issues it and no token carries
+/// it, so a person cannot present it.
+use crate::artifact_ingest::sdk::{MIRROR_SYNC_SUBJECT_ID, SERVICE_SUBJECT_TYPE};
 
 fn is_mirror_resource(resource_type: &str) -> bool {
     resource_type.starts_with(MIRROR_RESOURCE_PREFIX)
 }
 
-/// Could this caller be the artifact sync at all, before asking who the sync
-/// is?
-///
-/// A service subject, or one with no type: the sync's token reaches the mirror
-/// through the gateway, whose JWT mapping reads no subject-type claim, so the
-/// type the exchange gave it is not there any more. A subject typed as a user,
-/// or as anything else, is not the sync whoever it is.
+/// Could this caller be the artifact sync at all: a subject typed as a
+/// service, asking for an action the mirror has. The sync calls the mirror
+/// in-process with that type set (#1095), so an untyped subject, a user, or
+/// anything else is not the sync whoever it is.
 fn could_be_the_sync(request: &EvaluationRequest) -> bool {
-    matches!(
-        request.subject.subject_type.as_deref(),
-        None | Some(SERVICE_SUBJECT_TYPE)
-    ) && MIRROR_ACTIONS.contains(&request.action.name.as_str())
+    request.subject.subject_type.as_deref() == Some(SERVICE_SUBJECT_TYPE)
+        && MIRROR_ACTIONS.contains(&request.action.name.as_str())
 }
 
 /// What the PDP answers for a GitHub mirror resource.
@@ -794,13 +778,10 @@ enum MirrorDecision {
 
 /// The mirror reads GitHub with the platform's credential, so what it holds
 /// is not any one person's to read or to refresh: only the artifact sync, as
-/// the OAuth client studio-artifact-ingest is configured with, reaches it.
-/// A person is refused whatever their roles or token scopes.
-///
-/// `sync` is the subject that client's token resolves to; `None` when there is
-/// no client or it cannot be resolved, and then nobody is the sync.
-fn decide_mirror(request: &EvaluationRequest, sync: Option<Uuid>) -> MirrorDecision {
-    if could_be_the_sync(request) && sync == Some(request.subject.id) {
+/// [`MIRROR_SYNC_SUBJECT_ID`], reaches it. A person is refused whatever their
+/// roles or token scopes.
+fn decide_mirror(request: &EvaluationRequest) -> MirrorDecision {
+    if could_be_the_sync(request) && request.subject.id == MIRROR_SYNC_SUBJECT_ID {
         MirrorDecision::Clamp
     } else {
         MirrorDecision::Deny
@@ -938,14 +919,7 @@ impl AuthZResolverPluginClient for Service {
                     .await);
             }
             Plan::Mirror(tid) => {
-                // Resolving the sync's identity may cost an exchange with the
-                // identity provider, so only a caller who could be it asks.
-                let sync = if could_be_the_sync(&request) {
-                    self.mirror_sync_subject().await
-                } else {
-                    None
-                };
-                return Ok(match decide_mirror(&request, sync) {
+                return Ok(match decide_mirror(&request) {
                     MirrorDecision::Clamp => {
                         let tids = self.reachable_tenants(&request, tid).await;
                         tenant_clamp(&request, &tids)
@@ -1776,8 +1750,8 @@ mod tests {
         "github_mirror.artifact",
     ];
 
-    /// The subject the sync's OAuth client resolves to.
-    const SYNC: Uuid = Uuid::from_u128(0x5c);
+    /// The artifact sync's fixed service subject (#1095).
+    const SYNC: Uuid = MIRROR_SYNC_SUBJECT_ID;
 
     fn mirror_request(resource_type: &str, action: &str) -> EvaluationRequest {
         let mut r = request(resource_type);
@@ -1785,13 +1759,11 @@ mod tests {
         r
     }
 
-    /// The sync's call as the gateway sees it: the client's subject, with no
-    /// type (the gateway maps no subject-type claim) or typed as a service
-    /// (the client-credentials exchange).
-    fn from_the_sync(resource_type: &str, action: &str, typed: bool) -> EvaluationRequest {
+    /// The sync's in-process call: its fixed subject, typed as a service.
+    fn from_the_sync(resource_type: &str, action: &str) -> EvaluationRequest {
         let mut r = mirror_request(resource_type, action);
         r.subject.id = SYNC;
-        r.subject.subject_type = typed.then(|| SERVICE_SUBJECT_TYPE.to_string());
+        r.subject.subject_type = Some(SERVICE_SUBJECT_TYPE.to_string());
         r
     }
 
@@ -1824,7 +1796,7 @@ mod tests {
                 req.context.token_scopes = vec!["*".to_string()];
                 assert!(!could_be_the_sync(&req));
                 assert_eq!(
-                    decide_mirror(&req, Some(SYNC)),
+                    decide_mirror(&req),
                     MirrorDecision::Deny,
                     "{resource_type}/{action}"
                 );
@@ -1832,7 +1804,7 @@ mod tests {
                     req.subject.id = SYNC;
                     req.subject.subject_type = Some(person.to_string());
                     assert_eq!(
-                        decide_mirror(&req, Some(SYNC)),
+                        decide_mirror(&req),
                         MirrorDecision::Deny,
                         "a {person} subject is a person, whatever its id"
                     );
@@ -1841,39 +1813,43 @@ mod tests {
         }
     }
 
-    /// The artifact sync, as its configured client, is allowed — with the
-    /// tenant clamp, not more.
+    /// The artifact sync, as its fixed service identity, is allowed — with
+    /// the tenant clamp, not more.
     #[test]
     fn the_sync_identity_is_allowed_every_mirror_resource_and_action() {
         for resource_type in MIRROR_RESOURCES {
             for action in MIRROR_ACTIONS {
-                for typed in [false, true] {
-                    let req = from_the_sync(resource_type, action, typed);
-                    assert!(could_be_the_sync(&req));
-                    assert_eq!(
-                        decide_mirror(&req, Some(SYNC)),
-                        MirrorDecision::Clamp,
-                        "{resource_type}/{action}, typed: {typed}"
-                    );
-                }
+                let req = from_the_sync(resource_type, action);
+                assert!(could_be_the_sync(&req));
+                assert_eq!(
+                    decide_mirror(&req),
+                    MirrorDecision::Clamp,
+                    "{resource_type}/{action}"
+                );
             }
         }
     }
 
-    /// Another service is not the sync, nobody is when no client is
-    /// configured, and an action the mirror did not have is refused to all.
+    /// Another service is not the sync, nor is the sync's id without the
+    /// service type (the gateway path that sent it untyped is gone, #1095),
+    /// nor the task worker's plain `service` type; and an action the mirror
+    /// did not have is refused to all.
     #[test]
-    fn only_the_configured_client_and_a_known_action_pass() {
-        let mut other = from_the_sync("github_mirror.issue", "list", true);
+    fn only_the_sync_identity_and_a_known_action_pass() {
+        let mut other = from_the_sync("github_mirror.issue", "list");
         other.subject.id = Uuid::from_u128(0x0c1);
-        assert_eq!(decide_mirror(&other, Some(SYNC)), MirrorDecision::Deny);
+        assert_eq!(decide_mirror(&other), MirrorDecision::Deny);
 
-        let sync = from_the_sync("github_mirror.sync", "sync", true);
-        assert_eq!(decide_mirror(&sync, None), MirrorDecision::Deny);
+        for subject_type in [None, Some("service")] {
+            let mut untyped = from_the_sync("github_mirror.sync", "sync");
+            untyped.subject.subject_type = subject_type.map(str::to_string);
+            assert!(!could_be_the_sync(&untyped), "{subject_type:?}");
+            assert_eq!(decide_mirror(&untyped), MirrorDecision::Deny);
+        }
 
-        let unknown = from_the_sync("github_mirror.repo", "delete", true);
+        let unknown = from_the_sync("github_mirror.repo", "delete");
         assert!(!could_be_the_sync(&unknown));
-        assert_eq!(decide_mirror(&unknown, Some(SYNC)), MirrorDecision::Deny);
+        assert_eq!(decide_mirror(&unknown), MirrorDecision::Deny);
     }
 
     /// Only the mirror's own family is caught: a Studio type whose name
