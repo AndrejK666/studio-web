@@ -93,18 +93,24 @@ impl GitProxy {
 }
 
 impl GitProxy {
-    /// Record how a desktop's clone or fetch of a project source went, for
+    /// Record how a desktop's or a session's clone or fetch went, for
     /// the project's Sources tab (#1071). In the background and best effort:
     /// `git` is not kept waiting on it, and a deployment where
     /// studio-artifact-ingest keeps no clone status records nothing.
-    fn note_clone(&self, project_id: Uuid, clone_url: &str, failure: Option<CloneFailure>) {
+    fn note_clone(
+        &self,
+        channel: CloneChannel,
+        project_id: Uuid,
+        clone_url: &str,
+        failure: Option<CloneFailure>,
+    ) {
         let Ok(outcomes) = self.hub.get::<dyn CloneOutcomes>() else {
             return;
         };
         let clone_url = clone_url.to_owned();
         let outcome = match failure {
-            Some(failure) => CloneOutcome::failed(CloneChannel::Desktop, failure),
-            None => CloneOutcome::cloned(CloneChannel::Desktop),
+            Some(failure) => CloneOutcome::failed(channel, failure),
+            None => CloneOutcome::cloned(channel),
         };
         tokio::spawn(async move {
             if let Err(error) = outcomes.record(project_id, &clone_url, outcome).await {
@@ -331,10 +337,7 @@ async fn list_sources(
     let items: Vec<GitSourceDto> = found
         .into_iter()
         .map(|s| GitSourceDto {
-            clone_path: format!(
-                "/studio-git/v1/workspaces/{workspace_id}/sources/{}",
-                s.name
-            ),
+            clone_path: sources::source_path(workspace_id, &s.name),
             authenticated: s.token_ref.is_some(),
             name: s.name,
             branch: s.branch,
@@ -364,8 +367,66 @@ pub(crate) fn refuse(status: StatusCode, message: &str) -> Response {
     response
 }
 
-async fn authenticate(proxy: &GitProxy, headers: &HeaderMap) -> Result<SecurityContext, Response> {
-    authenticate_member(proxy.authn.as_ref(), headers).await
+/// Who a protocol request on `workspace_id` comes from: a container session
+/// presenting the credential minted for it at launch (#1095), acting for its
+/// own workspace only, or else a member with their Studio token.
+/// For a session, also the sources beyond its project's that its launch
+/// recorded (the workspace root, the gear corpus); a member has none. The
+/// channel is where a clone's outcome is said to come from (#1071).
+async fn authenticate(
+    proxy: &GitProxy,
+    headers: &HeaderMap,
+    workspace_id: Uuid,
+) -> Result<(SecurityContext, Vec<Source>, CloneChannel), Response> {
+    let presented = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok());
+    if let Some(token) = sources::presented_token(presented)
+        && sources::looks_like_session_credential(&token)
+        && let Ok(sessions) = proxy
+            .hub
+            .get::<dyn crate::studio_session::sdk::SessionGitAccessV1>()
+        && let Some(access) = sessions.resolve_git_proxy_token(&token).await
+    {
+        let identity = access.identity;
+        return sources::session_context(&identity, workspace_id)
+            .map(|ctx| (ctx, access.extra_sources, CloneChannel::IdeSession))
+            .ok_or_else(|| {
+                tracing::warn!(session = %identity.session_id, %workspace_id, "studio-git: a session asked for another workspace; refused");
+                refuse(
+                    StatusCode::NOT_FOUND,
+                    "No such workspace, or you are not a member of it.",
+                )
+            });
+    }
+    authenticate_member(proxy.authn.as_ref(), headers)
+        .await
+        .map(|ctx| (ctx, Vec::new(), CloneChannel::Desktop))
+}
+
+impl GitProxy {
+    /// Whether the organization may lend the key `reference` names to a
+    /// session's extra source (#1095): a connection of the organization, one
+    /// of its workspaces or projects must hold it, the same rule a repository
+    /// sync and a project source follow.
+    async fn extra_key(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        reference: &str,
+    ) -> sources::ExtraKey {
+        let Some(connectors) = self.connectors.get() else {
+            return sources::ExtraKey::Unavailable;
+        };
+        match connectors
+            .ensure_secret_owned(ctx, workspace_id, workspace_id, reference)
+            .await
+        {
+            Ok(Some(_)) => sources::ExtraKey::Owned,
+            Ok(None) => sources::ExtraKey::Unknown,
+            Err(refused) => sources::ExtraKey::NotOwned(refused.holder),
+        }
+    }
 }
 
 /// The member a Git request comes from: the Studio token it carries (see
@@ -405,31 +466,46 @@ async fn forward(
     service: Service,
     request: Request,
 ) -> Response {
-    let ctx = match authenticate(proxy, request.headers()).await {
-        Ok(ctx) => ctx,
+    let (ctx, extras, channel) = match authenticate(proxy, request.headers(), workspace_id).await {
+        Ok(found) => found,
         Err(response) => return response,
     };
-    let Some(found) = proxy.sources(&ctx, workspace_id).await else {
+    let Some(project) = proxy.sources(&ctx, workspace_id).await else {
         return refuse(
             StatusCode::NOT_FOUND,
             "No such workspace, or you are not a member of it.",
         );
     };
-    let Some(found) = found.into_iter().find(|s| s.name == source) else {
+    let Some((found, extra)) = sources::pick(project, extras, source) else {
         return refuse(
             StatusCode::NOT_FOUND,
             "The workspace has no Git source by that name.",
         );
     };
-    // A clone or fetch says how it went on the project's Sources tab (#1071);
-    // a push does not, and neither does the pack after a served `info/refs`,
-    // which already said "cloned".
+    // A clone or fetch says how it went on the project's Sources tab (#1071),
+    // a session's as well as a desktop's (#1095): every session clone comes
+    // here, the root and the sources its launch added included. A push does
+    // not, and neither does the pack after a served `info/refs`, which
+    // already said "cloned".
     let fetches = service == Service::UploadPack;
     let note = |failure: Option<CloneFailure>| {
         if fetches && (failure.is_some() || protocol_path == "info/refs") {
-            proxy.note_clone(workspace_id, &found.url, failure);
+            proxy.note_clone(channel, workspace_id, &found.url, failure);
         }
     };
+    // A session's own extra lends a key only when the organization's
+    // connection holds it; otherwise the clone fails and says why, rather
+    // than going upstream anonymously or with someone else's key.
+    if extra && let Some(reference) = found.token_ref.as_deref() {
+        let verdict = proxy.extra_key(&ctx, workspace_id, reference).await;
+        if let Some((status, text)) = sources::extra_key_refusal(verdict) {
+            tracing::warn!(%workspace_id, source, ?verdict, "studio-git: a session's source names a key the organization does not hold; refused");
+            if let Some(cause) = sources::extra_key_cause(verdict) {
+                note(Some(CloneFailure::new(cause)));
+            }
+            return refuse(status, &text);
+        }
+    }
     // Never as the platform: a source connected through a connection held
     // above the project's organization is not proxied, neither with that
     // token nor without it.

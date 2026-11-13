@@ -121,8 +121,11 @@ pub struct RepoSpecDto {
     pub target: Option<String>,
     #[serde(default)]
     pub branch: Option<String>,
-    /// credstore secret reference with a PAT for private repos. Resolved
-    /// server-side; the token value never travels through this API.
+    /// credstore reference of the key for a source that is not the project's.
+    /// Never resolved into the session (#1095): the source is cloned through
+    /// Studio's Git proxy, which attaches the key only when a connection of
+    /// the organization holds this reference, and refuses the clone, saying
+    /// why, when not. A project source's key comes from its config instead.
     #[serde(default)]
     pub token_ref: Option<String>,
 }
@@ -145,7 +148,10 @@ pub struct CreateSessionRequest {
     pub root_repo_url: Option<String>,
     #[serde(default)]
     pub root_branch: Option<String>,
-    /// credstore secret reference with a PAT for the workspace repository.
+    /// credstore reference of the key for the workspace repository. Never
+    /// resolved into the session (#1095): the root is cloned through Studio's
+    /// Git proxy, which attaches the key only when a connection of the
+    /// organization holds this reference.
     #[serde(default)]
     pub root_token_ref: Option<String>,
     /// Sources beyond the project's own. The project's repositories are read
@@ -208,10 +214,13 @@ fn to_dto(svc: &SessionService, s: Session) -> SessionDto {
 
 /* ── Handlers ── */
 
-/// Record what a launch knows about its project sources' clones (#1071), in
-/// the background and best effort: the launch does not wait on it, and a
-/// deployment where studio-artifact-ingest keeps no clone status records
-/// nothing.
+/// Record what a launch knows for certain about its project sources' clones
+/// (#1071): since #1095 a source the Git proxy will refuse, and the end of
+/// an earlier session's failure for the rest
+/// ([`super::launch_sources::LaunchClone`]); the proxy records every clone
+/// itself. In the background and best effort: the launch does not wait on
+/// it, and a deployment where studio-artifact-ingest keeps no clone status
+/// records nothing.
 fn note_launch_clones(
     hub: &ClientHub,
     project_id: Uuid,
@@ -275,13 +284,15 @@ async fn create_session(
                 target: r.target,
                 branch: r.branch,
                 token_ref: r.token_ref,
-                from_project: false,
+                // `plan` decides.
+                route: super::launch_sources::ProxyRoute::None,
                 no_token: None,
             })
             .collect(),
     );
-    // Map them to specs, resolving per-repo PATs from credstore under the
-    // caller's tenant.
+    // Map them to specs. No token is resolved: a session holds no source
+    // host's key (#1095). Every Git source is cloned through the Git proxy,
+    // which attaches the key the organization's connection holds.
     let mut repos = Vec::with_capacity(planned.len());
     // What the launch says on the project's Sources tab, by clone URL.
     let mut clones = Vec::new();
@@ -297,30 +308,8 @@ async fn create_session(
                 .create());
             }
         };
-        // A missing/inaccessible secret must not block the launch: public
-        // repositories clone fine without it, and a private one fails later
-        // with git's own message in the session log.
-        let token = match r.token_ref.as_deref().filter(|t| !t.trim().is_empty()) {
-            Some(token_ref) => match svc.resolve_git_token(&ctx, token_ref.trim()).await {
-                Ok(t) => Some(t),
-                Err(e) => {
-                    tracing::warn!(
-                        source = %r.name,
-                        token_ref = %token_ref.trim(),
-                        "studio-session: repo token unavailable ({e:#}) — cloning without credentials"
-                    );
-                    None
-                }
-            },
-            None => None,
-        };
-        let token_read = r
-            .token_ref
-            .as_deref()
-            .filter(|t| !t.trim().is_empty())
-            .map(|_| token.is_some());
         if let Some(url) = r.url.clone() {
-            clones.push((url, super::launch_sources::launch_clone(&r, token_read)));
+            clones.push((url, super::launch_sources::launch_clone(&r)));
         }
         repos.push(RepoSpec {
             name: r.name,
@@ -329,47 +318,32 @@ async fn create_session(
             path: r.path,
             target: r.target,
             branch: r.branch,
-            token,
+            route: r.route,
         });
     }
-    // Workspace root repository (optional).
-    let root_repo = match req
+    // Workspace root repository (optional), through the proxy too, with the
+    // key its reference names when the organization's connection holds it.
+    let root_repo = req
         .root_repo_url
         .as_deref()
         .map(str::trim)
         .filter(|u| !u.is_empty())
-    {
-        Some(url) => {
-            let token = match req
-                .root_token_ref
-                .as_deref()
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
-            {
-                Some(token_ref) => match svc.resolve_git_token(&ctx, token_ref).await {
-                    Ok(t) => Some(t),
-                    Err(e) => {
-                        tracing::warn!(
-                            token_ref = %token_ref,
-                            "studio-session: workspace-root token unavailable ({e:#}) — cloning without credentials"
-                        );
-                        None
-                    }
-                },
-                None => None,
-            };
-            Some(RepoSpec {
-                name: "workspace-root".to_string(),
-                kind: RepoKind::Git,
-                url: Some(url.to_string()),
-                path: None,
-                target: None,
-                branch: req.root_branch.clone(),
-                token,
-            })
-        }
-        None => None,
-    };
+        .map(|url| RepoSpec {
+            name: "workspace-root".to_string(),
+            kind: RepoKind::Git,
+            url: Some(url.to_string()),
+            path: None,
+            target: None,
+            branch: req.root_branch.clone(),
+            route: super::launch_sources::ProxyRoute::Extra {
+                token_ref: req
+                    .root_token_ref
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map(str::to_owned),
+            },
+        });
 
     let (session, existed) = svc
         .create(&ctx, req.workspace_id, req.root_path, root_repo, repos)

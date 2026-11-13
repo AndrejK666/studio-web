@@ -51,7 +51,8 @@ const DETAIL_MAX: usize = 300;
 pub enum CloneChannel {
     /// A desktop, through Studio's Git remote (`studio-git`).
     Desktop,
-    /// A portal IDE session, at its launch.
+    /// A portal IDE session: its clones through `studio-git` (#1095), and
+    /// what its launch already knows.
     IdeSession,
 }
 
