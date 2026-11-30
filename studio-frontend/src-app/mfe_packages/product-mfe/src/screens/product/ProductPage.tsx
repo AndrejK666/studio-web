@@ -49,7 +49,6 @@ import { errText, openTab, Segmented, StatusChip, useScope, type Tone, useProduc
 import { ProjectComponentsInventory } from '../components/ProjectComponentsInventory';
 import { ProductBackend } from './configurator/ProductBackend';
 import { ProductFlow } from './flow/ProductFlow';
-import { ProductKindStep } from './flow/ProductKindStep';
 import { ProductFrontend } from './frontend/ProductFrontend';
 import { ProductInfrastructure } from './infra/ProductInfrastructure';
 import { ProductMap } from './map/ProductMap';
@@ -275,9 +274,6 @@ export function ProductPage() {
     >
       {!summary && !readError && <PageLoading label={t('reading')} blocks={1} />}
       <AssemblyPanel round={round} onChanged={() => setRound((r) => r + 1)} />
-      {/* What the product is comes first: Studio proposes it from the specs
-          and a member confirms it (product-kind.ts). */}
-      <ProductKindStep />
       <ProductFlow
         round={round}
         open={openStep}
@@ -286,8 +282,13 @@ export function ProductPage() {
         onSaved={() => setRound((r) => r + 1)}
         onSteps={setSteps}
       />
-      <ProductSources key={round} />
-      <SourceRoles round={round} />
+      {/* The pinned sources in one line; what each source is for opens under it. */}
+      <details className={styles.fold} data-product-sources-box>
+        <summary>
+          <ProductSources key={round} />
+        </summary>
+        <SourceRoles round={round} />
+      </details>
       <div data-product-tabs>
         <Segmented
           label={t('tabs_label')}

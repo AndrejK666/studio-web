@@ -130,3 +130,30 @@
 .dot_neutral {
   background: var(--muted-foreground);
 }
+
+/* A line that opens what is under it (Product's sources). */
+.fold > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  cursor: pointer;
+  list-style: none;
+}
+
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold > summary::before {
+  content: '▸';
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.fold[open] > summary::before {
+  content: '▾';
+}
+
+.fold > summary + * {
+  margin-top: var(--space-2);
+}
