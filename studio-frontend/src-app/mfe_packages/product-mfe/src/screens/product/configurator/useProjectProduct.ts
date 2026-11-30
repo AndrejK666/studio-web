@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { type GearboxStatus, type GearConfig, type ProductChange, type ProjectProduct } from '../../../api/client';
+import { PRODUCT_CHANGED_EVENT, type GearboxStatus, type GearConfig, type ProductChange, type ProjectProduct } from '../../../api/client';
 import { productIdFrom } from '../../../model/product';
 import { errText, useProductApi } from '../../common';
 
@@ -75,6 +75,28 @@ export function useProjectProduct(projectId: string): ProductState {
     return () => {
       live = false;
     };
+  }, [projectId, productApi]);
+
+  // The section stays mounted while the page shows others: a change made
+  // there (the map, a strategy's set, Clear) is read again here, or the picks
+  // read at mount would be shown -- and written back over it with the next
+  // click (Studio-web on the stand, 2026-11-30: 44 here, 6 in the product).
+  // A change of the person's own still on its way is not overwritten.
+  useEffect(() => {
+    const changed = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== projectId || dirty.current) return;
+      void productApi
+        .projectProduct(projectId)
+        .then((saved) => {
+          if (!saved || dirty.current) return;
+          setRecord(saved);
+          setPicksState(saved.gears ?? []);
+          setConfigState(saved.config ?? {});
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener(PRODUCT_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(PRODUCT_CHANGED_EVENT, changed);
   }, [projectId, productApi]);
 
   const name = record?.name ?? projectName ?? record?.product_id ?? projectId;

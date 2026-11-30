@@ -11,7 +11,7 @@ vi.mock('../../../i18n', () => {
   return { useConfiguratorTranslations: () => ({ t, loading: false }) };
 });
 
-import { api, type ProductPreview, type ProjectProduct } from '../../../api/client';
+import { api, PRODUCT_CHANGED_EVENT, type ProductPreview, type ProjectProduct } from '../../../api/client';
 import { ScopeContext, type Scope } from '../../common';
 import { ProductBackend, descriptionConflictOf } from './ProductBackend';
 
@@ -87,6 +87,16 @@ describe('ProductBackend', () => {
     expect(body).toMatchObject({ product_id: 'shop', gears: RECORD.gears, profile: 'prod' });
     expect(body.write).toBeUndefined();
     expect(await screen.findByText(/resolves_for/)).toBeTruthy();
+  });
+
+  it('reads the product again when it changed elsewhere on the page', async () => {
+    vi.spyOn(api, 'previewProduct').mockResolvedValue(preview(true));
+    mount();
+    expect((await screen.findAllByText('api-gateway')).length).toBeGreaterThan(0);
+    // Cleared on the map: the section, still mounted, hears of it.
+    vi.spyOn(api, 'projectProduct').mockResolvedValue({ ...RECORD, gears: [] });
+    window.dispatchEvent(new CustomEvent(PRODUCT_CHANGED_EVENT, { detail: 'p1' }));
+    await waitFor(() => expect(screen.queryAllByText('api-gateway')).toHaveLength(0));
   });
 
   it('lists the fixes for a product that does not resolve, and applies one', async () => {
