@@ -54,6 +54,7 @@ import { ProductInfrastructure } from './infra/ProductInfrastructure';
 import { ProductMap } from './map/ProductMap';
 import { SourceRoles } from './SourceRoles';
 import { ProductGuide } from './ProductGuide';
+import { UnreadableSources } from './UnreadableSources';
 import { AssemblyPanel } from './assembly/AssemblyPanel';
 import styles from '../product.module.css';
 
@@ -274,6 +275,7 @@ export function ProductPage() {
       }
     >
       {!summary && !readError && <PageLoading label={t('reading')} blocks={1} />}
+      <UnreadableSources round={round} />
       <ProductGuide summary={summary} onCheck={() => pick('backend')} onSave={() => setOpenStep('save')} />
       <AssemblyPanel round={round} onChanged={() => setRound((r) => r + 1)} />
       <ProductFlow

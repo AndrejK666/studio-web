@@ -157,3 +157,9 @@
 .fold > summary + * {
   margin-top: var(--space-2);
 }
+
+/* Something the page cannot do its work without, said above it. */
+.warnCard {
+  border-color: var(--warning, #d97706);
+  background: color-mix(in srgb, var(--warning, #d97706) 8%, var(--card));
+}
