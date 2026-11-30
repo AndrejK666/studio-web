@@ -183,6 +183,9 @@ pub fn matcher_gears(catalogue: &Value, platform: &str) -> Vec<Value> {
     out
 }
 
+/// How long a match waits for the projects' roots after a restart.
+const PROJECT_ROOTS_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
 impl GearMatches {
     /// The organization's gears for the matcher ([`matcher_gears`]), read
     /// from the engine as the organization's scope sees it. None when the
@@ -190,14 +193,45 @@ impl GearMatches {
     /// matcher's own catalogue, as before.
     async fn organization_gears(&self, ctx: &SecurityContext, org: Uuid) -> Vec<Value> {
         let Some(gearbox) = super::port::engine(&self.hub) else {
+            tracing::info!(%org, "studio-product: the matcher gets no organization gears: the engine is off");
             return Vec::new();
         };
         let connectors = crate::connectors::sdk::Connectors::new(Arc::clone(&self.hub));
         let scope =
             super::gear_roots::scope_for(&gearbox, &connectors, &self.hub, ctx, Some(org), false)
                 .await;
+        // Right after a restart the projects' roots are read in the background,
+        // and a catalogue read before they land lacks a project's own gears --
+        // the match started first after a restart sent none. Waited for, a
+        // little: the match starts inside a request.
+        let deadline = std::time::Instant::now() + PROJECT_ROOTS_WAIT;
+        while super::gear_roots::projects_still_reading(&gearbox, org)
+            && std::time::Instant::now() < deadline
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        if super::gear_roots::projects_still_reading(&gearbox, org) {
+            tracing::info!(%org, "studio-product: the projects' gears are still being read; the matcher gets the organization's gear repositories only");
+        }
         match gearbox.catalogue_json(scope).await {
-            Ok((raw, _)) => matcher_gears(&raw, &gearbox.corpus_source_id(scope)),
+            Ok((raw, _)) => {
+                let platform = gearbox.corpus_source_id(scope);
+                let gears = matcher_gears(&raw, &platform);
+                // Counted here: inside the macro `Value` is tracing's.
+                let in_catalogue = raw
+                    .get("gears")
+                    .and_then(Value::as_object)
+                    .map_or(0, |m| m.len());
+                tracing::info!(
+                    %org,
+                    scope = ?scope,
+                    platform = %platform,
+                    catalogue = in_catalogue,
+                    sent = gears.len(),
+                    "studio-product: organization gears for the matcher"
+                );
+                gears
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "studio-product: the matcher gets no organization gears: the engine's catalogue could not be read");
                 Vec::new()
