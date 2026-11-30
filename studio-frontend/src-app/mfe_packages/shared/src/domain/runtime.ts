@@ -120,11 +120,14 @@ function build(
 /** What `GET /studio-domain-model/v1/types` answers, as the prototype's
  *  `reloadDomainModel` turned it into a model. */
 export function modelOf(res: {
-  ontology: { entities?: unknown[]; buckets?: unknown[] };
+  ontology?: { entities?: unknown[]; buckets?: unknown[] } | null;
   can_edit_model: boolean;
   gts?: GtsCatalog;
 }): DomainModel {
-  const doc = res.ontology as { entities?: ModelEntity[]; buckets?: { id: string; name?: string }[] };
+  // An answer without a model is an empty one, never a crash: the shell reads
+  // this on every page, and a TypeError here blanked all of it (the screen
+  // previews' stub backend answers `{}`, 2026-11-30).
+  const doc = (res.ontology ?? {}) as { entities?: ModelEntity[]; buckets?: { id: string; name?: string }[] };
   return build(
     doc.entities ?? [],
     (doc.buckets ?? []).map((b) => ({ id: b.id, name: b.name ?? b.id })),

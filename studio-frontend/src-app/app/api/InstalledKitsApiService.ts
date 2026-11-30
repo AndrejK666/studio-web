@@ -55,12 +55,13 @@ export function runsInDeployment(kit: EffectiveKit): boolean {
  * installed, so its tabs, menu items and routes go the way a missing kit's do.
  */
 export function runningKits(summary: InstalledKitsSummary): string[] {
-  return summary.effective.filter(runsInDeployment).map((k) => k.kit_slug);
+  // An answer without the list is no kits, not a crash of the whole shell.
+  return (summary.effective ?? []).filter(runsInDeployment).map((k) => k.kit_slug);
 }
 
 /** The slugs of installed kits the deployment does not run. */
 export function kitsOffInDeployment(summary: InstalledKitsSummary): string[] {
-  return summary.effective.filter((k) => !runsInDeployment(k)).map((k) => k.kit_slug);
+  return (summary.effective ?? []).filter((k) => !runsInDeployment(k)).map((k) => k.kit_slug);
 }
 
 export interface KitMfeManifestList {

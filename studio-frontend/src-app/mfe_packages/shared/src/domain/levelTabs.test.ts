@@ -105,3 +105,11 @@ describe('hidden tabs (the level’s settings document)', () => {
     expect(hiddenToSave(tabs, new Set(tabs))).toBeNull();
   });
 });
+
+describe('modelOf', () => {
+  it('reads an answer without a model as an empty one, not a crash', () => {
+    const empty = modelOf({ can_edit_model: false } as Parameters<typeof modelOf>[0]);
+    expect(empty.entities).toEqual([]);
+    expect(empty.buckets).toEqual([]);
+  });
+});
