@@ -840,6 +840,26 @@ impl CatalogSink for ModelSink {
             })
             .collect())
     }
+
+    // Screen previews stay in the graph store whatever the catalogue's
+    // storage: a picture is not a catalogue object (nothing reads it through
+    // the model, and it carries its image). Without these the trait's
+    // defaults answered: every upload was dropped and every read was empty,
+    // so the product map never showed a picture (stand, 2026-11-30).
+    async fn write_previews(&self, ctx: &SecurityContext, nodes: &[GtsNode]) -> Result<()> {
+        // A tenant on the model registers no graph types (`register_types`
+        // above): the picture's type is registered where it is written.
+        self.legacy.register_types(ctx).await?;
+        self.legacy.write_previews(ctx, nodes).await
+    }
+
+    async fn previews(&self, ctx: &SecurityContext, component: &str) -> Result<Vec<Value>> {
+        self.legacy.previews(ctx, component).await
+    }
+
+    async fn delete_previews(&self, ctx: &SecurityContext, instance_ids: &[String]) -> Result<()> {
+        self.legacy.delete_previews(ctx, instance_ids).await
+    }
 }
 
 #[async_trait]
