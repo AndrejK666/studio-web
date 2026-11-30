@@ -6,6 +6,7 @@ from gears_matcher.catalogue.build import (
     build_from_repo,
     has_code,
     resolve_gear,
+    with_gears,
 )
 from gears_matcher.catalogue.models import Catalogue, ParseReport
 from gears_matcher.models import Gear, Plugin, SourceRef
@@ -23,4 +24,5 @@ __all__ = [
     "build_from_repo",
     "has_code",
     "resolve_gear",
+    "with_gears",
 ]

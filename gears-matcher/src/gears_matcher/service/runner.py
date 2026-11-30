@@ -14,6 +14,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+from gears_matcher.catalogue import with_gears
 from gears_matcher.catalogue.models import Catalogue
 from gears_matcher.judge.llm import CacheError, ResponseCache
 from gears_matcher.report import SCHEMA_VERSION
@@ -129,7 +130,8 @@ class RealRunner:
         chosen = self.catalogues[request.use_gears_bundle]
         if chosen is None:
             raise unprocessable("bundle_unavailable", "this service has no gears bundle")
-        return chosen
+        # The caller's own gears (its organization's repositories) join for this run only.
+        return with_gears(chosen, request.gears) if request.gears else chosen
 
     def preflight(self, request: RunRequest) -> None:
         catalogue = self._catalogue(request)
