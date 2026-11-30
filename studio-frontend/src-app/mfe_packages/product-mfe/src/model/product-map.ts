@@ -72,6 +72,7 @@ import {
 } from "./frontend-constructor";
 import { isPlugin, partLabel, subsystemOf, subsystemOrder, type CatalogueGear, type CatalogueIndex } from "./product-configurator";
 import { comesWith, newFrontend, type Infrastructure } from "./product-sections";
+import { previewIsCurrent } from "./product";
 import { configRows, configText } from "./gear-config";
 import { bindNeeds, offeredInfra, planItemText } from "./infra-services";
 
@@ -311,7 +312,8 @@ export function productMap(f: MapFacts): ProductMap {
     return key;
   };
   const picked = f.product?.gears ?? [];
-  const resolved = f.product?.last_preview?.gears ?? [];
+  // What the engine pulled in, only from a check of the product as it now is.
+  const resolved = previewIsCurrent(f.product) ? (f.product?.last_preview?.gears ?? []) : [];
   const pickedKeys = new Set(picked.map(canon));
 
   // ── Backend: every gear, picked or pulled in, once by key.

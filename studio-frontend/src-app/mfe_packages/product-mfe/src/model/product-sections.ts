@@ -30,7 +30,7 @@ import type {
   ProjectProduct,
 } from "../api/types";
 import { FRONTX_SHELL_TEMPLATE, parseShellRef } from "./frontend-constructor";
-import { checkOf, currentDescription, profileLabel, profilesToCheck, verdictOf, type ProfileVerdict } from "./product";
+import { checkOf, currentDescription, previewIsCurrent, profileLabel, profilesToCheck, verdictOf, type ProfileVerdict } from "./product";
 
 export type ProductSectionId = "map" | "parts" | "infrastructure" | "backend" | "frontend";
 
@@ -211,7 +211,7 @@ export interface ProductSummary {
 export function productSummary(
   product: Pick<
     ProjectProduct,
-    "product_id" | "gears" | "written" | "description" | "last_preview" | "frontend"
+    "product_id" | "gears" | "written" | "description" | "last_preview" | "frontend" | "updated_at"
   > | null,
   cfg: ProjectConfig | null | undefined,
 ): ProductSummary {
@@ -220,7 +220,9 @@ export function productSummary(
     gears: product?.gears?.length ?? 0,
     saved: product?.written ? { branch: product.written.branch || null, prUrl: product.written.pr_url ?? null } : null,
     revision: product?.description?.revision ?? null,
-    preview: product?.last_preview
+    // A check of the product before its last change is not its verdict: the
+    // header says "not checked yet" rather than the old errors.
+    preview: product?.last_preview && previewIsCurrent(product)
       ? { ok: product.last_preview.ok, errors: product.last_preview.errors, warnings: product.last_preview.warnings }
       : null,
     frontend: hasFrontend(cfg, product),

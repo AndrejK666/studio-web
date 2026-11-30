@@ -93,6 +93,8 @@ describe('AssemblyPanel', () => {
   beforeEach(() => {
     vi.spyOn(api, 'projectProduct').mockResolvedValue({ product_id: 'todo-app', gears: ['api-gateway'] });
     vi.spyOn(api, 'gearboxCatalogue').mockRejectedValue(new Error('no corpus'));
+    // The check after taking a set: answered, nothing read from it here.
+    vi.spyOn(api, 'previewProduct').mockResolvedValue({} as never);
   });
   afterEach(() => {
     cleanup();
@@ -177,6 +179,8 @@ describe('AssemblyPanel', () => {
     fireEvent.click(document.querySelector('[data-product-assembly-confirm]')!);
     await waitFor(() => expect(changed).toHaveBeenCalled());
     expect(save.mock.calls[0][2]).toMatchObject({ product_id: 'todo-app', gears: ['api-gateway', 'authn-resolver', 'tenant-resolver'] });
+    // The engine checks the set as it now is.
+    await waitFor(() => expect(api.previewProduct).toHaveBeenCalledWith('o1', 'p1', expect.objectContaining({ gears: ['api-gateway', 'authn-resolver', 'tenant-resolver'] })));
   });
 
   it('assembles from scratch: proposes even what the product has, says what leaves, and replaces the set', async () => {

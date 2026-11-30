@@ -280,3 +280,23 @@ export function corpusErrors(ds: readonly GearboxDiagnostic[]): { errors: number
 export function gearLabel(name: string): string {
   return name.replace(/^cf-gears-/, "").replace(/^@[^/]+\//, "");
 }
+
+/**
+ * Whether the record's last check is of the record as it now is. A save of
+ * the gears, the screens or the settings that came after the check leaves it
+ * about another product: the map then draws the picks alone rather than gears
+ * the engine pulled in for a set that is gone (cleared on the stand,
+ * 2026-11-30: no gears picked, 23 still drawn). A check is written with the
+ * record, so the two times lie a moment apart; a product with no gears has
+ * nothing pulled in.
+ */
+export function previewIsCurrent(p: Pick<ProjectProduct, "gears" | "updated_at" | "last_preview"> | null | undefined): boolean {
+  const check = p?.last_preview;
+  if (!p || !check || (p.gears ?? []).length === 0) return false;
+  if (!check.checked_at || !p.updated_at) return true;
+  const gap = Date.parse(p.updated_at) - Date.parse(check.checked_at);
+  return Number.isNaN(gap) || gap <= CHECK_WRITE_SLACK_MS;
+}
+
+/** How far apart a check and the record it was written with may lie. */
+const CHECK_WRITE_SLACK_MS = 5_000;

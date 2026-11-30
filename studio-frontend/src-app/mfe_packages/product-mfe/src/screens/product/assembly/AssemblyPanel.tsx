@@ -325,6 +325,14 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
           )
         );
       }
+      // The engine's verdict on the set as it now is: without it the header
+      // and the map would speak of the gears before this change.
+      const productId = r?.product_id ?? null;
+      if (productId && pending.gears.length > 0) {
+        void productApi
+          .previewProduct(projectId, { product_id: productId, name: r?.name ?? productId, gears: pending.gears, config: pending.config })
+          .then(onChanged, () => undefined);
+      }
       setNote(
         pending.fresh
           ? t('replaced', { count: String(pending.gears.length), removed: String(pending.removed.length) })

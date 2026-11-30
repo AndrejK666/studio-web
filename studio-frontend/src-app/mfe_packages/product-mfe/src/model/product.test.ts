@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import type { GearboxStatus, RepoEntry } from "../api/types";
 import type { Candidate, PlanRow } from "../api/types";
 import {
+  previewIsCurrent,
   KUBERNETES_PROFILES,
   PRODUCT_PROFILES,
   checkLanded,
@@ -296,5 +297,18 @@ describe("the profiles the saved description declares", () => {
     for (const none of [null, undefined, []]) {
       expect(deployableProfiles(declaredProfiles(none)).map((p) => p.id)).toEqual(["prod"]);
     }
+  });
+});
+
+describe('previewIsCurrent', () => {
+  const check = (at: string) => ({ ok: false, errors: 3, warnings: 0, gears: ['a', 'b'], profile: 'prod', checked_at: at }) as never;
+  it('takes a check written with the record as the product now is', () => {
+    expect(previewIsCurrent({ gears: ['a'], updated_at: '2026-11-30T13:19:52.032Z', last_preview: check('2026-11-30T13:19:52.029Z') })).toBe(true);
+  });
+  it('drops a check older than the last change, and any check of an empty product', () => {
+    // Cleared on the stand: no gears, the check of 23 still there.
+    expect(previewIsCurrent({ gears: [], updated_at: '2026-11-30T13:19:52Z', last_preview: check('2026-11-30T13:19:52Z') })).toBe(false);
+    expect(previewIsCurrent({ gears: ['a'], updated_at: '2026-11-30T14:00:00Z', last_preview: check('2026-11-30T13:00:00Z') })).toBe(false);
+    expect(previewIsCurrent({ gears: ['a'] })).toBe(false);
   });
 });
