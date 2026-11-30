@@ -355,7 +355,14 @@ impl TaskHandler for IngestTask {
             Ok(slot) => Some(slot),
             Err(_) => {
                 progress.set("waiting for another repository's sync to finish…");
-                slots.acquire().await.ok()
+                tokio::select! {
+                    slot = slots.acquire() => slot.ok(),
+                    () = ctx.cancel.cancelled() => {
+                        drop(progress);
+                        let _ = drain.await;
+                        return stopped(&payload.repo_full_path);
+                    }
+                }
             }
         };
         let platform_token = if platform_base_url.is_some() {
@@ -370,6 +377,12 @@ impl TaskHandler for IngestTask {
         } else {
             None
         };
+        // A stop -- a person's cancel or a shutdown -- is never raced here:
+        // dropping the sync between a graph write and its index write would
+        // leave the index behind the graph. The sync reads the stop from
+        // `progress` where it reads its deadline and ends partial, as out of
+        // time; the dispatcher then records a person's cancel as `cancelled`,
+        // and a shutdown's `Retry` hands the rest to the next attempt.
         let outcome = self
             .service
             .run_sync_until(
@@ -388,6 +401,13 @@ impl TaskHandler for IngestTask {
                 &progress,
             )
             .await;
+        // Stopped: what it stored stands; nothing downstream follows a sync
+        // that did not finish.
+        if ctx.cancelled() && outcome.as_ref().is_ok_and(|c| c.is_partial()) {
+            drop(progress);
+            let _ = drain.await;
+            return stopped(&payload.repo_full_path);
+        }
         // A partial sync's counts stay on the run while it waits for its
         // next attempt: the last tick before this was "storing…", without them.
         let noun = |n: usize| {
@@ -514,6 +534,16 @@ impl TaskHandler for IngestTask {
 /// which no number of attempts will fix.
 fn permanent_token_error(error: &str) -> bool {
     error.contains("bad secret reference")
+}
+
+/// What an attempt stopped by its token answers. A person's cancel ends the
+/// run `cancelled` in the dispatcher whatever this says; a shutdown's stop
+/// is a `Retry`, so the next attempt -- in this process or another -- goes
+/// on from where this one stored.
+fn stopped(repo: &str) -> TaskOutcome {
+    TaskOutcome::Retry(format!(
+        "{repo}: stopped before the sync finished; what it stored stands and the next attempt continues from there"
+    ))
 }
 
 #[cfg(test)]

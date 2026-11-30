@@ -363,6 +363,26 @@ impl SyncSummary {
     }
 }
 
+/// A sync asked to stop after its listings, before the next long step (CI,
+/// storing): what it counted, and the rest left -- the repository's record
+/// keeps its last finished sync, and the next sync does the work again. Only
+/// between steps, never inside a write.
+fn stopped_summary(
+    issues: usize,
+    pull_requests: usize,
+    comments: usize,
+    commits: usize,
+) -> SyncSummary {
+    SyncSummary {
+        issues,
+        pull_requests,
+        comments,
+        commits,
+        rest_left: true,
+        ..Default::default()
+    }
+}
+
 /// The node types a sync writes with a `repo` naming the repository's node:
 /// what [`SyncSummary::stored`] counts, beside that node itself.
 const REPO_HELD_TYPES: [&str; 10] = [
@@ -908,8 +928,11 @@ impl IngestService {
         repo_dir: Option<&str>,
         progress: &SyncReporter,
     ) -> anyhow::Result<SyncSummary> {
-        let past =
-            |at: Option<std::time::Instant>| at.is_some_and(|at| std::time::Instant::now() >= at);
+        // A run asked to stop is out of time: every check below stops where
+        // a deadline would, between pages, so what is stored stays whole.
+        let past = |at: Option<std::time::Instant>| {
+            progress.stop_asked() || at.is_some_and(|at| std::time::Instant::now() >= at)
+        };
         let driver = self
             .drivers
             .get(provider)
@@ -1692,10 +1715,12 @@ impl IngestService {
         // Nothing after the listings runs on a part of the items: the links
         // and the comments must see every one, and the repository's record
         // keeps its last finished sync until this one finishes.
+        // A stop asked for while the listings ran leaves the rest too.
         let rest_left = cursor.listed
-            && listing
-            && listed_for >= LONG_LISTING
-            && past(deadline.map(|d| d.checked_sub(REST_TAIL).unwrap_or(d)));
+            && (progress.stop_asked()
+                || (listing
+                    && listed_for >= LONG_LISTING
+                    && past(deadline.map(|d| d.checked_sub(REST_TAIL).unwrap_or(d)))));
         if !cursor.listed || rest_left {
             flushed += self
                 .checkpoint(
@@ -2321,6 +2346,7 @@ impl IngestService {
                 workspace_id,
                 project_id,
                 deadline: deadline.map(|d| d.checked_sub(LINK_TAIL).unwrap_or(d)),
+                stopped: &|| progress.stop_asked(),
             };
             let written = super::pr_links::link(
                 &linking,
@@ -2397,6 +2423,7 @@ impl IngestService {
                 workspace_id,
                 project_id,
                 deadline: deadline.map(|d| d.checked_sub(COMMENTS_TAIL).unwrap_or(d)),
+                stopped: &|| progress.stop_asked(),
             };
             super::item_comments::read(
                 &reading,
@@ -2445,6 +2472,9 @@ impl IngestService {
         // window; repository-wide when the workflows cannot be listed. Best
         // effort: a token that cannot read Actions loses the runs, not the
         // sync, and the repository node says so.
+        if progress.stop_asked() {
+            return Ok(stopped_summary(issues, pull_requests, comments, commits));
+        }
         progress.set("pulling CI runs…");
         let mut runs = 0usize;
         let mut ci_error: Option<String> = None;
@@ -2735,6 +2765,9 @@ impl IngestService {
                 .filter(|(id, _)| !users_stored.contains(id))
                 .map(|(_, user)| user),
         );
+        if progress.stop_asked() {
+            return Ok(stopped_summary(issues, pull_requests, comments, commits));
+        }
         progress.set("storing…");
         self.flush_and_report(
             ctx,
