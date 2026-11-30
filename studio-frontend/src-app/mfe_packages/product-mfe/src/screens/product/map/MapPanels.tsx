@@ -427,21 +427,21 @@ export function Detail({
           </Button>
         )}
         {(d.kind === 'gear' || d.kind === 'plugin') && d.picked && d.gear && (
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => onRemoveGear(d.gear!)} data-pmap-remove-gear={d.gear}>
+          <Button size="sm" variant="destructive" disabled={busy} onClick={() => onRemoveGear(d.gear!)} data-pmap-remove-gear={d.gear}>
             {t('remove_from_product')}
           </Button>
         )}
         {(d.kind === 'gear' || d.kind === 'plugin') && !d.picked && <span className={styles.muted}>{t('pulled_in')}</span>}
         {d.kind === 'mfe' && d.path && product?.frontend && (
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => onRemoveScreen(d.path!)}>
+          <Button size="sm" variant="destructive" disabled={busy} onClick={() => onRemoveScreen(d.path!)} data-pmap-remove-screen={d.path}>
             {t('remove_from_product')}
           </Button>
         )}
-        <Button size="sm" variant="ghost" onClick={() => onSection(d.section)}>
+        <Button size="sm" variant="outline" onClick={() => onSection(d.section)}>
           {t(SECTION_KEY[d.section])}
         </Button>
         {view === 'gdl' && (
-          <Button size="sm" variant="ghost" onClick={onShowMap}>
+          <Button size="sm" variant="outline" onClick={onShowMap}>
             {t('show_on_map')}
           </Button>
         )}

@@ -150,5 +150,8 @@
   "link_legend_stores_in": "keeps its data in",
   "link_legend_bad": "broken",
   "link_legend_rest": "One line per screen and subsystem, with how many links it carries. Point at or select a node for its own links.",
-  "link_legend_lit": "The links of what is pointed at or selected, to each node at the far end."
+  "link_legend_lit": "The links of what is pointed at or selected, to each node at the far end.",
+  "add_open": "+ Add",
+  "add_close": "Close adding",
+  "add_title": "Screens, gears and infrastructure to add to the product"
 }

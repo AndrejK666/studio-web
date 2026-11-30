@@ -787,7 +787,8 @@ export function MapCanvas({
                       key={key}
                       className={cx(styles.group, folded && styles.folded)}
                       data-pmap-group={g.group}
-                      style={{ '--g-h': hueOf(g.group) } as CSSProperties}
+                      // As wide as its gears need: a column of cards per eight, at most four.
+                      style={{ '--g-h': hueOf(g.group), '--n': Math.min(4, Math.max(1, Math.ceil(g.nodes.length / 8))) } as CSSProperties}
                     >
                       <button
                         type="button"

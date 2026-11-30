@@ -77,7 +77,11 @@ describe('ProductMap', () => {
     expect(container.querySelector('[data-pmap-lane="backend"]')).not.toBeNull();
     expect(container.querySelector('[data-pmap-lane="infrastructure"]')).not.toBeNull();
     expect(container.querySelector('[data-pmap-node="gear:orders"]')).not.toBeNull();
-    expect(screen.getByText('detail_title')).toBeTruthy();
+    // At rest the map has the width: no detail until something is picked, no palette until adding.
+    expect(screen.queryByText('detail_title')).toBeNull();
+    expect(container.querySelector('[data-pmap-body]')?.className).not.toContain('withPalette');
+    fireEvent.click(container.querySelector('[data-pmap-add]')!);
+    expect(container.querySelector('[data-pmap-body]')?.className).toContain('withPalette');
   });
 
   it('opens a gear in the detail and takes it out of the product', async () => {

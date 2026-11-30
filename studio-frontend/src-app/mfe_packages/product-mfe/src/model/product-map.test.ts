@@ -117,6 +117,53 @@ describe("the map's nodes", () => {
     expect(m.nodes.filter((n) => n.parent === "infra:postgres").map((n) => n.label)).toEqual(["account_management", "studio_documents"]);
   });
 
+  it("draws a screen picked from a fork and its upstream once", () => {
+    // Studio-web on the stand (2026-11-30): every micro-frontend was picked
+    // from both AndrejK666/studio-web and constructorfabric/studio-web.
+    const twice: FrontendPick = {
+      ...frontend,
+      mfes: [
+        { repo: "fork/web", path: "web/mfe/people" },
+        ...frontend.mfes,
+        { repo: "fork/web", path: "web/mfe/docs", requires: ["studio-kits"] },
+      ],
+    };
+    const m = productMap(facts({ product: { ...facts().product!, frontend: twice } }));
+    const screens = m.nodes.filter((n) => n.layer === "frontend" && n.id !== "shell");
+    expect(screens.map((n) => n.id)).toEqual(["mfe:web/mfe/people", "mfe:web/mfe/docs"]);
+    expect(new Set(m.nodes.map((n) => n.id)).size).toBe(m.nodes.length);
+    // The copy the catalogue knows by package names it; both repositories are said.
+    expect(screens[0].label).toBe("people-mfe");
+    expect(screens[0].detail.facts?.[0]).toContain("fork/web and acme/web");
+    // What either copy records it requires counts.
+    expect(m.links.some((l) => l.from === "mfe:web/mfe/docs" && l.to === "gear:studio-kits")).toBe(true);
+  });
+
+  it("draws a gear the pick and the engine spell differently once, when the catalogue knows it", () => {
+    // The catalogue knows the gear by its id and its crate.
+    const catalogue = indexCatalogue({
+      gears: {
+        "studio-postgres-usage-collector-plugin": {
+          id: "studio-postgres-usage-collector-plugin",
+          category: "platform-integration",
+          package: { crate_name: "postgres-usage-collector-plugin" },
+        },
+      },
+    });
+    const base = facts();
+    const m = productMap({
+      ...base,
+      catalogue,
+      product: {
+        ...base.product!,
+        gears: [...(base.product!.gears ?? []), "postgres-usage-collector-plugin"],
+        last_preview: { ...base.product!.last_preview!, gears: [...base.product!.last_preview!.gears, "studio-postgres-usage-collector-plugin"] },
+      },
+    });
+    const ids = m.nodes.filter((n) => /usage-collector/.test(n.id)).map((n) => n.id);
+    expect(ids).toEqual(["gear:postgres-usage-collector-plugin"]);
+  });
+
   it("says where a gear came from: picked, or pulled in by the engine", () => {
     const m = productMap(facts());
     expect(byId(m, "gear:studio-kits")?.detail.picked).toBe(true);

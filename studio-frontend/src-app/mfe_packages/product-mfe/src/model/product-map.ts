@@ -63,6 +63,7 @@ import {
   coverage,
   frontendPick,
   gearKey,
+  isTemplateMfe,
   ownerRepo,
   productIdp,
   type Library,
@@ -296,14 +297,27 @@ export function productMap(f: MapFacts): ProductMap {
   const nodes: MapNode[] = [];
   const links: MapLink[] = [];
   const index = f.catalogue ?? null;
+  // One gear under two spellings -- the product's pick `postgres-usage-collector-plugin`,
+  // the engine's `studio-postgres-usage-collector-plugin` -- is one node: where the
+  // catalogue knows it, every spelling takes the key it was first seen under.
+  const firstKey = new Map<string, string>();
+  const canon = (name: string): string => {
+    const key = gearKey(name);
+    const id = index?.find(name)?.id ?? index?.find(key)?.id;
+    if (!id) return key;
+    const first = firstKey.get(id);
+    if (first) return first;
+    firstKey.set(id, key);
+    return key;
+  };
   const picked = f.product?.gears ?? [];
   const resolved = f.product?.last_preview?.gears ?? [];
-  const pickedKeys = new Set(picked.map(gearKey));
+  const pickedKeys = new Set(picked.map(canon));
 
   // ── Backend: every gear, picked or pulled in, once by key.
   const gears = new Map<string, { name: string; cat: CatalogueGear | undefined }>();
   for (const name of [...picked, ...resolved]) {
-    const key = gearKey(name);
+    const key = canon(name);
     if (!gears.has(key)) gears.set(key, { name, cat: index?.find(name) ?? index?.find(key) });
   }
   const keys = [...gears.keys()];
@@ -352,7 +366,7 @@ export function productMap(f: MapFacts): ProductMap {
         facts,
         problem: null,
         section: "backend",
-        gear: isPicked ? (picked.find((p) => gearKey(p) === key) ?? name) : name,
+        gear: isPicked ? (picked.find((p) => canon(p) === key) ?? name) : name,
         picked: isPicked,
       },
     });
@@ -374,7 +388,7 @@ export function productMap(f: MapFacts): ProductMap {
         : shell?.signsIn === false
           ? "It does not sign users in."
           : "Whether it signs users in is not known: the catalogue has not read it.",
-      `${plural(front.mfes.length, "micro-frontend")} mounted in it.`,
+      `${plural(new Set(front.mfes.map((m) => m.path)).size, "micro-frontend")} mounted in it.`,
     ];
     const lacksAuth = shell?.signsIn === true && !auth;
     nodes.push({
@@ -413,14 +427,25 @@ export function productMap(f: MapFacts): ProductMap {
       });
     }
 
-    for (const place of front.mfes) {
-      const cat = catalogueMfe(place, f.mfes);
+    // One node per place in the tree: the same package picked from two
+    // copies of a repository (a fork and its upstream, both the project's
+    // sources) is one screen, and two nodes with one id broke the layout.
+    // The copy the catalogue knows by package name stands for both.
+    const byPath = new Map<string, (typeof front.mfes)[number][]>();
+    for (const place of front.mfes) byPath.set(place.path, [...(byPath.get(place.path) ?? []), place]);
+    for (const copies of byPath.values()) {
+      const place = copies.find((p) => p.package) ?? copies[0];
+      const cat = catalogueMfe(place, f.mfes) ?? copies.map((p) => catalogueMfe(p, f.mfes)).find(Boolean) ?? null;
+      // A template is where a new micro-frontend starts, not a screen the product shows.
+      if (cat && isTemplateMfe(cat)) continue;
       const label = mfeLabel(place);
-      const requires = (place.requires ?? []).map(gearKey);
-      const calls = [...new Set([...(cat?.calls ?? []).map(gearKey), ...requires])].sort();
+      const requires = [...new Set(copies.flatMap((p) => p.requires ?? []))].map(canon);
+      const calls = [...new Set([...(cat?.calls ?? []).map(canon), ...requires])].sort();
       screens.push({ ...(cat ?? emptyMfe(place)), calls });
-      const shows = (cat?.placements ?? []).map((p) => p.label ?? p.route ?? p.id.split("~").pop() ?? p.id);
-      const facts = [`From ${place.repo}, ${place.path}${place.ref ? ` at ${place.ref}` : ""}.`];
+      const shows = [...new Set((cat?.placements ?? []).map((p) => p.label ?? p.route ?? p.id.split("~").pop() ?? p.id))];
+      const repos = [...new Set(copies.map((p) => p.repo))];
+      const facts = [`From ${repos.join(" and ")}, ${place.path}${place.ref ? ` at ${place.ref}` : ""}.`];
+      if (repos.length > 1) facts.push("Picked from each of these copies of the repository: one screen.");
       if (shows.length) facts.push(`Shows ${shows.join(", ")}.`);
       if (cat?.version) facts.push(`Version ${cat.version}.`);
       if (!cat) facts.push("The catalogue does not list it: only its recorded requirements are known.");
@@ -476,8 +501,8 @@ export function productMap(f: MapFacts): ProductMap {
             },
           });
         }
-        const viaDep = cat?.via[c] ?? cat?.via[Object.keys(cat.via).find((k) => gearKey(k) === c) ?? ""];
-        const said = cat?.calls.some((x) => gearKey(x) === c);
+        const viaDep = cat?.via[c] ?? cat?.via[Object.keys(cat.via).find((k) => canon(k) === c) ?? ""];
+        const said = cat?.calls.some((x) => canon(x) === c);
         const why = said
           ? `${label} calls /cf/${c}${viaDep ? ` through ${viaDep}` : ""}${requires.includes(c) ? "; the frontend pick records it as required" : ""}.`
           : `${label} requires ${c}: the frontend pick records it.`;
@@ -543,7 +568,7 @@ export function productMap(f: MapFacts): ProductMap {
       },
     });
     for (const g of t.gears) {
-      const id = gearNode(g);
+      const id = gearNode(canon(g));
       const from = node(id);
       if (!from) continue;
       links.push({
@@ -572,7 +597,7 @@ export function productMap(f: MapFacts): ProductMap {
     });
     // A crate the check names in place of its gears says that some gear of
     // it keeps data, not which: said, so a database missing below is explained.
-    const unnamed = pg.gears.filter((g) => !owners.some((o) => o.key === gearKey(g)));
+    const unnamed = pg.gears.filter((g) => !owners.some((o) => o.key === canon(g)));
     if (unnamed.length > 0)
       pgNode.detail.facts.push(
         `The check also names ${unnamed.join(", ")}, which is not one gear of the product (a crate of several gears is named so): which of its gears keep data it does not say, so their databases are not drawn unless the gear declares db.`,
@@ -619,8 +644,8 @@ export function productMap(f: MapFacts): ProductMap {
   if (index) {
     for (const [key, { cat }] of gears) {
       for (const dep of cat?.colocated_deps ?? []) {
-        const to = gearNode(dep);
-        if (to === gearNode(key) || !gears.has(gearKey(dep))) continue;
+        const to = gearNode(canon(dep));
+        if (to === gearNode(key) || !gears.has(canon(dep))) continue;
         links.push({
           from: gearNode(key),
           to,

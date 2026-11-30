@@ -39,5 +39,7 @@ export function hueOf(group: string): number {
 /** The screens a micro-frontend's node says it shows (its "Shows …" fact). */
 export function screensOf(n: MapNode): string[] {
   const shows = n.detail.facts.find((f) => f.startsWith('Shows '));
-  return shows ? shows.replace(/^Shows /, '').replace(/\.$/, '').split(', ') : [];
+  // A screen placed at several levels (the kits page at platform, organization
+  // and project) is one screen in the menu.
+  return shows ? [...new Set(shows.replace(/^Shows /, '').replace(/\.$/, '').split(', '))] : [];
 }

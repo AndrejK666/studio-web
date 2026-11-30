@@ -92,11 +92,15 @@ type Read = {
 
 /** The bearer argument the moved-unchanged infra store still takes; `authShared()` carries the real one. */
 
+/** Compact unless the person chose Subsystems: a product of seventy gears in
+ *  cards with their descriptions is pages long, names fit one screen. */
+const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
+
 function storedLook(): MapLook {
   try {
-    return localStorage.getItem(LOOK_KEY) === 'compact' ? 'compact' : 'subsystems';
+    return localStorage.getItem(LOOK_KEY) === 'subsystems' ? 'subsystems' : 'compact';
   } catch {
-    return 'subsystems';
+    return 'compact';
   }
 }
 
@@ -139,6 +143,8 @@ export function ProductMap({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   /** Find on the map: matching nodes are lit, the rest dimmed. */
   const [find, setFind] = useState('');
+  // The palette is opened to add something; the map has the width otherwise.
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [suggest, setSuggest] = useState<{ after: string; changes: ProductChange[] } | null>(null);
@@ -404,6 +410,16 @@ export function ProductMap({
             data-pmap-find
           />
         )}
+        <Button
+          size="sm"
+          variant={adding ? 'secondary' : 'outline'}
+          onClick={() => setAdding((a) => !a)}
+          aria-expanded={adding}
+          title={t('add_title')}
+          data-pmap-add
+        >
+          {adding ? t('add_close') : t('add_open')}
+        </Button>
         <span className={styles.grow} />
         {busy && <span className={styles.muted}>{busy}</span>}
         {/* The engine's verdict is the product's, not a node's: the map names
@@ -508,7 +524,13 @@ export function ProductMap({
           </Button>
         </div>
       )}
-      <div className={styles.body}>
+      {/* The map takes the width: the palette while adding, the detail while
+          something is picked (or in product.gdl, where it says what to pick). */}
+      <div
+        className={cx(styles.body, adding && styles.withPalette, (shown || link || view !== 'map') && styles.withDetail)}
+        data-pmap-body
+      >
+        {adding && (
         <Palette
           mfes={read.mfes}
           product={product}
@@ -519,6 +541,7 @@ export function ProductMap({
           onAddScreen={addScreen}
           onAddGear={addGear}
         />
+        )}
         {view === 'map' ? (
           <MapCanvas
             find={find}
@@ -560,6 +583,7 @@ export function ProductMap({
             onSelect={select}
           />
         )}
+        {(shown || link || view !== 'map') && (
         <Detail
           map={map}
           node={shown}
@@ -577,6 +601,7 @@ export function ProductMap({
           onRemoveGear={removeGear}
           onRemoveScreen={removeScreen}
         />
+        )}
       </div>
     </section>
   );

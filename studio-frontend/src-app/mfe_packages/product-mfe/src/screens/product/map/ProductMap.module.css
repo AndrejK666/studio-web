@@ -112,15 +112,40 @@
 
 /* ── the three columns ── */
 
+/* The map has the width; the palette (adding) and the detail (something
+   picked) take a column only while they are open. */
 .body {
   display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr) 17rem;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   align-items: start;
 }
 
+.body.withPalette {
+  grid-template-columns: 15rem minmax(0, 1fr);
+}
+
+.body.withDetail {
+  grid-template-columns: minmax(0, 1fr) 20rem;
+}
+
+.body.withPalette.withDetail {
+  grid-template-columns: 15rem minmax(0, 1fr) 20rem;
+}
+
+/* The detail stays in view while the map scrolls under it. */
+.body > .detail {
+  position: sticky;
+  top: var(--space-2);
+  max-height: calc(100vh - 6rem);
+  overflow: auto;
+}
+
 @media (max-width: 1100px) {
-  .body {
+  .body,
+  .body.withPalette,
+  .body.withDetail,
+  .body.withPalette.withDetail {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -325,8 +350,9 @@
 
 .laneRow {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: var(--space-3);
-  overflow-x: auto;
   padding-bottom: var(--space-2);
 }
 
@@ -334,7 +360,10 @@
   display: grid;
   gap: var(--space-1);
   align-content: start;
+  /* --n: how many columns of cards the group's gears fill (1..4). */
+  flex: var(--n, 1) 1 calc(var(--n, 1) * 12.5rem);
   min-width: 11rem;
+  max-width: 100%;
   padding: var(--space-2);
   border-top: 3px solid hsl(var(--g-h, 220) 60% 55%);
   border-radius: var(--radius-sm, 0.25rem);
@@ -360,12 +389,17 @@
 
 .chips {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
   gap: var(--space-1);
 }
 
 .compact .chips {
   display: flex;
   flex-wrap: wrap;
+}
+
+.compact .group {
+  flex: var(--n, 1) 1 calc(var(--n, 1) * 9rem);
 }
 
 .node {
@@ -441,7 +475,10 @@
 
 .node.unused {
   border-style: dashed;
-  opacity: 0.8;
+}
+
+.node.unused .nodeState {
+  color: var(--muted-foreground);
 }
 
 .on {
@@ -487,15 +524,22 @@
   color: var(--foreground);
 }
 
+/* PostgreSQL and its databases take the group's whole row; the databases wrap. */
 .parent {
   display: grid;
   gap: 2px;
+  grid-column: 1 / -1;
 }
 
 .kids {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
   gap: 2px;
   padding-left: var(--space-3);
+}
+
+.compact .parent {
+  flex-basis: 100%;
 }
 
 /* ── the shell, drawn as the app ── */
@@ -524,14 +568,22 @@
 
 .appBody {
   display: grid;
-  grid-template-columns: 12rem minmax(0, 1fr);
-  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 30rem);
+  gap: var(--space-3);
+  align-items: start;
 }
 
 .appNav {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
   gap: var(--space-1);
   align-content: start;
+}
+
+@media (max-width: 1100px) {
+  .appBody {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .appMenu {
@@ -568,6 +620,12 @@
   display: grid;
   gap: var(--space-1);
   min-width: 0;
+  position: sticky;
+  top: var(--space-2);
+}
+
+.appStage .preview {
+  max-width: none;
 }
 
 .appDrawn {
