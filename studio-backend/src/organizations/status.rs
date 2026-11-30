@@ -409,7 +409,7 @@ fn product(f: &PathFacts) -> Draft {
         Some(false) => d(
             Some(false),
             format!(
-                "{gears}, does not resolve ({}).",
+                "{gears} as configured, does not resolve ({}).",
                 plural_s(p.errors, "error")
             ),
         ),

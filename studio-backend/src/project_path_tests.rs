@@ -100,7 +100,20 @@ fn the_verdict_on_the_saved_revision_beats_an_older_preview() {
     };
     let failed = product_stage(Some(&p), Some(7), Some(&stale));
     assert_eq!(failed.state, StageState::Failed);
-    assert_eq!(failed.cause, "2 gears, does not resolve (5 errors).");
+    assert_eq!(
+        failed.cause,
+        "2 gears as configured, does not resolve (5 errors)."
+    );
+    // The kept check of this revision fails: said as the saved revision's.
+    let bad = CheckFacts {
+        ok: false,
+        errors: 49,
+        revision: Some(7),
+    };
+    assert_eq!(
+        product_stage(Some(&p), Some(7), Some(&bad)).cause,
+        "2 gears; revision 7 as saved does not resolve (49 errors)."
+    );
     // Never checked, never previewed: saved, not checked yet.
     let mut fresh = gears(2);
     fresh.resolves = None;
