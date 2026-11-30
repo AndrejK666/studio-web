@@ -32,6 +32,9 @@ import {
   organizationStrategy,
   projectChoice,
   specMappingProposals,
+  specMappingSkipped,
+  matcherSkipped,
+  type Skipped,
   configOf,
   replacement,
   type AssemblyStrategy,
@@ -62,6 +65,10 @@ interface Pending {
   removed: string[];
   /** From scratch: the proposals the product already has. */
   kept: string[];
+  /** What the strategy found and left out, and why. */
+  skipped: Skipped[];
+  /** Weak candidates were taken too. */
+  weak: boolean;
   /** The product's gears when it was proposed. */
   saved: string[];
   /** One name per gear, whichever spelling (id or crate) a list uses. */
@@ -89,6 +96,8 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
   const [note, setNote] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [comparison, setComparison] = useState<Comparison | null>(null);
+  /** Left out by a proposal that proposed nothing: shown with the note. */
+  const [skippedOnly, setSkipped] = useState<{ list: Skipped[]; fresh: boolean } | null>(null);
   /** "Clear the product" asked: what it would take out, waiting for the person. */
   const [clearing, setClearing] = useState<{ record: ProjectProduct; gears: number; screens: number } | null>(null);
 
@@ -131,7 +140,11 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
    * gears yet, so the strategy proposes the whole product and the person sees
    * what would stay, come and go before it replaces the saved set.
    */
-  const assemble = async (strategy: StrategyId, fresh: boolean): Promise<Pending | { note: string }> => {
+  const assemble = async (
+    strategy: StrategyId,
+    fresh: boolean,
+    weak = false
+  ): Promise<Pending | { note: string; skipped: Skipped[] }> => {
     // The catalogue the product reads: a gear outside it cannot be picked.
     // Unreadable, nothing is held back on its account.
     const [record, index] = await Promise.all([
@@ -147,6 +160,8 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
     const picks = fresh ? [] : pickNames(saved, index);
     const same = (gear: string) => pickNames([gear], index);
     let items: Proposal[];
+    // What the strategy found and left out: said, never dropped silently.
+    let skipped: Skipped[] = [];
     if (isServiceStrategy(a, strategy)) {
       // The latest *finished* match of this strategy (newest first): a run
       // that is still going, failed or was stopped since does not hide the
@@ -156,6 +171,7 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
       const finished = runs.find((m) => isFinished(m.state));
       if (!finished) {
         return {
+          skipped: [],
           note:
             runs.length === 0
               ? t(strategy === 'gears_matcher' ? 'no_match' : 'no_match_service', { strategy: strategyLabel(strategy) })
@@ -166,11 +182,15 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
       }
       const match = await productApi.gearMatch(projectId, finished.match_id, strategy);
       items = matcherProposals(match, picks, names);
-      if (items.length === 0) return { note: t('nothing_from_match', { date: new Date(finished.created_at).toLocaleString() }) };
+      skipped = matcherSkipped(match, picks, names);
+      if (items.length === 0)
+        return { skipped, note: t('nothing_from_match', { date: new Date(finished.created_at).toLocaleString() }) };
     } else {
-      items = specMappingProposals((await productApi.projectPlan(projectId)).items, picks, names);
+      const plan = (await productApi.projectPlan(projectId)).items;
+      items = specMappingProposals(plan, picks, names, weak);
+      skipped = specMappingSkipped(plan, picks, names).filter((x) => !(weak && x.takeable));
     }
-    if (items.length === 0) return { note: t(fresh ? 'nothing_fresh' : 'nothing_to_propose') };
+    if (items.length === 0) return { skipped, note: t(fresh ? 'nothing_fresh' : 'nothing_to_propose') };
     const proposed = items.map((p) => p.gear);
     // From scratch the saved gears are not a base, and only the settings of
     // the gears that stay go to the completion.
@@ -191,20 +211,25 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
       kept: fresh ? replacement(proposed, saved, same).kept : [],
       saved,
       key: (gear: string) => index?.find(gear)?.id ?? gear,
+      skipped,
+      weak,
     };
   };
 
-  const propose = async (fresh = false) => {
+  const propose = async (fresh = false, weak = false) => {
     if (a.strategy === 'manual') return;
     setBusy(fresh ? 'fresh' : 'propose');
     setErr(null);
     setNote(null);
     setPending(null);
     setComparison(null);
+    setSkipped(null);
     try {
-      const out = await assemble(a.strategy, fresh);
-      if ('note' in out) setNote(out.note);
-      else setPending(out);
+      const out = await assemble(a.strategy, fresh, weak);
+      if ('note' in out) {
+        setNote(out.note);
+        setSkipped(out.skipped.length ? { list: out.skipped, fresh } : null);
+      } else setPending(out);
     } catch (e) {
       setErr(errText(e));
     } finally {
@@ -219,6 +244,7 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
     setNote(null);
     setPending(null);
     setComparison(null);
+    setSkipped(null);
     try {
       const usable = offeredStrategies(a).filter((k) => k.offered).map((k) => k.id);
       const ids = usable.length ? usable : a.strategies;
@@ -247,6 +273,7 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
     setNote(null);
     setPending(null);
     setComparison(null);
+    setSkipped(null);
     try {
       const record = await productApi.projectProduct(projectId);
       const gears = record?.gears?.length ?? 0;
@@ -317,6 +344,12 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
         gears: pending.gears,
         config: pending.config,
       });
+      // Nothing proposed is lost on the way: the product read back holds every
+      // proposal, or says which it does not.
+      const back = await productApi.projectProduct(projectId).catch(() => null);
+      const held = new Set((back?.gears ?? []).map(pending.key));
+      const lost = back ? pending.items.map((p) => p.gear).filter((g) => !held.has(pending.key(g))) : [];
+      if (lost.length > 0) setErr(t('lost_after_save', { gears: lost.join(', ') }));
       // The matcher's proposals that went in are accepted, as Gear match's "Add" does.
       if (isServiceStrategy(a, pending.strategy)) {
         await Promise.all(
@@ -408,6 +441,33 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
       </div>
     );
   }
+  /** What a strategy found and left out, each with why; the weak ones can be taken anyway. */
+  const leftOut = (list: Skipped[], fresh: boolean, weak: boolean) =>
+    list.length > 0 && (
+      <div className={page.stack} data-product-assembly-skipped={list.length}>
+        <span className={page.small}>{t('skipped_title', { count: String(list.length) })}</span>
+        {list.map((x) => (
+          <span key={`${x.gear ?? ''}:${x.answers.join(',')}`} className={`${page.small} ${page.muted}`} data-product-assembly-skip={x.gear ?? ''} data-why={x.why}>
+            {x.gear ? <b>{x.gear}</b> : <i>{t('skip_no_gear')}</i>} — {t(`skip_${x.why}`)} · {x.answers.join(', ')}
+          </span>
+        ))}
+        {!weak && list.some((x) => x.takeable) && (
+          <span className={page.row}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void propose(fresh, true)}
+              disabled={busy !== null}
+              data-product-assembly-take-weak
+            >
+              {t('skipped_take_weak', { count: String(list.filter((x) => x.takeable).length) })}
+            </Button>
+          </span>
+        )}
+      </div>
+    );
+
   // What the completion did beyond the proposals, with the engine's reason,
   // and which gears it kept that still want settings: confirming saves them
   // as they are, and the product will not resolve until they are given.
@@ -542,6 +602,7 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
               <span className={`${page.small} ${page.muted}`}>{p.answers.join(', ')}</span>
             </span>
           ))}
+          {leftOut(pending.skipped, pending.fresh, pending.weak)}
           {pending.removed.map((gear) => (
             <span key={gear} className={`${page.small} ${page.error}`} data-product-assembly-removed={gear}>
               {t('fresh_removes', { gear })}
@@ -572,6 +633,7 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
         </div>
       )}
       {note && <span className={`${page.small} ${page.muted}`}>{note}</span>}
+      {skippedOnly && !pending && leftOut(skippedOnly.list, skippedOnly.fresh, false)}
       {err && <span className={`${page.small} ${page.error}`}>{err}</span>}
     </div>
   );

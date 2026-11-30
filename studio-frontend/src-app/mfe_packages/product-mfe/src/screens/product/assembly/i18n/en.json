@@ -181,5 +181,16 @@
   "clear_confirm": "Take all {gears} gears and {screens} screens out of the product? Saved revisions stay; the shell stays.",
   "clear_do": "Clear",
   "clearing": "Clearing…",
-  "cleared": "Cleared: {gears} gears and {screens} screens taken out."
+  "cleared": "Cleared: {gears} gears and {screens} screens taken out.",
+  "skipped_title": "Found but not proposed ({count}):",
+  "skip_no_gear": "no candidate",
+  "skip_weak": "a weak candidate: no contract, declaration or confirmation",
+  "skip_not_built": "not built yet",
+  "skip_not_in_catalogue": "not in the engine's catalogue",
+  "skip_rejected": "rejected by a member",
+  "skip_could_become_gear": "code that could become a gear",
+  "skip_future": "not in the code yet",
+  "skip_no_candidate": "nothing found for it",
+  "skipped_take_weak": "Take the weak candidates too ({count})",
+  "lost_after_save": "Saved, but the product does not hold {gears}: add them on the map, or check the product.gdl in the repository."
 }

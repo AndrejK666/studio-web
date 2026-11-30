@@ -181,5 +181,16 @@
   "clear_confirm": "Убрать из продукта все гиры ({gears}) и экраны ({screens})? Сохранённые ревизии и shell останутся.",
   "clear_do": "Очистить",
   "clearing": "Очищаем…",
-  "cleared": "Очищено: убрано гиров — {gears}, экранов — {screens}."
+  "cleared": "Очищено: убрано гиров — {gears}, экранов — {screens}.",
+  "skipped_title": "Найдено, но не предложено ({count}):",
+  "skip_no_gear": "кандидата нет",
+  "skip_weak": "слабый кандидат: нет контракта, объявления или подтверждения",
+  "skip_not_built": "ещё не собран",
+  "skip_not_in_catalogue": "нет в каталоге engine",
+  "skip_rejected": "отклонён участником",
+  "skip_could_become_gear": "код, который мог бы стать гиром",
+  "skip_future": "в коде его ещё нет",
+  "skip_no_candidate": "ничего не найдено",
+  "skipped_take_weak": "Взять и слабых кандидатов ({count})",
+  "lost_after_save": "Сохранено, но в продукте нет: {gears}. Добавьте их на карте или проверьте product.gdl в репозитории."
 }

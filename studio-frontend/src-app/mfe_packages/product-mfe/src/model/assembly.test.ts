@@ -9,6 +9,8 @@ import {
   organizationStrategy,
   projectChoice,
   specMappingProposals,
+  specMappingSkipped,
+  matcherSkipped,
   configOf,
   replacement,
   type AssemblyStrategy,
@@ -169,5 +171,39 @@ describe('a product assembled from scratch', () => {
     const config = { 'authn-resolver': { issuer: 'x' }, 'hand-picked': { a: 1 } };
     expect(configOf(config, ['cf-authn'], same)).toEqual({ 'authn-resolver': { issuer: 'x' } });
     expect(configOf(config, [], same)).toEqual({});
+  });
+});
+
+describe('nothing a strategy found is dropped without a word', () => {
+  // The stand, 2026-11-30: 7 capabilities, 2 proposed, 5 weak and unsaid.
+  const plan = [
+    row('auth', { candidates: [cand('authn-resolver')] }),
+    row('chat', { candidates: [cand('mini-chat', { step: 'name' as never })] }),
+    row('queue', { candidates: [cand('durable-execution')] }),
+    row('build', { candidates: [cand('builder', { built: 'not_built' as never })] }),
+    row('nothing'),
+  ];
+  const catalogue = new Set(['authn-resolver', 'mini-chat', 'builder']);
+
+  it('says why each capability proposed nothing, and which can be taken anyway', () => {
+    expect(specMappingProposals(plan, [], catalogue).map((p) => p.gear)).toEqual(['authn-resolver']);
+    expect(specMappingSkipped(plan, [], catalogue).map((x) => [x.answers[0], x.gear, x.why, x.takeable])).toEqual([
+      ['chat', 'mini-chat', 'weak', true],
+      ['queue', 'durable-execution', 'not_in_catalogue', false],
+      ['build', 'builder', 'not_built', false],
+      ['nothing', null, 'no_candidate', false],
+    ]);
+  });
+
+  it('takes the weak candidates when asked', () => {
+    expect(specMappingProposals(plan, [], catalogue, true).map((p) => p.gear)).toEqual(['authn-resolver', 'mini-chat']);
+  });
+
+  it("says the matcher's proposals it could not add", () => {
+    const m = match([req('fr-a', [mcand('durable-execution'), mcand('authn-resolver')]), req('fr-b', [mcand('later', { in_code: false })])]);
+    expect(matcherSkipped(m, [], new Set(['authn-resolver'])).map((x) => [x.gear, x.why])).toEqual([
+      ['durable-execution', 'not_in_catalogue'],
+      ['later', 'future'],
+    ]);
   });
 });

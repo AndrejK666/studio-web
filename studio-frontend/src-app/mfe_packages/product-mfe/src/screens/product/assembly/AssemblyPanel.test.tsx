@@ -262,6 +262,32 @@ describe('AssemblyPanel', () => {
     expect(pending.querySelector('[data-product-assembly-removed="api-gateway"]')).toBeTruthy();
   });
 
+  it('says what it found and left out, and takes the weak candidates when asked', async () => {
+    vi.spyOn(api, 'assemblyStrategy').mockResolvedValue(strategy());
+    vi.spyOn(api, 'projectPlan').mockResolvedValue({
+      items: [
+        {
+          capability: 'chat',
+          gap: false,
+          unbuilt: false,
+          candidates: [{ name: 'mini-chat', kind: 'gear', step: 'name' as never, score: 1, why: [], built: 'built', composable: 'runs' }],
+        },
+      ],
+      total: 1,
+    });
+    const complete = vi
+      .spyOn(api, 'completeProduct')
+      .mockImplementation(async (_org, gears) => ({ gears: [...gears], changes: [], config: {} }));
+    draw();
+    fireEvent.click(await found('[data-product-assembly-propose]'));
+    // Nothing strong to propose, and the weak one is said, not dropped.
+    const said = await found('[data-product-assembly-skip="mini-chat"]');
+    expect(said.getAttribute('data-why')).toBe('weak');
+    fireEvent.click(document.querySelector('[data-product-assembly-take-weak]')!);
+    await found('[data-product-assembly-proposal="mini-chat"]');
+    expect(complete).toHaveBeenCalledWith('o1', ['api-gateway', 'mini-chat'], {});
+  });
+
   it('clears the product only once confirmed, keeping the shell', async () => {
     vi.spyOn(api, 'assemblyStrategy').mockResolvedValue(strategy());
     const shell = { repo: 'acme/web', path: 'web' };

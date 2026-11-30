@@ -150,7 +150,9 @@ function add(out: Map<string, Proposal>, gear: string, answer: string, decision?
 export function specMappingProposals(
   plan: readonly PlanRow[],
   picks: readonly string[],
-  catalogue: ReadonlySet<string> | null
+  catalogue: ReadonlySet<string> | null,
+  /** Take a weak candidate too (no contract, declaration or confirmation): the person asked for them. */
+  weak = false
 ): Proposal[] {
   const out = new Map<string, Proposal>();
   for (const row of plan) {
@@ -159,13 +161,86 @@ export function specMappingProposals(
     if (providers.some((name) => picks.includes(name))) continue;
     const pick = row.candidates.find(
       (c) =>
-        candidateStrength(c) === 'strong' &&
+        (weak || candidateStrength(c) === 'strong') &&
         c.built === 'built' &&
         !couldBecomeGear(c) &&
         !(c.decision && !c.decision.needs_review && c.decision.decision === 'rejected') &&
         (!catalogue || catalogue.has(c.name))
     );
     if (pick) add(out, pick.name, row.label ?? row.capability);
+  }
+  return [...out.values()];
+}
+
+/** Why a gear a strategy found did not go into its proposal. */
+export type SkipWhy = 'weak' | 'not_built' | 'not_in_catalogue' | 'rejected' | 'could_become_gear' | 'future' | 'no_candidate';
+
+/** A gear (or a requirement with none) a strategy found and left out, and why. */
+export interface Skipped {
+  /** The gear left out; null where the requirement had no candidate at all. */
+  gear: string | null;
+  /** The capability or requirement it was found for. */
+  answers: string[];
+  why: SkipWhy;
+  /** It can be taken anyway (a weak candidate that is built and catalogued). */
+  takeable: boolean;
+}
+
+/**
+ * What the spec plan found and `specMappingProposals` left out: per
+ * capability no pick answers and no candidate was proposed for, its first
+ * candidate and why it was not taken. Nothing a strategy found is dropped
+ * without a word (on the stand, 2026-11-30: 5 of 7 capabilities, all weak).
+ */
+export function specMappingSkipped(plan: readonly PlanRow[], picks: readonly string[], catalogue: ReadonlySet<string> | null): Skipped[] {
+  const taken = new Set(specMappingProposals(plan, picks, catalogue).flatMap((p) => p.answers));
+  const out: Skipped[] = [];
+  for (const row of plan) {
+    if (row.nonfunctional) continue;
+    const answer = row.label ?? row.capability;
+    if (taken.has(answer)) continue;
+    const providers = row.providers?.map((p) => p.name) ?? row.candidates.map((c) => c.name);
+    if (providers.some((name) => picks.includes(name))) continue;
+    const c = row.candidates[0];
+    if (!c) {
+      out.push({ gear: null, answers: [answer], why: 'no_candidate', takeable: false });
+      continue;
+    }
+    const rejected = !!(c.decision && !c.decision.needs_review && c.decision.decision === 'rejected');
+    const inCatalogue = !catalogue || catalogue.has(c.name);
+    const why: SkipWhy = rejected
+      ? 'rejected'
+      : !inCatalogue
+        ? 'not_in_catalogue'
+        : c.built !== 'built'
+          ? 'not_built'
+          : couldBecomeGear(c)
+            ? 'could_become_gear'
+            : 'weak';
+    out.push({ gear: c.name, answers: [answer], why, takeable: why === 'weak' });
+  }
+  return out;
+}
+
+/** What the latest match proposed and `matcherProposals` left out, by gear. */
+export function matcherSkipped(match: GearMatch, picks: readonly string[], catalogue: ReadonlySet<string> | null): Skipped[] {
+  const out = new Map<string, Skipped>();
+  for (const r of match.requirements) {
+    for (const c of r.candidates) {
+      if (!c.proposed) continue;
+      const why: SkipWhy | null =
+        c.decision === 'rejected'
+          ? 'rejected'
+          : ((): SkipWhy | null => {
+              const a = addability(c, picks, catalogue);
+              return a === 'future' ? 'future' : a === 'unknown' ? 'not_in_catalogue' : null;
+            })();
+      if (!why) continue;
+      const had = out.get(c.pick);
+      if (had) {
+        if (!had.answers.includes(r.requirement_id)) had.answers.push(r.requirement_id);
+      } else out.set(c.pick, { gear: c.pick, answers: [r.requirement_id], why, takeable: false });
+    }
   }
   return [...out.values()];
 }
