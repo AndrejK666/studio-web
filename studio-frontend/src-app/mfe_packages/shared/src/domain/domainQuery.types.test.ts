@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/ban-ts-comment -- a type test: every @ts-expect-error below is an assertion that a query must not compile */
 /**
  * The query client typed by the generated model: what compiles and what does
  * not. The assertions are the type checker's (`tsc` over `src`, and vitest's
@@ -60,11 +61,11 @@ describe('the query client typed by the generated model', () => {
 
   it('reads a type the generated model does not have untyped, and the plain shapes stay', () => {
     const kit: DomainQueryOf<'deals-project'> = { type: 'deals-project', fields: ['deal_size'] };
-    const row = {} as DomainRowOf<'deals-project'>;
-    is<Equal<typeof row.value, Record<string, unknown>>>();
+    const _row = {} as DomainRowOf<'deals-project'>;
+    is<Equal<typeof _row.value, Record<string, unknown>>>();
     const plain: DomainQueryRequest = kit;
-    const fromPlain = domainQuery('o1', plain);
-    type Plain = Awaited<ReturnType<typeof fromPlain.fetch>>;
+    const _fromPlain = domainQuery('o1', plain);
+    type Plain = Awaited<ReturnType<typeof _fromPlain.fetch>>;
     is<Equal<Plain['items'][number]['value'], Record<string, unknown>>>();
     const typed: DomainResultOf<'milestone'> = { items: [], total: 0, complete: true };
     expect([plain.type, typed.total]).toEqual(['deals-project', 0]);
