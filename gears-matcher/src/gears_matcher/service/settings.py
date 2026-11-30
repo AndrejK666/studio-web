@@ -229,7 +229,15 @@ class Settings:
         if not isinstance(provider, str) or provider not in self.providers:
             raise SettingsError(f"provider must be one of {', '.join(self.providers)}")
         raw_models = overrides.get("models")
-        models = models_of(raw_models) if raw_models is not None else self.config.models
+        if raw_models is not None:
+            models = models_of(raw_models)
+        elif provider != self.config.provider and provider in RUN_PROVIDERS:
+            # The config file's models are its provider's. Another provider chosen without models
+            # gets its own measured ones, as a run that chooses it does (`options.provider`):
+            # LiteLLM's gateway refuses OpenAI's model ids (403), and every call of the run failed.
+            models = RUN_PROVIDERS[provider]
+        else:
+            models = self.config.models
         why = self.check(provider)
         if why:
             raise SettingsError(f"provider {provider} cannot be used: {why}")
