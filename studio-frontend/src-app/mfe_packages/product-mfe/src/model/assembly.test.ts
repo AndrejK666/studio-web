@@ -9,6 +9,8 @@ import {
   organizationStrategy,
   projectChoice,
   specMappingProposals,
+  configOf,
+  replacement,
   type AssemblyStrategy,
 } from './assembly';
 import type { GearMatch, GearMatchCandidate, GearMatchRequirement } from './gear-match';
@@ -148,5 +150,24 @@ describe('assembly strategy', () => {
     ]);
     expect(isFinished('partial')).toBe(true);
     expect(isFinished('running')).toBe(false);
+  });
+});
+
+describe('a product assembled from scratch', () => {
+  // authn-resolver's crate is cf-authn: either spelling is the same gear.
+  const same = (g: string) => (g === 'authn-resolver' ? ['cf-authn'] : g === 'cf-authn' ? ['authn-resolver'] : []);
+
+  it('keeps a saved gear the new set has under any spelling, and names the rest as removed', () => {
+    expect(replacement(['authn-resolver', 'hand-picked'], ['cf-authn', 'tenant-resolver'], same)).toEqual({
+      kept: ['authn-resolver'],
+      removed: ['hand-picked'],
+    });
+    expect(replacement([], ['x'], same)).toEqual({ kept: [], removed: [] });
+  });
+
+  it("keeps only the settings of the gears that stay", () => {
+    const config = { 'authn-resolver': { issuer: 'x' }, 'hand-picked': { a: 1 } };
+    expect(configOf(config, ['cf-authn'], same)).toEqual({ 'authn-resolver': { issuer: 'x' } });
+    expect(configOf(config, [], same)).toEqual({});
   });
 });

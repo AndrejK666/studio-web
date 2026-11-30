@@ -32,6 +32,8 @@ import {
   organizationStrategy,
   projectChoice,
   specMappingProposals,
+  configOf,
+  replacement,
   type AssemblyStrategy,
   type ProjectChoice,
   type Proposal,
@@ -44,6 +46,7 @@ import { openScreen } from '@constructor-studio/mfe-shared';
 import { errText, openTab, Segmented, StatusChip, useScope, useProductApi } from '../../common';
 import { catalogueNames, indexCatalogue, pickNames } from '../../../model/product-configurator';
 import page from '../../product.module.css';
+import { ComparisonTable } from './ComparisonTable';
 
 /** What the strategy proposed, completed by the engine, waiting for the person. */
 interface Pending {
@@ -53,6 +56,23 @@ interface Pending {
   gears: string[];
   config: GearConfig;
   changes: ProductChange[];
+  /** Assembled from scratch: the proposals replace the product's gears, not add to them. */
+  fresh: boolean;
+  /** From scratch: the saved gears the new set no longer has. */
+  removed: string[];
+  /** From scratch: the proposals the product already has. */
+  kept: string[];
+  /** The product's gears when it was proposed. */
+  saved: string[];
+  /** One name per gear, whichever spelling (id or crate) a list uses. */
+  key: (gear: string) => string;
+}
+
+/** Each strategy's product from scratch, beside the saved one. */
+interface Comparison {
+  columns: { strategy: StrategyId; pending?: Pending; note?: string }[];
+  saved: string[];
+  key: (gear: string) => string;
 }
 
 /** Project › Kits, where a project installs a strategy kit for itself. */
@@ -68,6 +88,9 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [comparison, setComparison] = useState<Comparison | null>(null);
+  /** "Clear the product" asked: what it would take out, waiting for the person. */
+  const [clearing, setClearing] = useState<{ record: ProjectProduct; gears: number; screens: number } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -102,60 +125,164 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
     }
   };
 
-  const propose = async () => {
-    if (a.strategy === 'manual') return;
-    const strategy: StrategyId = a.strategy;
-    setBusy('propose');
-    setErr(null);
-    setNote(null);
-    setPending(null);
-    try {
-      // The catalogue the product reads: a gear outside it cannot be picked.
-      // Unreadable, nothing is held back on its account.
-      const [record, index] = await Promise.all([
-        productApi.projectProduct(projectId),
-        productApi
-          .gearboxCatalogue()
-          .then((r) => indexCatalogue(r.catalogue, r, projectId))
-          .catch(() => null),
-      ]);
-      const names = index ? catalogueNames(index) : null;
-      const saved = record?.gears ?? [];
-      // Compared under every spelling (id or crate); what is saved stays as it was.
-      const picks = pickNames(saved, index);
-      let items: Proposal[];
-      if (isServiceStrategy(a, strategy)) {
-        // The latest *finished* match of this strategy (newest first): a run
-        // that is still going, failed or was stopped since does not hide the
-        // one before it. Any service strategy's, the shipped matcher's or an
-        // organization kit's (ADR-0074).
-        const runs = (await productApi.gearMatches(projectId, strategy)).items;
-        const finished = runs.find((m) => isFinished(m.state));
-        if (!finished) {
-          setNote(
+  /**
+   * What `strategy` proposes, completed by the engine: a pending change, or
+   * the sentence saying why there is none. `fresh`: as if the product had no
+   * gears yet, so the strategy proposes the whole product and the person sees
+   * what would stay, come and go before it replaces the saved set.
+   */
+  const assemble = async (strategy: StrategyId, fresh: boolean): Promise<Pending | { note: string }> => {
+    // The catalogue the product reads: a gear outside it cannot be picked.
+    // Unreadable, nothing is held back on its account.
+    const [record, index] = await Promise.all([
+      productApi.projectProduct(projectId),
+      productApi
+        .gearboxCatalogue()
+        .then((r) => indexCatalogue(r.catalogue, r, projectId))
+        .catch(() => null),
+    ]);
+    const names = index ? catalogueNames(index) : null;
+    const saved = record?.gears ?? [];
+    // Compared under every spelling (id or crate); what is saved stays as it was.
+    const picks = fresh ? [] : pickNames(saved, index);
+    const same = (gear: string) => pickNames([gear], index);
+    let items: Proposal[];
+    if (isServiceStrategy(a, strategy)) {
+      // The latest *finished* match of this strategy (newest first): a run
+      // that is still going, failed or was stopped since does not hide the
+      // one before it. Any service strategy's, the shipped matcher's or an
+      // organization kit's (ADR-0074).
+      const runs = (await productApi.gearMatches(projectId, strategy)).items;
+      const finished = runs.find((m) => isFinished(m.state));
+      if (!finished) {
+        return {
+          note:
             runs.length === 0
               ? t(strategy === 'gears_matcher' ? 'no_match' : 'no_match_service', { strategy: strategyLabel(strategy) })
               : runs.some((m) => isRunning(m.state))
                 ? t('match_not_finished')
-                : t('no_finished_match', { state: t(`run_${runs[0].state}`) })
-          );
-          return;
-        }
-        const match = await productApi.gearMatch(projectId, finished.match_id, strategy);
-        items = matcherProposals(match, picks, names);
-        if (items.length === 0) {
-          setNote(t('nothing_from_match', { date: new Date(finished.created_at).toLocaleString() }));
-          return;
-        }
-      } else {
-        items = specMappingProposals((await productApi.projectPlan(projectId)).items, picks, names);
+                : t('no_finished_match', { state: t(`run_${runs[0].state}`) }),
+        };
       }
-      if (items.length === 0) {
-        setNote(t('nothing_to_propose'));
+      const match = await productApi.gearMatch(projectId, finished.match_id, strategy);
+      items = matcherProposals(match, picks, names);
+      if (items.length === 0) return { note: t('nothing_from_match', { date: new Date(finished.created_at).toLocaleString() }) };
+    } else {
+      items = specMappingProposals((await productApi.projectPlan(projectId)).items, picks, names);
+    }
+    if (items.length === 0) return { note: t(fresh ? 'nothing_fresh' : 'nothing_to_propose') };
+    const proposed = items.map((p) => p.gear);
+    // From scratch the saved gears are not a base, and only the settings of
+    // the gears that stay go to the completion.
+    const base = fresh ? proposed : [...saved, ...proposed];
+    const config = fresh ? configOf(record?.config ?? {}, proposed, same) : (record?.config ?? {});
+    const done = await productApi.completeProduct(base, config);
+    return {
+      strategy,
+      items,
+      record,
+      gears: done.gears,
+      config: fresh ? configOf(done.config, done.gears, same) : done.config,
+      changes: done.changes,
+      fresh,
+      // What goes: the saved gears the new set lacks. What stays, said per
+      // proposal: the proposals the product already has.
+      removed: fresh ? replacement(saved, done.gears, same).removed : [],
+      kept: fresh ? replacement(proposed, saved, same).kept : [],
+      saved,
+      key: (gear: string) => index?.find(gear)?.id ?? gear,
+    };
+  };
+
+  const propose = async (fresh = false) => {
+    if (a.strategy === 'manual') return;
+    setBusy(fresh ? 'fresh' : 'propose');
+    setErr(null);
+    setNote(null);
+    setPending(null);
+    setComparison(null);
+    try {
+      const out = await assemble(a.strategy, fresh);
+      if ('note' in out) setNote(out.note);
+      else setPending(out);
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Every strategy that can be used here, each assembling the product from scratch, beside the saved one. */
+  const compare = async () => {
+    setBusy('compare');
+    setErr(null);
+    setNote(null);
+    setPending(null);
+    setComparison(null);
+    try {
+      const usable = offeredStrategies(a).filter((k) => k.offered).map((k) => k.id);
+      const ids = usable.length ? usable : a.strategies;
+      const columns = await Promise.all(
+        ids.map(async (strategy) => {
+          try {
+            const out = await assemble(strategy, true);
+            return 'note' in out ? { strategy, note: out.note } : { strategy, pending: out };
+          } catch (e) {
+            return { strategy, note: errText(e) };
+          }
+        })
+      );
+      const first = columns.find((c) => c.pending)?.pending;
+      setComparison({ columns, saved: first?.saved ?? [], key: first?.key ?? ((g: string) => g) });
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Ask before clearing: say how much goes. */
+  const askClear = async () => {
+    setErr(null);
+    setNote(null);
+    setPending(null);
+    setComparison(null);
+    try {
+      const record = await productApi.projectProduct(projectId);
+      const gears = record?.gears?.length ?? 0;
+      const screens = record?.frontend?.mfes?.length ?? 0;
+      if (!record || (gears === 0 && screens === 0)) {
+        setNote(t('clear_nothing'));
         return;
       }
-      const done = await productApi.completeProduct([...saved, ...items.map((p) => p.gear)], record?.config ?? {});
-      setPending({ strategy, items, record, gears: done.gears, config: done.config, changes: done.changes });
+      setClearing({ record, gears, screens });
+    } catch (e) {
+      setErr(errText(e));
+    }
+  };
+
+  /**
+   * Every gear and its settings out, and every screen out of the shell; the
+   * shell stays, so the product is still the same app to build up again.
+   * The saved revisions are untouched: clearing is a change to compose and
+   * save like any other.
+   */
+  const clear = async () => {
+    if (!clearing) return;
+    setBusy('clear');
+    setErr(null);
+    try {
+      const r = clearing.record;
+      await productApi.saveProjectProduct(projectId, {
+        ...(r.product_id ? { product_id: r.product_id } : {}),
+        ...(r.name ? { name: r.name } : {}),
+        gears: [],
+        config: {},
+        ...(r.frontend ? { frontend: { ...r.frontend, mfes: [], libraries: [] } } : {}),
+      });
+      setNote(t('cleared', { gears: String(clearing.gears), screens: String(clearing.screens) }));
+      setClearing(null);
+      onChanged();
     } catch (e) {
       setErr(errText(e));
     } finally {
@@ -198,7 +325,11 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
           )
         );
       }
-      setNote(t('added', { count: String(pending.items.length) }));
+      setNote(
+        pending.fresh
+          ? t('replaced', { count: String(pending.gears.length), removed: String(pending.removed.length) })
+          : t('added', { count: String(pending.items.length) })
+      );
       setPending(null);
       onChanged();
     } catch (e) {
@@ -222,13 +353,16 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
   const listed: StrategyId[] = [...a.strategies];
   const own = a.project ?? null;
   if (own && !listed.includes(own)) listed.push(own);
+  // One item a strategy: the organization's default is marked on its own
+  // strategy rather than offered as a second item for the same thing.
+  // Picking it follows the default (a later change of the default follows too).
+  const orgDefault = organizationStrategy(a);
   const choices: { id: ProjectChoice; label: string; title?: string; disabled?: boolean }[] = [
-    { id: 'default', label: t('choice_default', { strategy: strategyLabel(organizationStrategy(a)) }) },
     ...listed.map((s) => {
       const kit = kits.find((k) => k.id === s);
       return {
         id: s as ProjectChoice,
-        label: strategyLabel(s),
+        label: s === orgDefault ? t('choice_default_mark', { strategy: strategyLabel(s) }) : strategyLabel(s),
         title:
           kit && !kit.offered
             ? (kit.reason ?? unavailableText ?? t('not_offered'))
@@ -240,6 +374,8 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
       };
     }),
   ];
+  // What the control shows: the project's own choice, else the default it follows.
+  const shownChoice: ProjectChoice = projectChoice(a) === 'default' ? orgDefault : projectChoice(a);
   // With no strategy kit: by hand, and where to get one.
   if (a.strategies.length === 0 && a.strategy === 'manual') {
     return (
@@ -292,6 +428,43 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
             {busy === 'propose' ? t('proposing') : t('propose')}
           </Button>
         )}
+        {a.strategy !== 'manual' && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => void propose(true)}
+            disabled={busy !== null}
+            title={t('propose_fresh_hint')}
+            data-product-assembly-propose-fresh
+          >
+            {busy === 'fresh' ? t('proposing') : t('propose_fresh')}
+          </Button>
+        )}
+        {a.strategies.length > 1 && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => void compare()}
+            disabled={busy !== null}
+            title={t('compare_hint')}
+            data-product-assembly-compare
+          >
+            {busy === 'compare' ? t('proposing') : t('compare')}
+          </Button>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => void askClear()}
+          disabled={busy !== null}
+          title={t('clear_hint')}
+          data-product-assembly-clear
+        >
+          {t('clear')}
+        </Button>
         {a.strategy === 'gears_matcher' && (
           <Button type="button" size="sm" variant="ghost" onClick={() => openTab(bridge, 'gearMatch')}>
             {t('open_gear_match')}
@@ -320,8 +493,8 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
       {a.settable && listed.length > 1 && (
         <Segmented
           label={t('choice_label')}
-          value={projectChoice(a)}
-          onChange={(c) => void choose(c)}
+          value={shownChoice}
+          onChange={(c) => void choose(c === orgDefault ? 'default' : c)}
           dataAttr="data-product-assembly-choice"
           items={choices.map((c) => ({ ...c, disabled: c.disabled || busy !== null }))}
         />
@@ -331,13 +504,39 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
           {t('unavailable', { strategy: strategyLabel('gears_matcher'), reason: unavailableText })}
         </span>
       )}
+      {clearing && (
+        <div className={page.row} data-product-assembly-clearing>
+          <span className={`${page.small} ${page.error}`}>
+            {t('clear_confirm', { gears: String(clearing.gears), screens: String(clearing.screens) })}
+          </span>
+          <Button type="button" size="sm" variant="destructive" onClick={() => void clear()} disabled={busy !== null} data-product-assembly-clear-confirm>
+            {busy === 'clear' ? t('clearing') : t('clear_do')}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setClearing(null)} disabled={busy !== null}>
+            {t('discard')}
+          </Button>
+        </div>
+      )}
+      {comparison && !pending && <ComparisonTable comparison={comparison} label={strategyLabel} onUse={setPending} onClose={() => setComparison(null)} />}
       {pending && (
-        <div className={page.stack} data-product-assembly-pending>
-          <span className={page.small}>{t('pending', { strategy: strategyLabel(pending.strategy) })}</span>
+        <div className={page.stack} data-product-assembly-pending={pending.fresh ? 'fresh' : 'add'}>
+          <span className={page.small}>
+            {t(pending.fresh ? 'pending_fresh' : 'pending', { strategy: strategyLabel(pending.strategy) })}
+          </span>
           {pending.items.map((p) => (
             <span key={p.gear} className={page.row} data-product-assembly-proposal={p.gear}>
               <Badge variant="info">{p.gear}</Badge>
+              {pending.kept.includes(p.gear) && (
+                <span className={`${page.small} ${page.muted}`} data-product-assembly-kept={p.gear}>
+                  {t('fresh_kept')}
+                </span>
+              )}
               <span className={`${page.small} ${page.muted}`}>{p.answers.join(', ')}</span>
+            </span>
+          ))}
+          {pending.removed.map((gear) => (
+            <span key={gear} className={`${page.small} ${page.error}`} data-product-assembly-removed={gear}>
+              {t('fresh_removes', { gear })}
             </span>
           ))}
           {added.map((c) => (
@@ -352,7 +551,11 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
           ))}
           <span className={page.row}>
             <Button type="button" size="sm" onClick={() => void confirm()} disabled={busy !== null} data-product-assembly-confirm>
-              {busy === 'confirm' ? t('adding') : t('confirm', { count: String(pending.items.length) })}
+              {busy === 'confirm'
+                ? t(pending.fresh ? 'replacing' : 'adding')
+                : pending.fresh
+                  ? t('confirm_fresh', { count: String(pending.gears.length), removed: String(pending.removed.length) })
+                  : t('confirm', { count: String(pending.items.length) })}
             </Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => setPending(null)} disabled={busy !== null}>
               {t('discard')}

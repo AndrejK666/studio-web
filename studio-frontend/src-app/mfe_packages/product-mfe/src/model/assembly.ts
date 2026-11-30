@@ -187,6 +187,33 @@ export function matcherProposals(
   return [...out.values()];
 }
 
+/**
+ * A product assembled from scratch against the one saved: which saved gears
+ * stay and which go. `same(a)` gives every name gear `a` is known by (its id,
+ * its crate, its label: `pickNames`), so a gear saved by its id is not called
+ * gone when the proposal spells it by its crate.
+ */
+export function replacement(
+  saved: readonly string[],
+  next: readonly string[],
+  same: (gear: string) => readonly string[]
+): { kept: string[]; removed: string[] } {
+  const names = new Set(next.flatMap((g) => [g, ...same(g)]));
+  const kept: string[] = [];
+  const removed: string[] = [];
+  for (const gear of saved) {
+    if ([gear, ...same(gear)].some((n) => names.has(n))) kept.push(gear);
+    else removed.push(gear);
+  }
+  return { kept, removed };
+}
+
+/** The settings of the gears that are in `gears`: a gone gear's settings go with it. */
+export function configOf<C>(config: Record<string, C>, gears: readonly string[], same: (gear: string) => readonly string[]): Record<string, C> {
+  const names = new Set(gears.flatMap((g) => [g, ...same(g)]));
+  return Object.fromEntries(Object.entries(config).filter(([gear]) => names.has(gear)));
+}
+
 /** A match whose report can be proposed from. */
 export function isFinished(state: string): boolean {
   return state === 'succeeded' || state === 'partial';

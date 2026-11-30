@@ -137,7 +137,12 @@ describe('AssemblyPanel', () => {
     fireEvent.click(await found('[data-product-assembly-choice="gears_matcher"]'));
     await waitFor(() => expect(set).toHaveBeenCalledWith('o1', 'p1', 'gears_matcher'));
     await found('[data-product-assembly-effective="gears_matcher"]');
-    fireEvent.click(document.querySelector('[data-product-assembly-choice="default"]')!);
+    // No second item for the organization's default: its strategy is marked,
+    // and picking it follows the default.
+    expect(document.querySelector('[data-product-assembly-choice="default"]')).toBeNull();
+    const specMapping = document.querySelector('[data-product-assembly-choice="spec_mapping"]')!;
+    expect(specMapping.textContent).toContain('choice_default_mark');
+    fireEvent.click(specMapping);
     await waitFor(() => expect(set).toHaveBeenCalledWith('o1', 'p1', null));
   });
 
@@ -172,6 +177,111 @@ describe('AssemblyPanel', () => {
     fireEvent.click(document.querySelector('[data-product-assembly-confirm]')!);
     await waitFor(() => expect(changed).toHaveBeenCalled());
     expect(save.mock.calls[0][2]).toMatchObject({ product_id: 'todo-app', gears: ['api-gateway', 'authn-resolver', 'tenant-resolver'] });
+  });
+
+  it('assembles from scratch: proposes even what the product has, says what leaves, and replaces the set', async () => {
+    vi.spyOn(api, 'assemblyStrategy').mockResolvedValue(strategy());
+    // The product has authn-resolver for `auth` and a gear picked by hand.
+    vi.spyOn(api, 'projectProduct').mockResolvedValue({
+      product_id: 'todo-app',
+      gears: ['authn-resolver', 'hand-picked'],
+      config: { 'authn-resolver': { issuer: 'x' }, 'hand-picked': { a: 1 } },
+    });
+    const plan = vi.spyOn(api, 'projectPlan').mockResolvedValue({
+      items: [
+        {
+          capability: 'auth',
+          gap: false,
+          unbuilt: false,
+          candidates: [{ name: 'authn-resolver', kind: 'gear', step: 'contract', score: 1, why: [], built: 'built', composable: 'runs' }],
+        },
+      ],
+      total: 1,
+    });
+    const complete = vi.spyOn(api, 'completeProduct').mockResolvedValue({
+      gears: ['authn-resolver', 'tenant-resolver'],
+      changes: [{ gear: 'tenant-resolver', added: true, reason: 'needed' }],
+      config: { 'authn-resolver': { issuer: 'x' } },
+    });
+    const save = vi.spyOn(api, 'saveProjectProduct').mockResolvedValue({} as never);
+    const changed = draw();
+    // Adding finds nothing: the product already answers `auth`.
+    fireEvent.click(await found('[data-product-assembly-propose]'));
+    await waitFor(() => expect(document.body.textContent).toContain('nothing_to_propose'));
+    fireEvent.click(document.querySelector('[data-product-assembly-propose-fresh]')!);
+    await found('[data-product-assembly-pending="fresh"]');
+    expect(plan).toHaveBeenCalledTimes(2);
+    // The saved gears are no base, and only the staying gear's settings go along.
+    expect(complete).toHaveBeenCalledWith('o1', ['authn-resolver'], { 'authn-resolver': { issuer: 'x' } });
+    expect(document.querySelector('[data-product-assembly-kept="authn-resolver"]')).toBeTruthy();
+    expect(document.querySelector('[data-product-assembly-removed="hand-picked"]')).toBeTruthy();
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(document.querySelector('[data-product-assembly-confirm]')!);
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+    expect(save.mock.calls[0][2]).toEqual({
+      product_id: 'todo-app',
+      gears: ['authn-resolver', 'tenant-resolver'],
+      config: { 'authn-resolver': { issuer: 'x' } },
+    });
+  });
+
+  it('compares the strategies from scratch beside the product now, and uses one', async () => {
+    vi.spyOn(api, 'assemblyStrategy').mockResolvedValue(strategy());
+    vi.spyOn(api, 'projectPlan').mockResolvedValue({
+      items: [
+        {
+          capability: 'auth',
+          gap: false,
+          unbuilt: false,
+          candidates: [{ name: 'tenant-resolver', kind: 'gear', step: 'contract', score: 1, why: [], built: 'built', composable: 'runs' }],
+        },
+      ],
+      total: 1,
+    });
+    vi.spyOn(api, 'gearMatches').mockResolvedValue({ items: [MATCH.summary], total: 1 } as never);
+    vi.spyOn(api, 'gearMatch').mockResolvedValue(MATCH);
+    // The engine keeps what it is given: the spec plan's gear, or the match's.
+    vi.spyOn(api, 'completeProduct').mockImplementation(async (_org, gears) => ({ gears: [...gears], changes: [], config: {} }));
+    draw();
+    fireEvent.click(await found('[data-product-assembly-compare]'));
+    await found('[data-product-assembly-comparison]');
+    const rows = [...document.querySelectorAll('[data-compare-row]')].map((r) => [r.getAttribute('data-compare-row'), r.textContent]);
+    // Now: api-gateway. Spec mapping: tenant-resolver. Gears matcher: authn-resolver. Every row differs.
+    expect(rows).toEqual([
+      ['api-gateway', 'api-gateway●––'],
+      ['authn-resolver', 'authn-resolver––●'],
+      ['tenant-resolver', 'tenant-resolver–●–'],
+    ]);
+    fireEvent.click(document.querySelector('[data-product-assembly-use="gears_matcher"]')!);
+    const pending = await found('[data-product-assembly-pending="fresh"]');
+    expect(pending.querySelector('[data-product-assembly-proposal="authn-resolver"]')).toBeTruthy();
+    expect(pending.querySelector('[data-product-assembly-removed="api-gateway"]')).toBeTruthy();
+  });
+
+  it('clears the product only once confirmed, keeping the shell', async () => {
+    vi.spyOn(api, 'assemblyStrategy').mockResolvedValue(strategy());
+    const shell = { repo: 'acme/web', path: 'web' };
+    vi.spyOn(api, 'projectProduct').mockResolvedValue({
+      product_id: 'todo-app',
+      gears: ['api-gateway', 'authn-resolver'],
+      config: { 'authn-resolver': { issuer: 'x' } },
+      frontend: { shell, mfes: [{ repo: 'acme/web', path: 'web/mfe/people' }] },
+    });
+    const save = vi.spyOn(api, 'saveProjectProduct').mockResolvedValue({} as never);
+    const changed = draw();
+    fireEvent.click(await found('[data-product-assembly-clear]'));
+    const asked = await found('[data-product-assembly-clearing]');
+    expect(asked.textContent).toContain('"gears":"2"');
+    expect(asked.textContent).toContain('"screens":"1"');
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(document.querySelector('[data-product-assembly-clear-confirm]')!);
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+    expect(save.mock.calls[0][2]).toEqual({
+      product_id: 'todo-app',
+      gears: [],
+      config: {},
+      frontend: { shell, mfes: [], libraries: [] },
+    });
   });
 
   it('proposes from the latest gear match and accepts what went in', async () => {
