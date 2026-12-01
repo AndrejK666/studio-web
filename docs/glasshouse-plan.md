@@ -565,6 +565,55 @@ critical path as it is.
 - **The guardrail** that recognises the vendor's code in prompts is in no story.
   The deck's Phase 1 has it. Ask the Glasshouse team.
 
+## The Learn demo track (2026-12-01)
+
+The demo keeps the first case: a company customizes Constructor Learn. It is
+built on Learn's frontend, `gitlab.constr.dev:frontend/learn`: pnpm and Turbo,
+Vue fragments (`learner-app`, `instructor-app`, `instructor-reports`,
+`practice-experiments`) that the Constructor shell mounts at `/learn`, and
+CyPilot specifications in `documentation/architecture` (PRD, DESIGN,
+DECOMPOSITION, 15 feature specs, `cpt-*` IDs, a glossary). The build is fast,
+the change is visible, and the specifications are real. Learn's backend
+(`platform/alms/core`, .NET 10, 104 projects, Platform services and images in
+Harbor, a private NuGet feed, 6–20 minute builds) stays out of the demo.
+
+The flow: a `vendor-code` project on the company's fork → findings on the
+specifications, the project domain model and the spec graph → the agent makes a
+visible change in the IDE, opened from Construct Browser only → the branch is
+pushed → Studio builds it in Kubernetes pods (own build, ADR-0054 §7) → the
+result is shown against `dev-constructor.dev`.
+
+Estimates in person-days.
+
+| # | Task | Estimate | Risk or dependency |
+|---|---|---|---|
+| 0 | Access from the Learn team: a read-only PAT on `frontend/learn`, a read-only Nexus npm token, a `dev-constructor.dev` login, how a fragment is overridden in the shell | waiting | Blocks everything |
+| 1 | The Glasshouse installation: namespace `studio-glasshouse`, `scripts/glasshouse/install.sh --apply`, Postgres, Keycloak, edition `glasshouse` | 1.5–2 | DNS `studio-glasshouse.cfabric.org` from the cluster administrator |
+| 2 | The repository through GitLab: the organization's connection to `gitlab.constr.dev`, the company's fork, the `vendor-code` project | 0.5–1 | Whether the cluster reaches `gitlab.constr.dev`; otherwise a GitHub mirror |
+| 3 | Specifications, domain model, spec graph on `documentation/architecture`: CyPilot documents recognised, the spec-graph service running | 1.5–2.5 | Detectors are nondeterministic: run them before the demo |
+| 4 | The IDE session for Learn: Node and pnpm 10, Nexus access, `pnpm install`, vitest, Claude Code with the repository's `.claude` skills | 1 | The Nexus token sits in the session for the demo: short-lived, read-only |
+| 5 | The build in Kubernetes: a Dockerfile and chart for Learn (`learner-app` → static nginx), the npm token as a BuildKit secret (own builds have no `--secret` yet), the first real run (PSA privileged, `flock`, pnpm cache) | 2–2.5 | BuildKit on a claim has never run |
+| 6 | Showing the result: the playground or the fragment in the shell against `dev-constructor.dev`, a spike with the Learn team | 0.5–1 | The playground from our host may fail sign-in or CORS against dev; then `serve:cloud` or a fragment override, the Learn team's call |
+| 7 | Construct Browser live: the IDE only in the Glasshouse panel, Theia's WebSocket passes the check | 0.5 | Construct with the Glasshouse panel |
+| 8 | Rehearsal, runbook, a fallback branch with the change ready, a warm build cache | 1 | — |
+| 9 | Token Factory for the assistant: a provider driver in the LLM proxy, a model allow-list, Claude Code and Codex through it | 1–2 | An Anthropic- or OpenAI-compatible API; OpenAI only means LiteLLM for Claude Code, +1 |
+| 10 | The portal on a phone, read-only: project status, specifications and findings, review, builds and deploys, the product link; measured at phone width | 1–2 | No IDE on a phone |
+| 11 | Claude CLI: it already runs in the session; locally through MCP, with build and deploy tools added | 1 | Locally without the code: the Glasshouse rule |
+
+The main flow (0–8) is 9–12 person-days; the feedback items (9–11) another 3–5.
+Two people have about 8 person-days before 2026-12-05.
+
+For 2026-12-05: live, items 1–5 and 7 (a project on Learn, findings, the domain
+model, the spec graph, the agent's change in the IDE from Construct, a green
+build in Kubernetes pods). Item 6 if its spike passes, otherwise a recording of
+`serve:cloud`. Item 9 if the API fits and the key comes by 2026-12-03. Items 10
+and 11 as "how it will be". Shipping the fragment into the Learn shell, the end
+of the SDLC, the week after, with the Learn team.
+
+Repository-independent work starts now: build secrets and the PSA label of
+build namespaces, the Token Factory driver, MCP build and deploy tools, the
+portal on a phone.
+
 ## What does not change
 
 Tenants and roles; projects and `sources[]`; builds and environments; previews
