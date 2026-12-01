@@ -442,6 +442,39 @@ describe('ReleasesScreen', () => {
       });
     });
 
+    it('a deploy that succeeded opens the running product in a new tab, on the stage and in its detail', async () => {
+      const url = 'https://studio-glasshouse.example/fragments-playground/learner-app/';
+      setUp({
+        deployments: [
+          deployment({ id: 'd6', outcome: `shop installed into shop-dev; runs at ${url}`, public_url: url }),
+        ],
+      });
+      service.deployment = read('deployment', deployment({ id: 'd6', public_url: url }));
+      render(<ReleasesScreen bridge={null} />);
+      const stage = await openStage('deploy');
+      const open = (await waitFor(() => {
+        const a = stage.querySelector('[data-deploy-url] a[data-open-product]');
+        if (!a) throw new Error('not yet');
+        return a;
+      })) as HTMLAnchorElement;
+      expect(open.getAttribute('href')).toBe(url);
+      expect(open.getAttribute('target')).toBe('_blank');
+      expect(open.getAttribute('rel')).toContain('noopener');
+      expect(open.textContent).toBe('open_product');
+      fireEvent.click(stage.querySelector('[data-deploy-open-detail]') as HTMLElement);
+      const detail = await el('[data-deployment-detail="d6"] [data-deployment-url] a[data-open-product]');
+      expect(detail.getAttribute('href')).toBe(url);
+      expect(detail.getAttribute('target')).toBe('_blank');
+    });
+
+    it('a deploy that failed offers no product to open', async () => {
+      setUp({ deployments: [deployment({ id: 'd7', state: 'failed', outcome: 'boom at https://shop.example' })] });
+      render(<ReleasesScreen bridge={null} />);
+      const stage = await openStage('deploy');
+      await waitFor(() => expect(stage.querySelector('[data-deploy-current]')).toBeTruthy());
+      expect(stage.querySelector('[data-open-product]')).toBeNull();
+    });
+
     it('a failed deploy shows its cause on the path and on the stage, which the page opens on', async () => {
       const ready = readyPath();
       setUp({

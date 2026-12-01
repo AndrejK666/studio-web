@@ -269,6 +269,13 @@ once the run ends.
   the database step, `helm upgrade --install --wait` (or `helm uninstall`) with
   a kubeconfig (and a registry login for a published chart) in a scratch
   directory removed afterwards; the rollout read.
+- `app_url.rs` (a module of `deploy.rs`) — where an installed release opens
+  ("Open the product" on Releases): the annotation
+  `studio.constructor.tech/url` on one of its Ingresses, else
+  `https://<first host><first path>`; written into the outcome after
+  `; runs at `, read back as the deployment's `public_url` and the Running
+  step's `url`. A product chart sets the annotation from a value of its own
+  (`studio.url` in scripts/glasshouse's overlay charts).
 - `database.rs` — what a rendered chart needs of databases, and the
   namespace's Postgres that gives it.
 - `preview.rs` — a preview's address (the Ingress) and the sweep that

@@ -178,6 +178,42 @@
   text-decoration: underline;
 }
 
+/* "Open the product": the running product, the first thing to do after a deploy. */
+.openProductRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2, 0.5rem);
+  margin: var(--space-2, 0.5rem) 0;
+  min-width: 0;
+}
+
+.openProductRow > span {
+  overflow-wrap: anywhere;
+}
+
+.openProduct {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.375rem 0.875rem;
+  border-radius: var(--radius-md, 8px);
+  background: var(--primary);
+  color: var(--primary-foreground, #fff);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.openProduct:hover {
+  opacity: 0.9;
+}
+
+.openProduct:focus-visible {
+  outline: 2px solid var(--ring, var(--primary));
+  outline-offset: 2px;
+}
+
 .outcome,
 .log {
   margin: var(--space-1, 0.25rem) 0 0;
