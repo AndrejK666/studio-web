@@ -69,5 +69,13 @@
   "save_failed": "Не удалось сохранить веху: {error}",
   "clear_search": "Очистить поиск",
   "help_label": "Об этой вкладке",
-  "loading": "Загрузка…"
+  "loading": "Загрузка…",
+  "phase_label": "Фаза",
+  "phase_none": "фаза не задана",
+  "phase_idea": "Идея",
+  "phase_discovery": "Исследование",
+  "phase_build": "Разработка",
+  "phase_run": "Эксплуатация",
+  "phase_since": "с {date}",
+  "phase_move": "Перевести в «{phase}»"
 }

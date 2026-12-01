@@ -42,7 +42,6 @@ import { ProjectStatusApiService } from '../../../../api/ProjectStatusApiService
 import { LEVEL_TONE, VERDICT_VARIANT, nextStep, routeFor, type ProjectStatus } from '../../../../model/projectStatus';
 import { useOverviewSectionTranslations } from '../../../../i18n';
 import styles from './OverviewSection.module.css';
-import { PhaseChip } from './PhaseChip';
 import { NextSteps } from './NextSteps';
 
 type Text = ReturnType<typeof useOverviewSectionTranslations>['t'];
@@ -128,8 +127,6 @@ export const OverviewSection: React.FC<{
   }
   return (
     <>
-      {/* Project lifecycle's phase, only where the kit applies. */}
-      <PhaseChip projectId={projectId} t={t} />
       {read.data.computed_at && (
         <p className={styles.muted} data-status-computed>
           <DerivedViewStrip

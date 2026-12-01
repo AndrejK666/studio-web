@@ -99,30 +99,10 @@ describe('OverviewSection', () => {
     expect(nextSteps.mock.lastCall?.[0]).toMatchObject({ projectId: 'p1', orgId: 'o1', path: blocked.path });
   });
 
-  it('shows no phase where Project lifecycle does not apply', async () => {
+  it('draws no phase of its own: Project lifecycle brings it, in the overview slot', () => {
     render(<OverviewSection projectId="p1" />);
-    await vi.waitFor(() => expect(phaseRead).toHaveBeenCalled());
+    expect(phaseRead).not.toHaveBeenCalled();
     expect(document.querySelector('[data-project-phase]')).toBeNull();
-  });
-
-  it('shows the phase and moves it along the lifecycle where the kit applies', async () => {
-    const at = (phase: string, next: { transition: string; to: string }[]) => ({
-      project_id: 'p1',
-      installed: true,
-      phase,
-      phase_owner: 'u1',
-      phase_since: '2026-11-10T10:00:00Z',
-      states: ['idea', 'discovery', 'build', 'run'],
-      next,
-    });
-    phaseRead.mockResolvedValue(at('idea', [{ transition: 'discover', to: 'discovery' }]));
-    phaseSet.mockResolvedValue(at('discovery', [{ transition: 'build', to: 'build' }]));
-    render(<OverviewSection projectId="p1" />);
-    expect(await screen.findByText('phase_idea')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'phase_move {"phase":"phase_discovery"}' }));
-    expect(await screen.findByText('phase_discovery')).toBeTruthy();
-    expect(phaseSet).toHaveBeenCalledWith({ phase: 'discovery' });
-    expect(document.querySelector('[data-project-phase]')?.getAttribute('data-project-phase')).toBe('discovery');
   });
 
   it('shows the verdict, its reason and how many more', () => {
