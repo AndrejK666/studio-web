@@ -202,6 +202,12 @@
   cursor: pointer;
 }
 
+/* The browser's focus ring would frame the whole group, its line to the centre included (a black
+   box after a click that changes the map in place); the box's own frame shows focus instead. */
+.graphNode:focus {
+  outline: none;
+}
+
 .graphNode rect {
   fill: var(--muted);
   stroke: var(--border);
@@ -210,6 +216,10 @@
 .graphNode:hover rect,
 .graphNode:focus rect {
   stroke: var(--primary);
+}
+
+.graphNode:focus-visible rect {
+  stroke-width: 2.5;
 }
 
 /* A spec item (requirement, component, decision): framed, not filled, so its text stays legible. */
