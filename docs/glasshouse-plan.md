@@ -583,6 +583,9 @@ visible change in the IDE, opened from Construct Browser only → the branch is
 pushed → Studio builds it in Kubernetes pods (own build, ADR-0054 §7) → the
 result is shown against `dev-constructor.dev`.
 
+The Dockerfile, chart, build bodies, the one-host script and the demo change
+for items 5–6: [glasshouse/learn-demo.md](glasshouse/learn-demo.md).
+
 Estimates in person-days.
 
 | # | Task | Estimate | Risk or dependency |

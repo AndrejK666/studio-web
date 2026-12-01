@@ -5,7 +5,9 @@
 # On top of the normal stand:
 #   * sessions run cf-studio-theia-rust (theia/Dockerfile, target `rust`):
 #     the IDE plus the Rust toolchain gears-rust builds with, and
-#     gear-demo-deploy;
+#     gear-demo-deploy and learn-demo-local (the Learn track,
+#     docs/glasshouse/learn-demo.md; its preview on GLASSHOUSE_LEARN_PORT,
+#     default 8095);
 #   * sessions keep cargo's registry and target directory on two volumes,
 #     at the paths that image's CARGO_HOME / CARGO_TARGET_DIR name, so a
 #     build in a new session is incremental (scripts/glasshouse/prewarm.sh
@@ -40,7 +42,7 @@ services:
       STUDIO_SESSION_EXTRA_BINDS: >-
         /var/run/docker.sock:/var/run/docker.sock,studio-glasshouse-cargo:/workspace/.cargo,studio-glasshouse-target:/workspace/.target
       STUDIO_SESSION_EXTRA_ENV: >-
-        STUDIO_EDITION=glasshouse,GEAR_DEMO_PUBLIC_HOST=${GLASSHOUSE_PUBLIC_HOST:-localhost},GEAR_DEMO_PORT=${GLASSHOUSE_GEAR_PORT:-80}${GLASSHOUSE_CARGO_BUILD_JOBS:+,CARGO_BUILD_JOBS=${GLASSHOUSE_CARGO_BUILD_JOBS}}
+        STUDIO_EDITION=glasshouse,GEAR_DEMO_PUBLIC_HOST=${GLASSHOUSE_PUBLIC_HOST:-localhost},GEAR_DEMO_PORT=${GLASSHOUSE_GEAR_PORT:-80},LEARN_DEMO_PUBLIC_HOST=${GLASSHOUSE_PUBLIC_HOST:-localhost},LEARN_DEMO_PORT=${GLASSHOUSE_LEARN_PORT:-8095}${GLASSHOUSE_CARGO_BUILD_JOBS:+,CARGO_BUILD_JOBS=${GLASSHOUSE_CARGO_BUILD_JOBS}}
       # The session user (node, uid 1000) needs the socket's group. Docker
       # Desktop's socket is root:root (0); on a Linux host it is the docker
       # group: GLASSHOUSE_DOCKER_GID=$(stat -c %g /var/run/docker.sock).

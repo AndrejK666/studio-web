@@ -584,6 +584,9 @@ RUN set -eux; \
 USER root
 COPY --from=glasshouse --chmod=0755 gear-demo-deploy /usr/local/bin/gear-demo-deploy
 COPY --from=glasshouse --chmod=0755 gear-demo-ship /usr/local/bin/gear-demo-ship
+# learn-demo-local builds a Learn fragment's preview with the host's Docker
+# (docs/glasshouse/learn-demo.md).
+COPY --from=glasshouse --chmod=0755 learn-demo-local /usr/local/bin/learn-demo-local
 # Its calls to Studio, made by the IDE window of whoever allows them.
 COPY --from=glasshouse --chmod=0755 studio-session-api /usr/local/bin/studio-session-api
 COPY --from=glasshouse --chmod=0755 session-entrypoint /usr/local/bin/glasshouse-session-entrypoint

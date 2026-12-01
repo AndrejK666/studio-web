@@ -1,0 +1,245 @@
+# Glasshouse Learn demo: a partner changes Learn's frontend, Studio builds and shows it
+
+The Learn track of the [Glasshouse plan](../glasshouse-plan.md) ("The Learn
+demo track"): a company customizes Constructor Learn's frontend
+(`gitlab.constr.dev:frontend/learn`, pnpm 10 + Turbo, Vue fragments) in a
+Studio IDE session, and Studio builds the change and shows it running against
+Learn's dev backend, `dev-constructor.dev`. Two ways to run it, the same
+Dockerfile in both:
+
+- **Cluster** (items 5–6 of the plan): the project's own build in Kubernetes
+  pods (ADR-0054 §7, as [demo B](demo-b.md) "Build in Kubernetes"), deployed
+  with the repository's chart onto the Studio host.
+- **One host** (the docker-compose stand, as [demo A](demo-a.md)):
+  `learn-demo-local` in the session builds the image with the host's Docker
+  and runs it on a port.
+
+Status (2026-12-01): code only. Nothing below has been built or run yet; the
+[checklist](#verification-checklist) says what to run and what to look for.
+
+## What a fragment needs to be seen
+
+A Learn app is not a page. `learner-app` builds to federation entries that the
+Constructor shell mounts from `/static/fragments/learner-app/<version>/`
+(`manifest.<version>.json` and the chunks it names). Two ways to see one
+outside the shell:
+
+| Build | What it is | Can it be shown from our host? |
+|---|---|---|
+| `pnpm build` (fragment) | the entries, a manifest; no page | Only inside a shell that loads this version: the real shell on `dev-constructor.dev` would need to be pointed at our build (the Learn team's mechanism), see [In the real shell](#in-the-real-shell) |
+| `pnpm build:playground` (`FRONT_FRAGMENT_PLAYGROUND_BUILD=1`) | a standalone page (`@constructor/fragment-playground`): an entry list, the entry's components, a sign-in link; relative base, hash routing | Yes. It reads `<version>` from its own URL, `/fragments-playground/learner-app/<version>/`, and **loads the fragment at that version** from `/static/fragments/learner-app/<version>/`; other fragments at `main` |
+
+So the playground alone shows whatever version the platform serves, not our
+change. The image carries both builds, the fragment built as version
+`glasshouse` (`FRONT_FRAGMENT_VERSION`), and nginx serves them where the
+playground looks:
+
+| Path | Served by |
+|---|---|
+| `/fragments-playground/learner-app/<any version>/` | the playground (one build serves every version) |
+| `/static/fragments/learner-app/glasshouse/` | this build's fragment |
+| `/static/…` (other fragments, other versions) | proxied to `UPSTREAM_ORIGIN` |
+| `/api/…` | proxied to `UPSTREAM_ORIGIN`, with `Authorization: Bearer <ap_access_token cookie>`, no cookies forwarded either way |
+| `/fragments-playground/_signin/`, `/oidc/login` | the sign-in page (below) |
+| `/healthz` | 200 |
+
+That gives a before/after for free: `/fragments-playground/learner-app/main/`
+shows dev's current `learner-app`, `/fragments-playground/learner-app/glasshouse/`
+ours, same page, same backend.
+
+**Sign-in.** The playground's own sign-in (`/oidc/login`) is a feature of the
+fragment's Vite dev server (`@constructor/devcert`'s `oidcPlugin`): a PKCE
+flow with Keycloak client `web-ui` and `redirect_uri=https://<this host>/oidc/callback`.
+A static build has no such server, and `web-ui` will not know our host as a
+redirect URI. The image therefore does what the dev server does after
+sign-in, with the token pasted by hand: `/fragments-playground/_signin/` takes
+an access token of `dev-constructor.dev` (its `ap_access_token` cookie, from
+DevTools after signing in there), keeps it as this host's HttpOnly cookie,
+and nginx sends it on as Bearer to `/api` only; `/oidc/login` leads there.
+Tokens are short-lived: paste again when the API answers 401. A real OIDC
+flow needs a redirect URI on `web-ui` (or a client of ours) from the Learn
+team; that is item 0 of the plan.
+
+## The files
+
+`scripts/glasshouse/learn-overlay/deploy/glasshouse/` is what a company
+commits into its Learn fork as `deploy/glasshouse/`:
+
+| File | What |
+|---|---|
+| `Dockerfile` | `node:24.22.2-bookworm-slim` (`.nvmrc`; engines `>=24.22.2`, engine-strict) + corepack `pnpm@10.30.2`; `pnpm fetch` from the lockfile alone into a BuildKit cache mount (`id=learn-pnpm-store`), then `COPY . .` and `pnpm install --frozen-lockfile --offline`; `RUN_TESTS=1` runs the app's `test:unit`; `pnpm run build` (version `FRAGMENT_VERSION`) and `pnpm run build:playground`; runtime `nginxinc/nginx-unprivileged:1.29-alpine` on 8080, user 101. Args: `APP` (default `learner-app`), `FRAGMENT` (the vite `name` if not `APP`: `instructor-reports` is `learn-instructor-reports`), `FRAGMENT_VERSION` (default `glasshouse`), `RUN_TESTS`. `@constructor/*` from Nexus as the repo's `.npmrc` says, anonymously; an optional BuildKit secret `npmrc` (`--secret id=npmrc,src=…`) is used as the npm user config if a token is ever needed (Studio's own builds pass no secrets yet) |
+| `Dockerfile.dockerignore` | `node_modules`, `dist`, `dist-playground`, `.turbo`, `.git` out of the context |
+| `nginx/default.conf.template`, `nginx/learn-upstream.inc.template` | the paths above; `UPSTREAM_ORIGIN` (default `https://dev-constructor.dev`) resolved at request time through the pod's resolver, so the preview starts even when the backend is unreachable |
+| `nginx/18-learn-preview.envsh` | the entrypoint's step that reads the fragment and version the image was built as and derives `UPSTREAM_HOST` |
+| `nginx/signin.html` | the token form |
+| `chart/` | `learn-preview`: Deployment (uid 101, no privilege, `/healthz` probes), Service, Ingress (`traefik`, the Studio host, no TLS secret). The deploy sets `preview.image.repository/tag` (the image's `app` is `preview`, the `ValuesPaths` convention `<app>.image.*`); the binding sets `fragment`, `host`, `upstreamOrigin`. `paths` lists the prefixes routed to the preview on the host: `/fragments-playground`, `/static/fragments`, `/oidc/login` (Exact), and Learn's API prefixes the app uses (`/api/platform`, `/api/lms`, `/api/lms-km`, `/api/lms-storage`, `/api/announcement`, `/api/widgets`, `/api/fragment`), all longer than the portal's `/`, none of them Studio's |
+| `studio/project-build.json` | `PUT /studio-environments/v1/project-build` body: `kind: own`, image `preview` → `learn-preview`, `build_args` `APP`, `FRAGMENT_VERSION`, `RUN_TESTS`, the chart, a 20Gi cache on `cinder-postgres` |
+| `studio/bindings.json` | `PUT /studio-environments/v1/bindings` body: profile `dev`, values `fragment`, `host`, `upstreamOrigin` |
+
+In studio-web, for the one-host run:
+
+- `scripts/glasshouse/learn-demo-local`: build and run (below), in the
+  `rust` session image at `/usr/local/bin/learn-demo-local` (theia/Dockerfile).
+- `docker-compose.glasshouse.yml` passes `LEARN_DEMO_PUBLIC_HOST`
+  (`GLASSHOUSE_PUBLIC_HOST`) and `LEARN_DEMO_PORT` (`GLASSHOUSE_LEARN_PORT`,
+  default 8095) into sessions.
+
+## Run it in the cluster
+
+Prerequisites as [demo B](demo-b.md) "What the demo organization
+configures": a pinned builder, an organization connection that reads the
+Learn fork (GitLab, or a GitHub mirror), an organization registry
+connection on the environment, the bootstrapped deployer. Build Pods need
+egress to Docker Hub (`node`, `nginxinc/nginx-unprivileged`, `moby/buildkit`),
+`registry.npmjs.org` (corepack fetches pnpm, and the public packages),
+`nexus.constr.dev`, and the registry; the preview Pod to `dev-constructor.dev`.
+
+```sh
+cp -r <studio-web>/scripts/glasshouse/learn-overlay/deploy <learn fork>/   # commit it on the fork
+API=https://studio-glasshouse.cfabric.org/cf
+P=<project id>; E=<environment id>; AUTH="Authorization: Bearer $TOKEN"
+curl -fsS -X PUT -H "$AUTH" -H 'content-type: application/json' \
+  "$API/studio-environments/v1/project-build?project_id=$P" \
+  -d @deploy/glasshouse/studio/project-build.json
+curl -fsS -X PUT -H "$AUTH" -H 'content-type: application/json' \
+  "$API/studio-environments/v1/bindings?project_id=$P" \
+  -d @deploy/glasshouse/studio/bindings.json      # environment_id filled in
+```
+
+Then, from the IDE session's terminal in the Learn checkout, after the
+change: `gear-demo-ship <environment-id>` (it is not gear-specific: push,
+`POST /builds`, follow the log, `POST /deployments`, print the hosts), or the
+same `curl` calls as demo B "Run it". The preview answers at
+`https://<host>/fragments-playground/learner-app/glasshouse/`.
+
+## Run it on one host
+
+In a session of the docker-compose stand started with
+`docker-compose.glasshouse.yml` (the host's Docker socket in the session),
+in the Learn checkout with `deploy/glasshouse/` present:
+
+```sh
+learn-demo-local                    # build learner-app, run it on :8095
+learn-demo-local --build-only       # pre-warm: fills BuildKit's pnpm store and layers
+learn-demo-local --rollback         # the previous container back
+learn-demo-local --stop
+LEARN_DEMO_RUN_TESTS=1 learn-demo-local   # unit tests inside the build
+```
+
+It tags `learn-preview-<app>:<commit>[-dirty]-<time>`, keeps the previous
+container as `learn-preview-<app>-prev`, prunes older images, and prints the
+URL, dev's version beside it, and the sign-in page. The session image ships
+the static Docker CLI without buildx; then the script streams the checkout as
+a tar into a `docker:29-cli` container whose buildx drives the same daemon
+(`LEARN_DEMO_BUILDX_IMAGE`). Other settings in the script's header
+(`LEARN_DEMO_UPSTREAM`, `LEARN_DEMO_VERSION`, `LEARN_DEMO_NPMRC`, …).
+
+## The IDE session for Learn
+
+Not built here (plan item 4). What the session needs, read off the
+repository: Node `>=24.22.2` (the session image has 22.23.1, and
+`engine-strict` refuses it), corepack pnpm 10.30.2, `nexus.constr.dev`
+reachable, Playwright's Chromium only for `test:storybook` (not
+`test:unit`). The deploy does not depend on the session's Node: the build is
+in Docker. Memory and time of `pnpm install` + `pnpm --filter
+@constructor/learner-app test:unit` are still to be measured (checklist).
+
+## The demo change
+
+**`cpt-learn-feature-my-progress-page`, M5: the sticky Activity column**
+(`documentation/architecture/features/my-progress-page.md`). The spec marks
+it open: §1.1 says "the sticky Activity column (M5) is not yet built", §1.5
+lists it as a gap, and flow `cpt-learn-flow-my-progress-page-table` step 5,
+`inst-mpp-table-activity-sticky` (line 153), is unchecked: "The Activity
+column stays visible while the rest scrolls horizontally on narrow
+viewports".
+
+- **Where:** `apps/learner-app/src/entries/loggedInEntry/modules/courseOverview/private/MyProgress/MyProgressTable.vue`,
+  the `@container my-progress (width < 731px)` block (lines 197–226), which
+  already makes the table scroll horizontally. Pin the header's
+  `.my-progress-table__activity` and each row's Activity part (the first
+  child of `.activity-tree-list-item-content`, styled through `:deep` as the
+  block already does) with `position: sticky; inset-inline-start: 0`, an
+  opaque `var(--acv-color-surface-primary)` background and a `z-index` above
+  the trailing cells; the header's corner cell above both.
+- **On screen:** an enrolled, started course → **My progress**; narrow the
+  window until the table scrolls sideways (the content area under 731px, the
+  side nav counts); scroll right. Before: activity names scroll away and the
+  Status/Score/Due columns are nameless. After: the names stay at the left
+  edge.
+- **The spec follows the code:** tick `inst-mpp-table-activity-sticky`,
+  drop the M5 bullet from §1.5 and the "not yet built" clause from §1.1, so
+  the findings and the spec graph change with the commit.
+- **Tests:** `MyProgressTable.test.ts` sits beside it; jsdom does not lay out
+  CSS, so the visible check is the page, the unit run guards the template.
+
+Fallback if no started course is at hand on dev: the not-started empty state
+(`inst-mpp-empty-illustration`), visible on any enrolled course not yet
+started: `courseOverview.myProgress.emptyState.title`/`.description` in
+`apps/learner-app/src/translations/en.json` (lines 487–488) and the ghost in
+`MyProgressEmptyState.vue`. Smaller, but a text-only change.
+
+The change is not committed to Learn: the agent makes it in the session.
+
+## In the real shell
+
+The playground shows the fragment alone, with the playground's chrome and
+`/api` calls through our proxy. To show it inside the Constructor shell on
+`dev-constructor.dev` (the end of the SDLC, the week after the demo), one of:
+
+- **The shell loads our version.** The fragment build is already laid out as
+  the platform serves it (`/static/fragments/learner-app/glasshouse/`). The
+  shell would need to load `learner-app` at version `glasshouse` from our
+  host: the Learn team's override mechanism (a version override plus a
+  static origin that is ours), and CORS on our side for the shell's origin.
+  Their call.
+- **`serve:cloud` in the session** (`FRONT_FRAGMENT_CLOUD_SERVE=1 vite`): the
+  dev server proxies the real shell from `FRONT_API_ORIGIN` and serves the
+  fragment locally, with its OIDC flow. Needs the session's port 8091 in a
+  browser over HTTPS on a host `web-ui` accepts as a redirect URI.
+- **The platform's own pipeline:** a branch of the Learn repository built by
+  their CI (`build-deploy-fragment`) and deployed under a version, opened in
+  the shell or its playground on dev. Leaves Studio's build out.
+
+## Verification checklist
+
+Nothing here has run. In order, with what to look for:
+
+1. **Image builds** (a Learn checkout with `deploy/glasshouse/` copied in;
+   more than 6 GB free and no `cf-studio-gate-slot` container on this
+   machine): `docker buildx build -f deploy/glasshouse/Dockerfile -t
+   learn-preview .`. Look for: `pnpm fetch` reaching Nexus without a token;
+   `pnpm install --offline` passing with scripts on (husky off by
+   `HUSKY=0`; `constructor-cli postinstall` must not need git or a token,
+   otherwise add `--ignore-scripts` and check the build still works);
+   `dist/manifest.glasshouse.json` and `dist-playground/index.html` present
+   (the RUN fails otherwise); the image size.
+2. **Times:** cold build (empty BuildKit cache), then touch one `.vue` and
+   build again: only `COPY . .` and the build RUN rerun, the install offline.
+   Note both, and the peak memory of the build (`docker stats` of the
+   BuildKit container or the daemon), to size `backend.builds.resources`.
+3. **Runs:** `docker run --rm -p 8095:8080 learn-preview`; `curl -si
+   localhost:8095/healthz` → 200; `/` → 302 to the playground;
+   `/fragments-playground/learner-app/glasshouse/` → the playground's HTML;
+   `/static/fragments/learner-app/glasshouse/manifest.glasshouse.json` →
+   JSON; `/static/fragments/learner-app/main/manifest.main.json` → dev's,
+   through the proxy; `/api/platform/v1/users/me` → 401 without a token.
+4. **Renders** (headless Chrome on the real DOM, as for the portal): the
+   playground draws its entry list without console errors; the requests to
+   `/api/*` and `/static/*` go to our host and come back 401/200, never a
+   CORS error (they are same-origin); with a pasted token, `users/me`,
+   tenant settings and permissions answer 200 and an entry (`loggedInEntry`
+   → `learnerMain`) mounts. Screenshot. If the API refuses the proxied
+   requests (an Origin or CSRF check), that is the first thing to settle
+   with the Learn team.
+5. **Before/after:** `/fragments-playground/learner-app/main/` and
+   `/…/glasshouse/` side by side with the demo change made.
+6. **IDE loop:** in a Learn checkout on Node 24.22, `pnpm install` and
+   `pnpm --filter @constructor/learner-app test:unit`: time and peak memory,
+   to size the session (plan item 4).
+7. **One host:** `learn-demo-local` from a session of the glasshouse
+   compose stand (the buildx fallback path), `--rollback`, `--stop`.
+8. **Cluster:** `helm template deploy/glasshouse/chart --set host=h --set
+   preview.image.repository=r` renders; then `POST /builds/plan`, a warm-up
+   build, a deploy, and the URL on the Studio host (the Ingress paths win
+   over the portal's `/`).
