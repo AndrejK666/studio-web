@@ -1,6 +1,6 @@
 # spec-graph-mfe
 
-Project › Spec graph, the Spec graph kit's screen (`studio-backend/src/kit_registry/builtin/spec-graph.kit.json`).
+Project › Spec graph, the Spec graph kit's screen (`kits/spec-graph/kit.json`).
 
 The project's spec findings from the spec-graph service through `studio-spec-graph`:
 

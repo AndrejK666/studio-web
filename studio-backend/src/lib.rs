@@ -39,6 +39,7 @@ mod idempotency; // the Idempotency-Key request header every 202 operation takes
 mod identity_directory; // platform-admin view of assigned and unassigned Keycloak identities
 mod insight; // integration seam to Constructor Insight (external decision-intelligence service)
 mod kit_registry; // Git-backed kit catalogue + project-scoped desired installations
+mod kits_layout; // where a kit lives in the tree, kits/<slug>/: its manifest, gear folders and MFE
 mod metering; // cost metering: what Studio meters and the port a use is recorded through (ADR-0079)
 mod mna;
 mod model_metadata; // tenant documents a gear keeps (account-management metadata), held as domain objects
@@ -68,6 +69,10 @@ mod repository_synced; // who is told that a repository's sync finished: a core 
 mod research_emulator; // `research-emulator`: a stand-in for Constructor Research until Studio can reach one (ADR-0049)
 mod scheduler; // studio-scheduler: cron/interval schedules that enqueue into studio-tasks
 mod secrets_bootstrap; // self-heal for config-seeded credstore secrets at boot
+// A kit's gears live in its folder at the repository root, `kits/<slug>/backend/`
+// (one crate still: declared here by path). The core under `src/` names none of
+// them (`assembly::core_kit_tests`).
+#[path = "../../kits/spec-graph/backend/spec_graph/mod.rs"]
 mod spec_graph; // studio-spec-graph: a project's spec graph through the external spec-graph service
 mod spec_mapping; // studio-spec-mapping: from a project's specification to the gears that build it
 mod spec_quality; // studio-spec-quality: authenticated wrapper over the external spec-quality detector service
@@ -533,7 +538,10 @@ mod operation_docs_tests {
         ("product", include_str!("product/rest.rs")),
         ("reports", include_str!("reports/rest.rs")),
         ("scheduler", include_str!("scheduler/rest.rs")),
-        ("spec_graph", include_str!("spec_graph/rest.rs")),
+        (
+            "spec_graph",
+            include_str!("../../kits/spec-graph/backend/spec_graph/rest.rs"),
+        ),
         ("spec_quality", include_str!("spec_quality/rest.rs")),
         ("studio_session", include_str!("studio_session/rest.rs")),
         ("studio_theia", include_str!("studio_theia/rest.rs")),

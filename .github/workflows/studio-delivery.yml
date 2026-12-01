@@ -158,6 +158,10 @@ jobs:
           filters: |
             backend:
               - 'studio-backend/**'
+              # A kit's folder: its gears are the backend crate's modules
+              # and its kit.json is compiled in (kits/<slug>/).
+              - 'kits/*/kit.json'
+              - 'kits/*/backend/**'
               - '!studio-backend/docker/graph-postgres/**'
               - 'rust-toolchain.toml'
               # These workflows change how a service commit is tested or
@@ -167,6 +171,9 @@ jobs:
               - '.github/workflows/studio-delivery.yml'
             frontend:
               - 'studio-frontend/**'
+              # A kit's MFE is a workspace of the portal (kits/<slug>/mfe);
+              # the portal's tests read every kit.json.
+              - 'kits/**'
               # Shown in its "Connect a cluster" form, read at build time.
               - 'deploy/k8s/studio-environments/**'
               - '.github/workflows/studio-delivery.yml'

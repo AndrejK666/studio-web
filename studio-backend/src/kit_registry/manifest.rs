@@ -866,7 +866,11 @@ const BUILTIN_MANIFESTS: &[(&str, &str)] = &[
     // A project's spec graph through the external spec-graph service
     // (studio-spec-graph): its tools and write routes; opt-in, extends
     // Project model.
-    ("spec-graph", include_str!("builtin/spec-graph.kit.json")),
+    // Its folder is `kits/spec-graph/` (the kit/core boundary in the tree).
+    (
+        "spec-graph",
+        include_str!("../../../kits/spec-graph/kit.json"),
+    ),
     // The API reference: a screen and the route it reads.
     (
         "studio-api-docs",
