@@ -116,7 +116,13 @@ How it is kept (a proposal):
 
 ### The built-in kits
 
-From `studio-backend/src/kit_registry/builtin/`, 19 kits.
+From `studio-backend/src/kit_registry/builtin/` and `kits/<slug>/kit.json`,
+20 kits. In code since 2026-12-01: the `editions` field, the
+`vendor.studio.kits.edition` setting (`STUDIO_EDITION`,
+`studio-backend/src/composition.rs`), and the ten kits Glasshouse runs today
+(the demo: a company's project on the vendor's code, its specs and domain
+model, the spec graph, the IDE, builds and deploys; not a product assembled
+from gears).
 
 | Kit | Editions | What it does in Glasshouse |
 |---|---|---|
@@ -132,26 +138,28 @@ From `studio-backend/src/kit_registry/builtin/`, 19 kits.
 | `constructor-research` | studio | |
 | `gears-matcher` | studio | |
 | `gears-project` | studio | |
-| `project-domain-model` | studio | |
+| `project-domain-model` | studio, glasshouse | The domain model read from the company's documents of the vendor's code, and the open questions they leave. Its `studio-spec-mapping` gear runs with it (capabilities and requirements, its two MCP tools); the plan and the product findings stay Spec mapping's and answer `KIT_NOT_INSTALLED` |
 | `project-lifecycle` | studio | |
 | `project-product` | studio | |
 | `project-specs` | studio, glasshouse | The PRD, DESIGN, decomposition and ADRs written with the agent (DV-7 to DV-9, DV-22; added after the user-stories walk) |
-| `spec-graph` | studio | |
+| `spec-graph` | studio, glasshouse | Contradictions and review threads on the company's specs; opt-in, needs the spec-graph service |
 | `spec-mapping` | studio | |
 | `studio-api-docs` | studio | Studio's own API reference; a partner does not need it |
+| `vendor-code` | glasshouse | See "The new kits": its first cut, a project type |
 
 ### The new kits
 
 | Kit | Editions |
 |---|---|
 | `partnership` | glasshouse |
-| `vendor-code` | glasshouse |
+| `vendor-code` | glasshouse. Built so far (`kits/vendor-code/kit.json`, 2026-12-01): a manifest only, no gear and no MFE. A project type, "Work on vendor code" (fields `vendor_repository`, `base_ref`, `gear`), requiring `project-git`, `project-specs`, `project-domain-model`, `ide` and `delivery`; its next steps connect the fork of the vendor's repository, check the specs, build the domain model, open the IDE, and build and deploy the change. The snapshots, releases and moving onto a new vendor release are still to come |
 | `contributions` | glasshouse |
 | `device-trust` | glasshouse |
 | `proctoring` | glasshouse |
 | `audit` | glasshouse, studio? (an audit trail is useful to any organization) |
 
-Glasshouse runs 14 kits: 6 shared with Studio, 2 in question, 6 new.
+Glasshouse runs 17 kits: 9 shared with Studio, 2 in question, 6 new (one of
+them, `vendor-code`, started).
 
 ### To decide
 
@@ -276,6 +284,8 @@ stay as the first cut, so the difference can be read.
 | `org-costs` | existing | studio, glasshouse | AM-3, AM-4, CA-3, CA-8, DV-21; limits in units |
 | `project-specs` | existing | studio, glasshouse | DV-7, DV-8, DV-9, DV-22 |
 | `project-tests` | existing | studio, glasshouse | DV-17 (results against the thread) |
+| `project-domain-model` | existing | studio, glasshouse | DV-7 to DV-9 (the domain model and open questions of the company's specs; the demo, 2026-12-01) |
+| `spec-graph` | existing | studio, glasshouse | DV-22 (contradictions and review threads on the specs; the demo, 2026-12-01) |
 
 `features` is ADR-0047's change, the unit that walks the delivery stages, with
 threads added. It may be worth having in Studio too.

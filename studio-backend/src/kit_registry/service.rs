@@ -80,12 +80,19 @@ pub const OPT_IN_BUILTIN: &[&str] = &[
     "gears-project",
     SPEC_GRAPH_KIT,
     MNA_KIT,
+    VENDOR_CODE_KIT,
 ];
 
 /// The M&A due diligence kit (studio-web#1024, `docs/design/mna-kit.md`): a
 /// project type whose project is a deal, installed for that one project by
 /// its creation.
 pub const MNA_KIT: &str = "mna";
+
+/// The Vendor code kit (`docs/glasshouse-plan.md`): Glasshouse's project
+/// type, a company's work on its vendor's code -- a fork of the vendor's
+/// repository whose specifications, domain model, IDE and builds are the
+/// kits it requires. Installed for that one project by its creation.
+pub const VENDOR_CODE_KIT: &str = "vendor-code";
 
 /// The Constructor Research kit (`docs/design/studio-kits.md` §3.13): building
 /// a project's product in Constructor Research and running it there as one of
@@ -873,6 +880,7 @@ pub const BUILTIN_ICONS: &[(&str, &str)] = &[
     (SPEC_MAPPING_KIT, "lucide:git-compare-arrows"),
     ("gears-project", "lucide:boxes"),
     (MNA_KIT, "lucide:handshake"),
+    (VENDOR_CODE_KIT, "lucide:git-fork"),
     ("assistant", "lucide:sparkles"),
     ("project-git", "lucide:git-pull-request"),
     ("ide", "lucide:file-code"),
@@ -1014,6 +1022,13 @@ pub fn builtin_catalogue() -> Vec<KitDescriptor> {
             MNA_KIT,
             "M&A due diligence",
             "Technical due diligence of an acquisition target: the deal as a project, the target's repositories as its sources, findings, risks and open questions, the evidence Studio already holds, and a recommendation the deal lead signs off.",
+            &["project"],
+        ),
+        // Glasshouse's project type, installed for the one project it is.
+        kit(
+            VENDOR_CODE_KIT,
+            "Vendor code",
+            "A company's work on its vendor's code: the project is a fork of the vendor's repository, its specifications improved and read into a domain model, changed in the IDE, built and deployed.",
             &["project"],
         ),
         kit(
@@ -1368,6 +1383,7 @@ mod tests {
                 "spec-mapping",
                 "spec-graph",
                 "mna",
+                "vendor-code",
                 "assistant",
                 "project-git"
             ]

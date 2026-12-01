@@ -39,6 +39,9 @@ const GEAR_OWNERS: &[(&str, &str)] = &[
     ("studio-git", "project-git"),
     ("studio-documents", "project-specs"),
     ("studio-spec-quality", "project-specs"),
+    // It starts with Project model too (`crate::composition::KitGear`), but
+    // its plan and product findings answer only with Spec mapping: a read of
+    // them is Spec mapping's.
     ("studio-spec-mapping", "spec-mapping"),
     ("studio-spec-graph", "spec-graph"),
     ("studio-environments", "delivery"),
