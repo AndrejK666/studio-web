@@ -34,7 +34,9 @@ use crate::connectors::sdk::{
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::documents::port::{DocumentClassifier, IngestedDocument, is_prose_path};
+use crate::documents::port::{
+    DocumentClassifier, IngestedDocument, is_layout_manifest, is_prose_path,
+};
 use crate::tasks::sdk::SyncReporter;
 
 /// Items asked for per page of a listing the sync reads whole (issues, pull
@@ -81,7 +83,7 @@ const EDGE_CHUNK: usize = 1_000;
 /// of each in the graph for a search endpoint nothing called — on studio-dev
 /// 19,950 content nodes, 136 MB with their embeddings (2026-10-05).
 fn synced_text(path: &str) -> bool {
-    is_prose_path(path) || comment_threads::is_sidecar(path)
+    is_prose_path(path) || comment_threads::is_sidecar(path) || is_layout_manifest(path)
 }
 
 /// The stored file nodes of ONE repository in ONE source scope whose path a
@@ -2085,10 +2087,17 @@ impl IngestService {
                         // Prose the walk could not read is left alone rather
                         // than called undetermined: nothing has looked at it.
                     } else {
+                        // Not a document, but a CyPilot registry is what
+                        // says which files are: the classifier reads it.
+                        let content = if is_layout_manifest(&wf.path) {
+                            wf.text.unwrap_or_default()
+                        } else {
+                            String::new()
+                        };
                         scanned.push(IngestedDocument {
                             node_id: file_id.clone(),
                             path: wf.path.clone(),
-                            content: String::new(),
+                            content,
                         });
                     }
                     // Store the files as the walk goes rather than after it,

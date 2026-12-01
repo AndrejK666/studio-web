@@ -135,6 +135,33 @@ a tar into a `docker:29-cli` container whose buildx drives the same daemon
 (`LEARN_DEMO_BUILDX_IMAGE`). Other settings in the script's header
 (`LEARN_DEMO_UPSTREAM`, `LEARN_DEMO_VERSION`, `LEARN_DEMO_NPMRC`, …).
 
+## Specs in Studio
+
+Plan item 3. Learn's specifications are CyPilot artifacts, the same kit
+Studio's own documents follow, so Studio reads them as written: nothing in
+`documentation/architecture` is edited for the demo. Measured offline on a
+copy of Learn's documents at the fork's head (2026-12-01; the classifier,
+the reference index, requirements and the glossary finder, no model):
+
+| What | What Studio does with Learn's documents |
+|---|---|
+| Types (Specs tab) | `.cypilot/config/artifacts.toml` is read on every sync: each `[[systems.artifacts]]` entry, the child systems' (`learner`, `instructor`) included, binds its file with the kind it names (`PRD`, `DESIGN`, `DECOMPOSITION`, `FEATURE` → the catalogue key of that name) and is confirmed by `convention`, reason "CyPilot registry (…): FEATURE "Terms CRUD"". All 21 registered documents present are confirmed with no review (the registry also names `features/training-mode-selection.md`, which the repository does not have). Without the registry the root PRD/DESIGN/DECOMPOSITION score high and the features 0.80, but `learner/DESIGN.md` and `instructor/DESIGN.md` only 0.57 (they have none of the root design's sections), so they waited in "Needs review" |
+| OpenSpec (legacy) | `openspec/specs/<capability>/spec.md` are features, `changes/<id>/proposal.md`/`design.md` a PRD and a design, `tasks.md` and `changes/archive/` not specs (layout rules). A change's delta specs (`changes/<id>/specs/…/spec.md`) and `explorations/`, `guidelines/cypilot-guide.md` stay "Needs review": nobody declared them, and a person picks or rejects them in one click |
+| Requirements (domain model) | 288 labelled definitions (`**ID**: \`cpt-learn-…\``): 21 `fr`, 6 `nfr`, 5 `actor`, 17 `feature`, 56 `flow`, 36 `algo`, 71 `dod`, …, each with its priority, its checkbox (`[x]` done, `[ ]` open) and its basis |
+| Flow steps | A numbered CDSL step's trailing ID (`5. [ ] - \`p1\` - … - \`inst-mpp-table-activity-sticky\``) is a defined identifier: a reference to it resolves, one to a step nobody wrote is `reference.dangling`. Steps are not requirements (646 identifiers indexed, 288 of them requirements) |
+| Glossary | PRD §1.4 is found as the project's glossary (8 terms: Objective, Activity, Workflow, Term, Grading Scale, …); Glossary → "Move to docs/glossary.md" proposes the file in one pull request |
+| Reference findings (no model) | 9 on Learn's text: 5 ADR IDs the DESIGN cites and no ADR defines (`cpt-learn-adr-mfe-architecture`, `-module-structure`, `-api-pattern`, `-ui-consistency`, `-styling`: Learn has no ADRs yet); `cpt-learn-feature-vrlab-user-panel-wrapper`, which the feature spec claims and DECOMPOSITION does not list; three DECOMPOSITION headings linking to feature folders that do not exist (`feature-course-discovery/`, `feature-assessment-management/`, `feature-instructor-config/`). The ID examples in `guidelines/cypilot-guide.md`'s naming table are not findings (a table row that writes the scheme out, `cpt-learn-fr-*`, gives examples) |
+| Trace (requirement → code → test) | Learn's code names no `cpt-*` ID (its registry marks every artifact `traceability = "DOCS-ONLY"`), so the trace shows documents only. Say so in the demo rather than show an empty Code column; the agent's change can add the first `@cpt-…` marker |
+| Facts, contradictions, open questions | Model-read per document revision on the caller's key: run "Build" on the Domain model tab before the demo (nondeterministic, plan item 3) |
+| Spec graph | Set up with scope `--docs-root documentation/architecture --name learn .` (the screen's default, `docs`, is not Learn's) |
+
+What to show, in order: the Specs tab (21 documents typed, the reason
+naming the registry); a feature, `features/my-progress-page.md`, and its
+open step `inst-mpp-table-activity-sticky` (the demo change below); the
+Domain model's references: the missing ADRs and the unregistered VRLab
+feature, two findings a reviewer believes at once; the glossary from PRD
+§1.4; then the spec graph's contradictions if its run finished.
+
 ## The IDE session for Learn
 
 The session image is `cf-studio-theia-rust`, built from the `glasshouse`

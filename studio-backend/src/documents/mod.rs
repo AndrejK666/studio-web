@@ -19,6 +19,7 @@ mod classify;
 #[cfg(test)]
 mod confirm_types_tests;
 mod creation_steps; // its part of a project's creation (ADR-0079)
+mod cypilot;
 mod data;
 #[cfg(test)]
 mod data_tests;
