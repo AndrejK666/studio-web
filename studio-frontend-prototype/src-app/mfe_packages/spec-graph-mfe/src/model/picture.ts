@@ -282,8 +282,7 @@ export function findingsPicture(p: Picture, rule?: string | null): Picture {
   );
   const docNodes = [...docs].map((k) => {
     const n = byKey.get(k) ?? { key: k, type: 'document', path: k.slice(4) };
-    const file = (n.path ?? k.slice(4)).split('/').pop() ?? '';
-    return { ...n, name: n.name && n.name !== file ? `${n.name} · ${file}` : file };
+    return { ...n, path: n.path ?? k.slice(4), name: n.name || (n.path ?? k.slice(4)).split('/').pop() };
   });
   return { nodes: [...findings, ...sectionNodes, ...docNodes], edges: [...edges.values()] };
 }
@@ -305,6 +304,37 @@ export function focusOf(g: PictureGraph, key: string): Set<string> {
       if (b.kind !== kind && b.kind !== 'section') out.add(m);
     });
   });
+  return out;
+}
+
+/**
+ * A label in the focus: a document's title ends with its file (`Identity Resolution · README.md`),
+ * so it reads like a finding's `README.md:46` and look-alike titles are told apart. Zoomed out,
+ * without a focus, the title alone keeps the labels short.
+ */
+export function focusLabel(a: Pick<NodeAttrs, 'kind' | 'label' | 'path'>): string {
+  if (a.kind !== 'document' || !a.path) return a.label;
+  const file = a.path.split('/').pop() ?? '';
+  return !file || a.label === file || a.label.endsWith(` · ${file}`) ? a.label : `${a.label} · ${file}`;
+}
+
+/**
+ * Which labels to draw so none covers another: each label is a box right of its node on the screen
+ * with a little margin (`x`, `y` its node's centre, `r` the node's radius, `width` the text's), taken in the given order
+ * (the most important first) and kept when it overlaps no box kept before it.
+ */
+export function apart(
+  labels: { key: string; x: number; y: number; r: number; width: number }[],
+  height = 20,
+): Set<string> {
+  const kept: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  const out = new Set<string>();
+  for (const l of labels) {
+    const b = { x0: l.x - l.r - 6, x1: l.x + l.r + 10 + l.width, y0: l.y - height / 2, y1: l.y + height / 2 };
+    if (kept.some((k) => b.x0 < k.x1 && k.x0 < b.x1 && b.y0 < k.y1 && k.y0 < b.y1)) continue;
+    kept.push(b);
+    out.add(l.key);
+  }
   return out;
 }
 

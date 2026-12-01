@@ -29,16 +29,25 @@ vi.mock('sigma', () => ({
     on(name: string, f: (e: { node: string }) => void) {
       this.handlers[name] = f;
     }
+    once(name: string, f: (e: { node: string }) => void) {
+      this.handlers[name] = f;
+    }
+    scaleSize(size = 1) {
+      return size;
+    }
     refresh() {}
     kill() {}
     getCamera() {
       return { on() {}, animate() {}, animatedReset() {}, getState: () => ({ ratio: 1 }) };
     }
-    getNodeDisplayData() {
-      return { x: 0, y: 0 };
+    // each node on its own row, so no label covers another
+    rows: string[] = [];
+    getNodeDisplayData(node: string) {
+      if (!this.rows.includes(node)) this.rows.push(node);
+      return { x: 0, y: this.rows.indexOf(node) * 40, size: 4 };
     }
-    framedGraphToViewport() {
-      return { x: 0, y: 0 };
+    framedGraphToViewport(p: { x: number; y: number }) {
+      return p;
     }
   },
 }));
@@ -104,6 +113,8 @@ describe('GraphView', () => {
     service.search = () => ({ fetch: () => Promise.resolve({ answer: [{ key: SVC, name: 'Chat service' }] }) });
     render(<GraphView projectId="p1" start={null} t={t} />);
     expect(screen.getByText('graph_hint')).toBeTruthy();
+    // each mode says what it shows
+    expect(screen.getByText('graph_hint_neighbours')).toBeTruthy();
     fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'chat service' } });
     fireEvent.click(screen.getByText('graph_find'));
     fireEvent.click(await screen.findByTitle(SVC));

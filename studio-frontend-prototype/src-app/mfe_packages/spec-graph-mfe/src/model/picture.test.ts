@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Picture } from '../api/types';
 import {
+  apart,
   areaOf,
   clusters,
   ontologyPicture,
   familyColour,
   familyOf,
   findingsPicture,
+  focusLabel,
   focusOf,
   ruleOf,
   colourBy,
@@ -231,8 +233,8 @@ describe('graph pictures for sigma', () => {
       'sec:docs/c.md#y>doc:docs/c.md',
     ]);
     const byKey = new Map(p.nodes.map((n) => [n.key, n]));
-    // a document is named with its file, as a finding's card names the place
-    expect(byKey.get('doc:docs/a.md')?.name).toBe('A · a.md');
+    // a document keeps its title; the focus adds its file (focusLabel)
+    expect(byKey.get('doc:docs/a.md')?.name).toBe('A');
     expect(byKey.get('sec:docs/a.md#x')).toMatchObject({ name: 'X', line: 7 });
     // a section or document missing from the overview is still drawn, from its key
     expect(byKey.get('sec:docs/c.md#y')).toMatchObject({ type: 'section', name: 'y', path: 'docs/c.md' });
@@ -245,6 +247,21 @@ describe('graph pictures for sigma', () => {
     expect(g.getNodeAttribute('finding:1', 'color')).toBe(familyColour('links'));
     expect(g.getNodeAttribute('doc:docs/a.md', 'cat')).toBe('document');
     expect(g.getNodeAttribute('sec:docs/a.md#x', 'cat')).toBe('section');
+  });
+
+  it('keeps the labels that cover no more important one', () => {
+    const at = (key: string, x: number, y: number, width = 100) => ({ key, x, y, r: 4, width });
+    // b overlaps a (kept first); c is below a, clear of it; d overlaps c only
+    const kept = apart([at('a', 0, 0), at('b', 50, 6), at('c', 0, 30), at('d', 90, 34)]);
+    expect([...kept]).toEqual(['a', 'c']);
+    expect([...apart([at('b', 50, 6), at('a', 0, 0)])]).toEqual(['b']);
+  });
+
+  it("ends a document's label with its file in the focus, once", () => {
+    expect(focusLabel({ kind: 'document', label: 'PRD — Identity', path: 'docs/x/PRD.md' })).toBe('PRD — Identity · PRD.md');
+    expect(focusLabel({ kind: 'document', label: 'PRD.md', path: 'docs/x/PRD.md' })).toBe('PRD.md');
+    expect(focusLabel({ kind: 'document', label: 'A · a.md', path: 'docs/a.md' })).toBe('A · a.md');
+    expect(focusLabel({ kind: 'section', label: 'API surface', path: 'docs/x/README.md' })).toBe('API surface');
   });
 
   it("lights up a finding's sections and their documents, and a document's sections and their findings", () => {

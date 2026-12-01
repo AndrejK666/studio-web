@@ -258,8 +258,10 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
         </div>
       </header>
       <GraphStatus projectId={projectId} nodes={nodes} onChanged={graphChanged} t={t} />
-      <p className={styles.muted}>
-        {view === 'now'
+      {/* the graph view says what each of its modes shows */}
+      {view !== 'graph' && (
+        <p className={styles.muted}>
+          {view === 'now'
           ? t('now_hint')
           : view === 'stored'
             ? t('stored_hint')
@@ -269,8 +271,9 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
                 ? t('ontology_hint')
                 : view === 'quality'
                   ? t('quality_hint')
-                  : t('graph_view_hint')}
-      </p>
+                  : null}
+        </p>
+      )}
       {view === 'pulls' && (
         <PullsView
           projectId={projectId}

@@ -14,8 +14,10 @@ import type Sigma from 'sigma';
 import { Button } from '@gears-frontx/ui-kit';
 import type { Picture } from '../../api/types';
 import {
+  apart,
   clusters as findClusters,
   colourBy,
+  focusLabel,
   focusOf,
   layoutAround,
   layoutIslands,
@@ -99,6 +101,12 @@ export const GraphCanvas: React.FC<{
   const hoverRef = useRef<string | null>(null);
   // zoomed out (ratio near 1) the best-linked nodes are always labelled; zoomed in, the label grid decides
   const ratioRef = useRef(1);
+  // of those, the ones whose labels cover no other on the screen now; null until first drawn
+  const apartRef = useRef<Set<string> | null>(null);
+  // the same for the focus: which of its labels show without covering a more important one
+  const focusApartRef = useRef<Set<string> | null>(null);
+  // recounts both once sigma draws; a no-op before
+  const spreadRef = useRef<() => void>(() => undefined);
   // the node types the person chose to hide (the legend's switches); every type shows at first
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const hiddenRef = useRef(hidden);
@@ -122,6 +130,7 @@ export const GraphCanvas: React.FC<{
   const refocus = () => {
     const at = hoverRef.current ?? selectedRef.current;
     focusRef.current = at && g.hasNode(at) ? focusOf(g, at) : null;
+    spreadRef.current();
   };
 
   useEffect(() => {
@@ -173,18 +182,26 @@ export const GraphCanvas: React.FC<{
               const chosen = key === selectedRef.current;
               const focus = focusRef.current;
               if (!focus) {
-                const lead = shown.has(key) && (labelAll || key === centre || ratioRef.current > 0.5);
+                const far = ratioRef.current > 0.5;
+                const lead =
+                  shown.has(key) &&
+                  (labelAll || key === centre || far) &&
+                  (labelAll || (apartRef.current?.has(key) ?? true));
+                // zoomed out only the chosen labels show (sigma's own would cover them); zoomed in, its grid decides
+                if (!lead && far && !labelAll) return { ...a, label: '', zIndex: 0 };
                 return { ...a, forceLabel: lead, zIndex: lead ? 1 : 0 };
               }
-              if (focus.has(key))
+              if (focus.has(key)) {
+                // the card names the hovered node when the picture describes its nodes
+                const named = !(key === hover && describeRef.current) && (focusApartRef.current?.has(key) ?? true);
                 return {
                   ...a,
-                  forceLabel: true,
+                  forceLabel: named,
                   zIndex: chosen ? 3 : 2,
                   highlighted: key === hover || chosen,
-                  // the card names the hovered node when the picture describes its nodes
-                  ...(key === hover && describeRef.current ? { label: '' } : {}),
+                  label: named ? focusLabel(a) : '',
                 };
+              }
               return { ...a, color: '#e2e8f0', label: '', zIndex: 0 };
             },
             edgeReducer: (key, a) => {
@@ -201,6 +218,54 @@ export const GraphCanvas: React.FC<{
           const d = s.getNodeDisplayData(node);
           return d ? s.framedGraphToViewport({ x: d.x, y: d.y }) : { x: 0, y: 0 };
         };
+        // the always-shown labels, thinned so none covers another at the current zoom: the centre
+        // first, then the best-linked; recounted as the camera moves
+        const pen = document.createElement('canvas').getContext('2d');
+        if (pen) pen.font = '12px Inter Variable, Inter, ui-sans-serif, system-ui, sans-serif';
+        const widthOf = (text: string) => (pen ? pen.measureText(text).width : text.length * 7);
+        const ranked = [...shown]
+          .filter((k) => g.hasNode(k))
+          .sort((a, b) => (a === centre ? -1 : b === centre ? 1 : g.degree(b) - g.degree(a)));
+        const boxes = (keys: string[], text: (k: string) => string) =>
+          keys.map((k) => {
+            const p = where(k);
+            const d = s.getNodeDisplayData(k);
+            return { key: k, x: p.x, y: p.y, r: d ? s.scaleSize(d.size) : 4, width: widthOf(text(k)) };
+          });
+        // in the focus: the hovered or chosen node first, then documents, findings, the rest
+        const RANK: Record<string, number> = { document: 1, finding: 2 };
+        const focusOrder = (focus: Set<string>) => {
+          const at = hoverRef.current ?? selectedRef.current;
+          const rank = (k: string) => (k === at ? 0 : (RANK[g.getNodeAttribute(k, 'kind')] ?? 3));
+          return [...focus].sort((a, b) => rank(a) - rank(b) || g.degree(b) - g.degree(a));
+        };
+        const same = (a: Set<string> | null, b: Set<string> | null) =>
+          a === b || (!!a && !!b && a.size === b.size && [...a].every((k) => b.has(k)));
+        let pending = 0;
+        let far = ratioRef.current > 0.5;
+        // recount the labels to show; true when they changed
+        const recount = () => {
+          const leads = labelAll ? null : apart(boxes(ranked, (k) => g.getNodeAttribute(k, 'label')));
+          const focus = focusRef.current;
+          const focused = focus ? apart(boxes(focusOrder(focus), (k) => focusLabel(g.getNodeAttributes(k)))) : null;
+          const changed = !same(leads, apartRef.current) || !same(focused, focusApartRef.current);
+          apartRef.current = leads;
+          focusApartRef.current = focused;
+          return changed;
+        };
+        const spread = () => {
+          const nowFar = ratioRef.current > 0.5;
+          if (recount() || nowFar !== far) {
+            far = nowFar;
+            cancelAnimationFrame(pending);
+            pending = requestAnimationFrame(() => s.refresh({ skipIndexation: true }));
+          }
+        };
+        spreadRef.current = () => void recount();
+        // sigma drew its first frame as it was made; then after every frame, as the canvas can change
+        // size without the camera moving (a refresh follows only a change)
+        spread();
+        s.on('afterRender', spread);
         s.on('enterNode', ({ node }) => {
           hoverRef.current = node;
           refocus();
@@ -218,6 +283,7 @@ export const GraphCanvas: React.FC<{
         s.on('clickNode', ({ node }) => open.current(node));
         s.getCamera().on('updated', (state) => {
           ratioRef.current = state.ratio;
+          spread();
           const h = hoverRef.current;
           if (h) setHovered({ key: h, ...where(h), w: el.clientWidth, h: el.clientHeight });
         });
@@ -226,6 +292,9 @@ export const GraphCanvas: React.FC<{
       .catch(() => undefined);
     return () => {
       live = false;
+      spreadRef.current = () => undefined;
+      apartRef.current = null;
+      focusApartRef.current = null;
       sigma.current = null;
       hoverRef.current = null;
       refocus();

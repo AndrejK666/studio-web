@@ -31,16 +31,25 @@ vi.mock('sigma', () => ({
     on(name: string, f: (e: { node: string }) => void) {
       this.handlers[name] = f;
     }
+    once(name: string, f: (e: { node: string }) => void) {
+      this.handlers[name] = f;
+    }
+    scaleSize(size = 1) {
+      return size;
+    }
     refresh() {}
     kill() {}
     getCamera() {
       return { on() {}, animate() {}, animatedReset() {}, getState: () => ({ ratio: 1 }) };
     }
-    getNodeDisplayData() {
-      return { x: 0, y: 0 };
+    // each node on its own row, so no label covers another
+    rows: string[] = [];
+    getNodeDisplayData(node: string) {
+      if (!this.rows.includes(node)) this.rows.push(node);
+      return { x: 0, y: this.rows.indexOf(node) * 40, size: 4 };
     }
-    framedGraphToViewport() {
-      return { x: 0, y: 0 };
+    framedGraphToViewport(p: { x: number; y: number }) {
+      return p;
     }
   },
 }));
@@ -140,7 +149,8 @@ describe('FindingsGraph', () => {
     expect(section).toContain('docs/PRD.md:88');
     act(() => drawn[drawn.length - 1].handlers.enterNode({ node: 'doc:docs/PRD.md' }));
     const doc = (await screen.findByRole('tooltip')).textContent;
-    expect(doc).toContain('PRD — Identity · PRD.md');
+    expect(doc).toContain('PRD — Identity');
+    expect(doc).toContain('docs/PRD.md');
     expect(doc).toContain('tip_document_findings {"count":1,"block":0,"advise":1}');
     act(() => drawn[drawn.length - 1].handlers.leaveNode({ node: 'doc:docs/PRD.md' }));
     act(() => drawn[drawn.length - 1].handlers.clickNode({ node: 'finding:95d2:run1' }));
@@ -150,7 +160,10 @@ describe('FindingsGraph', () => {
     const { nodeReducer, edgeReducer } = settings;
     expect(nodeReducer('finding:95d2:run1', { color: '#000' })).toMatchObject({ highlighted: true, forceLabel: true });
     expect(nodeReducer('sec:docs/PRD.md#14-glossary', { color: '#000' })).toMatchObject({ forceLabel: true });
-    expect(nodeReducer('doc:docs/PRD.md', { color: '#000' })).toMatchObject({ forceLabel: true });
+    // in the focus a document's title ends with its file, as the finding's card names the place
+    expect(
+      nodeReducer('doc:docs/PRD.md', { color: '#000', kind: 'document', label: 'PRD — Identity', path: 'docs/PRD.md' }),
+    ).toMatchObject({ forceLabel: true, label: 'PRD — Identity · PRD.md' });
     expect(nodeReducer('doc:docs/other.md', { color: '#000' })).toMatchObject({ color: '#e2e8f0', label: '' });
     expect(nodeReducer('finding:77aa:run1', { color: '#000' })).toMatchObject({ color: '#e2e8f0', label: '' });
     const edge = (a: string, b: string) => edgeReducer(graph.edge(a, b) ?? '', {});

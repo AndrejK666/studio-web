@@ -182,6 +182,7 @@ export const GraphView: React.FC<{
           </label>
         )}
       </div>
+      <p className={styles.muted}>{t(`graph_hint_${mode}`)}</p>
       <form className={styles.setup} onSubmit={(e) => void search(e)}>
         <label className={styles.baseField}>
           {t('graph_search')}
