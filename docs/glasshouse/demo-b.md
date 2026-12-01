@@ -245,3 +245,183 @@ pushed and packaged from the session); demo B no longer needs them.
 - The session: stop it in the portal; delete its workspace claim
   (`kubectl -n studio-glasshouse delete pvc cf-studio-session-<id>-workspace`)
   for a cold start, keep it for a warm one.
+
+## Build in Kubernetes
+
+The other way to ship the changed gear: the developer pushes the branch from
+the IDE, and Studio builds that commit in the cluster and deploys it. No
+binary leaves the session, no registry token enters it, and no product
+assembly (`gearbox generate`, `product.gdl`) is involved: the project builds
+the repository's own Dockerfile and chart (an *own build*, ADR-0054 §7).
+
+### What runs
+
+`POST /studio-environments/v1/builds?project_id=` starts a Job in the
+project's build namespace (`<slug>-build`, ADR-0062 §7):
+
+1. `prepare` (the pinned `studio-builder`) clones the repository at the ref
+   and names the image `gear-demo` and the chart `gear-demo`; Studio then
+   mints a push token for exactly `<project path>/gear-demo` and
+   `<project path>/charts/gear-demo`.
+2. `cache-owner` (only with a cache) hands the cache claim's mount point to
+   uid 1000.
+3. `build` runs rootless BuildKit:
+   `buildctl-daemonless.sh build --frontend dockerfile.v0 … --opt
+   build-arg:GEAR=<gear>` on `deploy/glasshouse/Dockerfile`, pushing
+   `<project path>/gear-demo:sha-<commit>`.
+4. `publish` packages and pushes `deploy/glasshouse/chart`.
+
+Then `POST /studio-environments/v1/deployments?project_id=` with
+`{"environment_id": …, "build": "<build id>"}` installs the chart with the
+built image (`gear.image.repository/tag`) and the binding's values
+(`gearName`, `host`). The gear answers at `https://<host>/api/v1/<gear>/…`.
+
+### What Studio gained for it (studio-web)
+
+| Piece | Where |
+|---|---|
+| `build_args` per image, checked (`[A-Z0-9_]` names, one-line values), passed as `--opt build-arg:K=V` | `environments/model.rs` (`OwnImage`, `checked_build_args`), `build.rs` (`build_args_env`, `BUILD_SCRIPT`) |
+| `cache` per own build: BuildKit's state on the claim `studio-buildkit-cache`, `cache-owner` init, GC at ¾ of the claim, one build at a time (`flock`) | `model.rs` (`BuildCache`), `build.rs` (`cache_claim_manifest`, `ensure_cache_claim`, `job_manifest`) |
+| The `build` container's size from the installation | `build.rs` (`BuildResources`), env `STUDIO_BUILD_{CPU,MEMORY}_{REQUEST,LIMIT}`, Helm `backend.builds.resources` |
+| An own build needs no saved product | `service.rs` (`OWN_BUILD_PRODUCT_FILE`) |
+| `build_args` and `cache` over REST | `rest.rs` (`OwnImageDto.build_args`, `ProjectBuildDto.cache`) |
+
+None of it is Rust's: build args are any Dockerfile's `ARG`s, and the cache
+keeps whatever a Dockerfile mounts with `RUN --mount=type=cache` (a .NET
+service's `--mount=type=cache,target=/root/.nuget/packages` before
+`dotnet restore`, npm's, Maven's) and every layer, for every image of a
+multi-service repository (each image is its own BuildKit run on the same
+state, one after another).
+
+Build args and the cache live in the Job the backend writes, not in
+`prepare`, so they work with the builder image the installation already
+pins; a new backend is enough.
+
+Why a claim and not a registry cache (`--export-cache type=registry`): a
+registry cache carries layers only, never the contents of
+`RUN --mount=type=cache`, so Cargo would rebuild every crate whose layer
+changed, which, with `COPY . .`, is all of them. With BuildKit's state on a
+claim, Cargo's registry and `target/` survive between Jobs, and a change to
+one gear recompiles that gear and the server. The price: one build per
+project at a time (RWO claim, BuildKit's state lock; a second build waits),
+and a 60Gi claim per project that nobody deletes but an administrator.
+
+### Files for the project's repository (gears-rust)
+
+`scripts/glasshouse/gears-rust-overlay/` holds what to commit into the
+project's fork of `constructorfabric/gears-rust`, at the same paths:
+
+- `deploy/glasshouse/Dockerfile`: `rust:1.98.1-bookworm` (as
+  `rust-toolchain.toml` and `deploy/docker/oop-gear.Dockerfile`), `ARG GEAR`,
+  builds `cf-gears-example-server` with the features `make run GEAR=$GEAR`
+  uses (`--no-default-features --features
+  $GEAR,static-tenants,static-authn,static-authz`, plus mini-chat's and
+  construct's extras), release as `make build` (`BUILD_PROFILE=dev` builds
+  faster; `RELEASE_CODEGEN_UNITS=16` too). `make build GEAR=$GEAR` alone
+  builds only the gear's crates, not a server, so the Dockerfile follows
+  `make run`. Cargo's registry and `target/` are cache mounts; since every
+  build clones afresh, the RUN gives unchanged files an old mtime and changed
+  ones (by content hash, kept in `target/`) the current one, so Cargo
+  recompiles only what changed. Runtime: `debian:bookworm-slim`,
+  `config/quickstart.yaml` with the gateway on `0.0.0.0:8087` under `/api`,
+  user 65532, `… --config /app/config.yaml run`.
+- `deploy/glasshouse/chart/`: `gear-demo-chart` with the gear and host read
+  from the binding's values instead of being written in by a script.
+- `deploy/glasshouse/studio/project-build.json`: the body of
+  `PUT /studio-environments/v1/project-build?project_id=` (`kind: own`, one
+  image `gear` → `gear-demo`, `build_args.GEAR`, the chart, `cache` 60Gi on
+  `cinder-postgres`). Kept out of `.cf-studio/`, which belongs to the
+  `cf-studio` tool.
+- `deploy/glasshouse/studio/bindings.json`: the body of
+  `PUT /studio-environments/v1/bindings?project_id=` (profile `dev`, the
+  environment's id, values `gearName` and `host`). The PUT replaces all of
+  the project's bindings; the profile is the one `POST /builds` uses (the
+  bound one when the request names none).
+
+To change the gear, change `GEAR` (project build) and `gearName` (binding)
+together.
+
+### What the demo organization configures
+
+What would stop a build before it is queued (`readiness.rs`, README "Before
+a build or a deploy is queued"), and what to set so it does not:
+
+| Refusal | Configure |
+|---|---|
+| `BUILDER_NOT_PINNED` | the installation's `backend.builds.builderImage` = `…/studio-builder@sha256:…` (or the backend image CI baked one into); `STUDIO_BUILDER_ALLOW_TAG=1` only on a stand |
+| `REPOSITORY_CONNECTION_PERSONAL` / `…_UNREADABLE` | the project's repository (the gears-rust fork) reached through an **organization** GitHub connection that can read it, not a member's personal one |
+| `ENVIRONMENT_HAS_NO_REGISTRY`, `REGISTRY_CONNECTION_PERSONAL`, `REGISTRY_TOKEN_TOO_BROAD` | an organization `registry` connection on the environment, to a registry with a token service (ghcr.io, Harbor), whose token can push but not administer or delete (`write:packages`, not `repo`/`delete:*`), or `allow_broad_registry_token` on the environment |
+| `CLUSTER_*`, `NAMESPACE_*` | the environment's `kubernetes` connection is the bootstrapped `studio-environments:deployer` (version 2): it creates `<slug>-build` and `<slug>-<env>` labelled as Studio's and is admin there (PVCs, Jobs, Secrets) |
+| `PRODUCT_NOT_SAVED` | none any more for an own build |
+| `RELEASE_NOT_PROMOTED`, `awaiting_approval` | an environment without `promote_from`, not protected |
+
+The cluster, checked read-only on `webstudio` (2026-12-01): workers are
+3 × 8 CPU / ~15.5Gi; Studio-made namespaces carry no PSA label, LimitRange or
+quota, which the `build` container needs (BuildKit runs seccomp and AppArmor
+`Unconfined`: the build namespace must stay PSA `privileged`); the only
+admission policy, `constructor-studio-environments`, governs namespaces and
+role bindings, not PVCs or Pods. `cinder-postgres` sets `fsType: ext4`, so
+`fsGroup` reaches it; `cinder-default` does not, which `cache-owner` covers.
+Build Pods need egress to crates.io, `static.crates.io`, `index.crates.io`,
+github.com (PDFium for `file-parser`), Docker Hub (`rust`, `debian`,
+`moby/buildkit`) and the registry: open on `webstudio` today.
+
+The installation's Helm values:
+
+```yaml
+backend:
+  builds:
+    builderImage: "ghcr.io/…/studio-builder@sha256:…"
+    resources:
+      requests: { cpu: "6", memory: 12Gi }
+      limits: { cpu: "8", memory: 14Gi }
+```
+
+8 CPU / 14Gi fits one worker only while the session does not hold it too
+(the session asks 4 CPU / 10Gi): the build Pod then waits for a node. A
+build Pod on the node with the cache claim attached elsewhere waits for the
+detach (tens of seconds).
+
+### Run it
+
+```sh
+API=https://studio-glasshouse.cfabric.org/cf
+P=<project id>; E=<environment id>; AUTH="Authorization: Bearer $TOKEN"
+curl -fsS -X PUT -H "$AUTH" -H 'content-type: application/json' \
+  "$API/studio-environments/v1/project-build?project_id=$P" \
+  -d @deploy/glasshouse/studio/project-build.json
+curl -fsS -X PUT -H "$AUTH" -H 'content-type: application/json' \
+  "$API/studio-environments/v1/bindings?project_id=$P" \
+  -d @deploy/glasshouse/studio/bindings.json      # environment_id filled in
+# after `git push origin demo/<gear>` in the IDE:
+curl -fsS -X POST -H "$AUTH" -H 'content-type: application/json' \
+  "$API/studio-environments/v1/builds?project_id=$P" \
+  -d "{\"environment_id\":\"$E\",\"ref\":\"demo/<gear>\"}"   # -> build_id
+curl -fsS -H "$AUTH" "$API/studio-environments/v1/builds/<build_id>/log?project_id=$P"
+curl -fsS -X POST -H "$AUTH" -H 'content-type: application/json' \
+  "$API/studio-environments/v1/deployments?project_id=$P" \
+  -d "{\"environment_id\":\"$E\",\"build\":\"<build_id>\"}"
+```
+
+`POST /builds/plan` with the same body says what the build would do and the
+refusal it would meet, without starting it: run it first.
+
+Expect the first build cold (all of gears-rust's dependencies, release:
+tens of minutes on 8 CPU; the Job's deadline is 60 minutes: use
+`BUILD_PROFILE=dev` if it does not fit) and later ones to compile the
+changed gear, the server and the link only. Run one warm-up build before
+the demo.
+
+### Not checked yet
+
+Nothing of this section ran on a cluster: no build Job has run in a
+`*-build` namespace on `webstudio`, and the Dockerfile was not built (no
+image builds on the authoring host). Checked: the backend's unit tests
+(manifest, build args, cache, sizes, validation), the `build` step's shell
+script with a stub `buildctl` (each build arg one argument, nothing
+expanded), the Dockerfile's mtime step on a scratch tree, the chart with
+`helm lint`/`helm template`, and the Helm env with `helm template`. To see
+on the first run: rootless BuildKit's snapshotter on an ext4 claim, `flock`
+in the `moby/buildkit` rootless image (without it, two concurrent builds of
+one project fail instead of waiting), and how long the cold and warm builds
+take.

@@ -328,6 +328,10 @@ fn project_name_unreadable(project: Uuid, e: anyhow::Error) -> Refusal {
     ))
 }
 
+/// The `product_file` an own build that names none is recorded with; its
+/// `prepare` never reads it.
+const OWN_BUILD_PRODUCT_FILE: &str = "product.gdl";
+
 fn no_saved_product() -> Refusal {
     Refusal::Precondition(
         "PRODUCT_NOT_SAVED",
@@ -2652,8 +2656,7 @@ impl EnvironmentService {
         let product_file = product_file
             .map(str::to_owned)
             .or_else(|| description.as_ref().and_then(|d| d.path.clone()))
-            .or_else(|| saved.as_ref().map(|s| s.path.clone()))
-            .ok_or_else(no_saved_product)?;
+            .or_else(|| saved.as_ref().map(|s| s.path.clone()));
         let git_ref = match &description {
             Some(_) => git_ref,
             None => git_ref.or_else(|| saved.and_then(|s| s.branch)),
@@ -2678,6 +2681,13 @@ impl EnvironmentService {
             .await?
             .0
             .build;
+        // A build of the repository's own Dockerfiles reads no description:
+        // a project that never saved a product builds all the same.
+        let product_file = match (product_file, &own) {
+            (Some(f), _) => f,
+            (None, Some(_)) => OWN_BUILD_PRODUCT_FILE.to_owned(),
+            (None, None) => return Err(no_saved_product()),
+        };
         if own.is_some() && research {
             return Err(Refusal::Precondition(
                 "OWN_BUILD_NOT_IN_RESEARCH",
@@ -3047,6 +3057,7 @@ impl EnvironmentService {
             own,
             source_refs: refs.git,
             strictness: Some(env.strictness().as_str().to_owned()),
+            build_resources: build::build_resources(),
         };
         if let Ok(builds) = super::build_records::OrgBuilds::of(&self.hub, org) {
             let mut running = crate::artifact_ingest::port::BuildOutcome::running(

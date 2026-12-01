@@ -832,6 +832,48 @@ pub struct OwnBuild {
     pub images: Vec<OwnImage>,
     /// The chart's folder in the repository (`chart/shop`).
     pub chart: String,
+    /// Keep BuildKit's state between builds on a claim in the build
+    /// namespace, so a repeat build reuses its layers and every
+    /// `RUN --mount=type=cache` (a Cargo target dir). Absent: each build
+    /// starts from nothing, as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<BuildCache>,
+}
+
+/// The claim an [`OwnBuild`] keeps BuildKit's state on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuildCache {
+    /// The claim's size, whole gibibytes: `60Gi`.
+    #[serde(default = "default_cache_size")]
+    pub size: String,
+    /// The storage class; the cluster's default when absent. A class whose
+    /// volumes ignore `fsGroup` (Cinder without `fsType`) is fine: the Job
+    /// hands the mount point to BuildKit's user before it starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_class: Option<String>,
+}
+
+fn default_cache_size() -> String {
+    "50Gi".to_owned()
+}
+
+impl BuildCache {
+    /// The claim's size in GiB.
+    pub fn gibibytes(&self) -> Option<u32> {
+        self.size.strip_suffix("Gi")?.parse().ok()
+    }
+}
+
+/// The smallest and largest build cache claim, GiB.
+const CACHE_GIB: std::ops::RangeInclusive<u32> = 10..=500;
+
+/// A storage class name: a DNS subdomain.
+fn is_storage_class(s: &str) -> bool {
+    s.len() <= 253
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'.'))
+        && s.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && s.ends_with(|c: char| c.is_ascii_alphanumeric())
 }
 
 /// One image of an [`OwnBuild`].
@@ -851,6 +893,61 @@ pub struct OwnImage {
     /// secret; each path not given is the Gearbox convention.
     #[serde(default, skip_serializing_if = "ValuesPaths::is_default")]
     pub values: ValuesPaths,
+    /// The Dockerfile's `ARG`s, passed to BuildKit as `--opt build-arg:K=V`
+    /// (`GEAR=simple-user-settings`): names of `A-Z`, `0-9` and `_`, values
+    /// on one line.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub build_args: std::collections::BTreeMap<String, String>,
+}
+
+/// How many build args one image takes, and how long a value may be.
+const MAX_BUILD_ARGS: usize = 32;
+const MAX_BUILD_ARG_VALUE: usize = 1024;
+
+/// An image's build args, trimmed: each name `[A-Z0-9_]`, not starting
+/// with a digit; each value one line without control characters.
+fn checked_build_args(
+    app: &str,
+    args: std::collections::BTreeMap<String, String>,
+) -> Result<std::collections::BTreeMap<String, String>, Invalid> {
+    if args.len() > MAX_BUILD_ARGS {
+        return Err(invalid(
+            "build_args",
+            format!("{app}: at most {MAX_BUILD_ARGS} build args"),
+        ));
+    }
+    let mut out = std::collections::BTreeMap::new();
+    for (k, v) in args {
+        let k = k.trim().to_owned();
+        let name_ok = !k.is_empty()
+            && k.len() <= 128
+            && !k.starts_with(|c: char| c.is_ascii_digit())
+            && k.bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+        if !name_ok {
+            return Err(invalid(
+                "build_args",
+                format!("{app}: '{k}' is not a build arg name: A-Z, 0-9 and '_', e.g. GEAR"),
+            ));
+        }
+        let v = v.trim().to_owned();
+        if v.len() > MAX_BUILD_ARG_VALUE || v.chars().any(char::is_control) {
+            return Err(invalid(
+                "build_args",
+                format!(
+                    "{app}: the value of {k} is one line of at most {MAX_BUILD_ARG_VALUE} \
+                     bytes, without control characters"
+                ),
+            ));
+        }
+        if out.insert(k.clone(), v).is_some() {
+            return Err(invalid(
+                "build_args",
+                format!("{app}: build arg {k} is named twice"),
+            ));
+        }
+    }
+    Ok(out)
 }
 
 fn default_context() -> String {
@@ -1053,6 +1150,33 @@ pub fn checked_own_build(mut b: OwnBuild) -> Result<OwnBuild, Invalid> {
             ));
         }
         i.values = std::mem::take(&mut i.values).checked(&i.app)?;
+        i.build_args = checked_build_args(&i.app, std::mem::take(&mut i.build_args))?;
+    }
+    if let Some(c) = &mut b.cache {
+        c.size = c.size.trim().to_owned();
+        if !c.gibibytes().is_some_and(|g| CACHE_GIB.contains(&g)) {
+            return Err(invalid(
+                "cache",
+                format!(
+                    "the build cache's size is whole gibibytes from {}Gi to {}Gi, e.g. 50Gi",
+                    CACHE_GIB.start(),
+                    CACHE_GIB.end()
+                ),
+            ));
+        }
+        c.storage_class = c
+            .storage_class
+            .take()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        if let Some(s) = &c.storage_class
+            && !is_storage_class(s)
+        {
+            return Err(invalid(
+                "cache",
+                format!("'{s}' is not a storage class name"),
+            ));
+        }
     }
     b.chart = b
         .chart
@@ -2405,6 +2529,7 @@ mod tests {
             dockerfile: "Dockerfile".into(),
             context: ".".into(),
             values,
+            build_args: Default::default(),
         }
     }
 
@@ -2433,6 +2558,7 @@ mod tests {
                 own_image("worker", ValuesPaths::default()),
             ],
             chart: "chart/shop".into(),
+            cache: None,
         };
         let images = [
             DeployImage {
@@ -2466,6 +2592,7 @@ mod tests {
         let build = |values: ValuesPaths| OwnBuild {
             images: vec![own_image("api", values)],
             chart: "chart".into(),
+            cache: None,
         };
         let ok = checked_own_build(build(ValuesPaths {
             repository: Some(" backend.image.repo ".into()),
@@ -2799,10 +2926,12 @@ mod tests {
             dockerfile: dockerfile.into(),
             context: context.into(),
             values: ValuesPaths::default(),
+            build_args: Default::default(),
         };
         let ok = checked_own_build(OwnBuild {
             images: vec![image("api", "./api/Dockerfile", "./")],
             chart: "./chart/shop/".into(),
+            cache: None,
         })
         .unwrap();
         assert_eq!(ok.images[0].dockerfile, "api/Dockerfile");
@@ -2812,18 +2941,22 @@ mod tests {
             OwnBuild {
                 images: vec![],
                 chart: "chart".into(),
+                cache: None,
             },
             OwnBuild {
                 images: vec![image("api", "../Dockerfile", ".")],
                 chart: "chart".into(),
+                cache: None,
             },
             OwnBuild {
                 images: vec![image("api", "Dockerfile", "/etc")],
                 chart: "chart".into(),
+                cache: None,
             },
             OwnBuild {
                 images: vec![image("API", "Dockerfile", ".")],
                 chart: "chart".into(),
+                cache: None,
             },
             OwnBuild {
                 images: vec![
@@ -2831,14 +2964,106 @@ mod tests {
                     image("api", "x/Dockerfile", "."),
                 ],
                 chart: "chart".into(),
+                cache: None,
             },
             OwnBuild {
                 images: vec![image("api", "Dockerfile", ".")],
                 chart: "../chart".into(),
+                cache: None,
             },
         ] {
             assert!(checked_own_build(bad).is_err());
         }
+    }
+
+    #[test]
+    fn an_own_images_build_args_are_names_and_one_line_values() {
+        let build = |args: &[(&str, &str)]| OwnBuild {
+            images: vec![OwnImage {
+                build_args: args
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect(),
+                ..own_image("gear", ValuesPaths::default())
+            }],
+            chart: "chart".into(),
+            cache: None,
+        };
+        let ok = checked_own_build(build(&[
+            (" GEAR ", " simple-user-settings "),
+            ("RUST_PROFILE_2", "release with spaces"),
+        ]))
+        .unwrap();
+        assert_eq!(ok.images[0].build_args["GEAR"], "simple-user-settings");
+        assert_eq!(
+            ok.images[0].build_args["RUST_PROFILE_2"],
+            "release with spaces"
+        );
+        for bad in [
+            &[("gear", "x")][..],
+            &[("2GEAR", "x")],
+            &[("GE-AR", "x")],
+            &[("GE AR", "x")],
+            &[("", "x")],
+            &[("GEAR", "a\nb")],
+            &[("GEAR", "a\rb")],
+            &[("GEAR", "a\0b")],
+            &[("GEAR", "x"), (" GEAR", "y")],
+        ] {
+            let e = checked_own_build(build(bad)).unwrap_err();
+            assert_eq!(e.field, "build_args", "{bad:?}");
+        }
+        let long = "x".repeat(MAX_BUILD_ARG_VALUE + 1);
+        assert!(checked_own_build(build(&[("GEAR", &long)])).is_err());
+        // Read from a row written before build args were.
+        let old: OwnImage =
+            serde_json::from_str(r#"{"app":"api","name":"shop-api","dockerfile":"Dockerfile"}"#)
+                .unwrap();
+        assert!(old.build_args.is_empty());
+        assert!(!serde_json::to_string(&old).unwrap().contains("build_args"));
+    }
+
+    #[test]
+    fn an_own_builds_cache_is_a_claim_of_whole_gibibytes() {
+        let build = |size: &str, class: Option<&str>| OwnBuild {
+            images: vec![own_image("gear", ValuesPaths::default())],
+            chart: "chart".into(),
+            cache: Some(BuildCache {
+                size: size.into(),
+                storage_class: class.map(str::to_owned),
+            }),
+        };
+        let ok = checked_own_build(build(" 60Gi ", Some(" cinder-postgres "))).unwrap();
+        let cache = ok.cache.unwrap();
+        assert_eq!(cache.size, "60Gi");
+        assert_eq!(cache.gibibytes(), Some(60));
+        assert_eq!(cache.storage_class.as_deref(), Some("cinder-postgres"));
+        assert_eq!(
+            checked_own_build(build("50Gi", Some("  ")))
+                .unwrap()
+                .cache
+                .unwrap()
+                .storage_class,
+            None
+        );
+        for (size, class) in [
+            ("60G", None),
+            ("5Gi", None),
+            ("501Gi", None),
+            ("1.5Gi", None),
+            ("", None),
+            ("60Gi", Some("Cinder")),
+            ("60Gi", Some("a b")),
+            ("60Gi", Some("-x")),
+        ] {
+            assert_eq!(
+                checked_own_build(build(size, class)).unwrap_err().field,
+                "cache",
+                "{size} {class:?}"
+            );
+        }
+        let defaulted: BuildCache = serde_json::from_str("{}").unwrap();
+        assert_eq!(defaulted.size, "50Gi");
     }
 
     #[test]
