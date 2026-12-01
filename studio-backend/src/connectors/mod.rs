@@ -197,9 +197,34 @@ pub struct ConnectorGearConfig {
     /// Private-network hosts a connection's address may name: a self-hosted
     /// GitLab at `gitlab.corp.internal` or `10.20.0.5`. Exact host names or
     /// IP literals, set by the operator; every other private or internal
-    /// address stays refused (`url_guard`). Empty by default.
-    #[serde(default)]
+    /// address stays refused (`url_guard`). Empty by default. A list, or one
+    /// comma-separated string, which is what an environment variable expanded
+    /// into the config gives (`STUDIO_CONNECTOR_PRIVATE_HOSTS`, the chart's
+    /// `backend.connections.privateHosts`).
+    #[serde(default, deserialize_with = "host_list")]
     pub private_hosts: Vec<String>,
+}
+
+/// A list of hosts, or one string of them separated by commas or spaces.
+fn host_list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Hosts {
+        List(Vec<String>),
+        Text(String),
+    }
+    let raw = match Option::<Hosts>::deserialize(d)? {
+        None => Vec::new(),
+        Some(Hosts::List(l)) => l,
+        Some(Hosts::Text(t)) => vec![t],
+    };
+    Ok(raw
+        .iter()
+        .flat_map(|h| h.split([',', ' ']))
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .map(str::to_owned)
+        .collect())
 }
 
 // The default lives in `Default` as a literal, because Gearbox reads a
@@ -435,5 +460,32 @@ mod vendor_tests {
             100,
         );
         assert_eq!(doc["vendor"], "constructorfabric");
+    }
+
+    #[test]
+    fn private_hosts_come_as_a_list_or_as_one_string_from_the_environment() {
+        let read = |v: serde_json::Value| -> Vec<String> {
+            serde_json::from_value::<ConnectorGearConfig>(v)
+                .unwrap()
+                .private_hosts
+        };
+        assert_eq!(
+            read(serde_json::json!({ "private_hosts": ["gitlab.corp.internal"] })),
+            ["gitlab.corp.internal"]
+        );
+        assert_eq!(
+            read(serde_json::json!({ "private_hosts": "gitlab.corp.internal, 10.20.0.5" })),
+            ["gitlab.corp.internal", "10.20.0.5"]
+        );
+        assert!(read(serde_json::json!({ "private_hosts": "" })).is_empty());
+        assert!(read(serde_json::json!({ "private_hosts": null })).is_empty());
+        assert!(read(serde_json::json!({})).is_empty());
+        assert_eq!(read(serde_json::json!({})), Vec::<String>::new());
+        assert_eq!(
+            serde_json::from_value::<ConnectorGearConfig>(serde_json::json!({}))
+                .unwrap()
+                .vendor,
+            "constructorfabric"
+        );
     }
 }

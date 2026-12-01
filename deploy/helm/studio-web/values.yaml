@@ -176,6 +176,12 @@ backend:
     edition: studio
     enabled: all
     disabled: []
+  # Connections (studio-connector). `privateHosts`: hosts on a private network
+  # a connection's address may name, exact names or IP literals, e.g. a
+  # self-hosted GitLab at `[gitlab.corp.internal]`. A GitLab on a public name
+  # needs nothing here; the cluster's egress still has to reach it.
+  connections:
+    privateHosts: []
   # Knowledge-graph embeddings (graph-storage gear). ONE provider per
   # deployment; switching it over a populated graph blocks vector search until
   # the graph is re-embedded, and the backend logs that at boot.

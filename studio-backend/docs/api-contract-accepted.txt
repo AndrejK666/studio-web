@@ -1163,6 +1163,18 @@ request	POST /studio-user/v1/resolve	subject	String	required
 request	POST /studio-user/v1/users/{}/aliases	confidence	String	optional
 request	POST /studio-user/v1/users/{}/aliases	external_id	String	required
 request	POST /studio-user/v1/users/{}/aliases	kind	String	required
+request	POST /studio-vendor-code/v1/snapshots	company	String	optional
+request	POST /studio-vendor-code/v1/snapshots	git_ref	String	required
+request	POST /studio-vendor-code/v1/snapshots	label	String	optional
+request	POST /studio-vendor-code/v1/snapshots	private	bool	optional
+request	POST /studio-vendor-code/v1/snapshots	source	{}	required
+request	POST /studio-vendor-code/v1/snapshots	source.connection_id	Uuid	required
+request	POST /studio-vendor-code/v1/snapshots	source.repository	String	required
+request	POST /studio-vendor-code/v1/snapshots	source.tenant	Uuid	optional
+request	POST /studio-vendor-code/v1/snapshots	target	{}	required
+request	POST /studio-vendor-code/v1/snapshots	target.connection_id	Uuid	required
+request	POST /studio-vendor-code/v1/snapshots	target.repository	String	required
+request	POST /studio-vendor-code/v1/snapshots	target.tenant	Uuid	optional
 request	PUT /studio-components-catalog/v1/field-schemas/{}	schema	Value	required
 request	PUT /studio-components-catalog/v1/platform/curators	items	Vec<{}>	required
 request	PUT /studio-components-catalog/v1/platform/curators	items.id	String	required
@@ -9068,6 +9080,8 @@ response	POST /studio-user/v1/users/{}/aliases	aliases.external_id	String	always
 response	POST /studio-user/v1/users/{}/aliases	aliases.kind	String	always
 response	POST /studio-user/v1/users/{}/aliases	outcome	String	always
 response	POST /studio-user/v1/users/{}/aliases	reason	String	optional
+response	POST /studio-vendor-code/v1/snapshots	run_id	String	always
+response	POST /studio-vendor-code/v1/snapshots	status	String	always
 response	PUT /studio-components-catalog/v1/field-schemas/{}	instance_id	String	always
 response	PUT /studio-components-catalog/v1/field-schemas/{}	type_id	String	always
 response	PUT /studio-components-catalog/v1/field-schemas/{}	value	Value	always
@@ -10410,6 +10424,7 @@ route	POST /studio-user/v1/platform/grants
 route	POST /studio-user/v1/platform/terms
 route	POST /studio-user/v1/resolve
 route	POST /studio-user/v1/users/{}/aliases
+route	POST /studio-vendor-code/v1/snapshots
 route	POST <dynamic@src/studio_session/rest.rs>
 route	POST <dynamic@src/studio_theia/rest.rs>
 route	PUT /studio-components-catalog/v1/field-schemas/{}

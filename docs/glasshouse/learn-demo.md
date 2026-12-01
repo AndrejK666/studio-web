@@ -60,10 +60,93 @@ Tokens are short-lived: paste again when the API answers 401. A real OIDC
 flow needs a redirect URI on `web-ui` (or a client of ours) from the Learn
 team; that is item 0 of the plan.
 
+## Vendor snapshot
+
+The company never forks Learn on `gitlab.constr.dev` and never reaches the
+vendor's Git ([plan](../glasshouse-plan.md), "Decision: Studio does not host
+Git"). The vendor publishes a snapshot of Learn into the installation's Git
+(the operator's self-managed GitLab, or a GitHub organization) as the
+company's repository, its "company main", and the company works there only.
+
+Who does what:
+
+| Who | Does |
+|---|---|
+| Operator | Runs the installation's Git; adds two connections at the platform's root (Platform › Connections): the **vendor's** (`gitlab`, base URL `https://gitlab.constr.dev`, a read-only token on `frontend/learn`: `read_repository`) and the **installation Git's** (`gitlab` at its own URL, a token that may create projects in the companies' groups and push: `api`, Maintainer on the parent group). Gives the company's organization its own organization-level connection to the installation Git, scoped to its group (sessions and own builds refuse a personal connection, and a connection held at the root is not the organization's to clone with) |
+| Vendor (the operator, signed in) | `scripts/glasshouse/publish-snapshot` for each company and each release |
+| Company | Creates a "Work on vendor code" project on its repository: the source picked through its organization's connection, `vendor_repository` = `frontend/learn`, `base_ref` = the snapshot's ref; works on branches; merges `vendor` into `main` on a later release |
+
+What a snapshot is (`POST /studio-vendor-code/v1/snapshots`, the
+`vendor_code.snapshot` run of the `studio-vendor-code` gear, kit
+`vendor-code`):
+
+- the tree of the vendor's repository at the ref (a branch, a tag or a full
+  commit), fetched `--depth 1` through the vendor's connection, pushed as
+  **one commit** with no vendor history: subject `Learn <ref> snapshot`,
+  trailers `Vendor-Snapshot-Repository`, `Vendor-Snapshot-Ref`,
+  `Vendor-Snapshot-Commit`;
+- the company's repository is made when it is missing, empty and private
+  (GitLab: in the group the path names, nested groups included), and the
+  first snapshot is `main`'s first commit;
+- a later snapshot goes on `vendor`, over the previous snapshot (never over
+  the company's work), so merging `vendor` into `main` brings exactly what the
+  vendor changed; a snapshot of a commit the branch already holds is not made
+  again;
+- the record is the run's result (`GET /studio-tasks/v1/runs/{id}`: source
+  repository and commit, ref, target repository, branch, commit) and the
+  commit's trailers. Tokens reach git through a one-shot credential helper,
+  never a URL, argv or a log line.
+
+```sh
+export STUDIO_API=https://studio-glasshouse.cfabric.org/cf   # local stand: http://localhost:8090/cf
+export STUDIO_TOKEN_FILE=~/.studio-token                     # the operator's access token
+scripts/glasshouse/publish-snapshot \
+  --source-connection <vendor connection id> --source frontend/learn --ref <tag or branch> \
+  --target-connection <installation Git connection id> --target glasshouse/acme/learn \
+  --label Learn --company acme
+```
+
+Locally (the docker-compose stand) the same script runs against
+`http://localhost:8090/cf`; the backend container needs git (it has it) and a
+route to both GitLabs. In the cluster the backend Pod needs egress to both.
+Without access to `gitlab.constr.dev` yet, a GitHub repository as the source
+works the same way through a `github` connection.
+
+## GitLab (self-hosted)
+
+What the operator configures for a self-managed GitLab (the vendor's or the
+installation's Git):
+
+- **The connection.** Provider `gitlab`, base URL the installation's root
+  (`https://gitlab.example.org`, a path prefix kept; `/api/v4` may be typed
+  or not), a personal, group or project access token (`glpat-…`). Studio
+  sends it as `PRIVATE-TOKEN` to the API and as `oauth2:<token>` to git
+  (sessions' credential helper, the Git proxy, own builds' clone). A
+  connection is a token, not an OAuth app: `keycloak/GITLAB_SSO.md` is
+  signing people in to Studio with GitLab, a separate thing.
+- **The address check.** A public name such as `gitlab.constr.dev` passes as
+  it is (HTTPS only). A host on a private network (`gitlab.corp.internal`,
+  `10.20.0.5`) is refused unless the deployment allows it: chart value
+  `backend.connections.privateHosts: [gitlab.corp.internal]` (env
+  `STUDIO_CONNECTOR_PRIVATE_HOSTS`, a comma list, on the stand).
+- **The network.** The backend Pod reaches the GitLab (the cluster's egress
+  policy); session Pods do too when they clone directly
+  (`backend.sessions.networkPolicy.egressCidrs`); build Pods clone it in the
+  own build's `prepare` step. A certificate from a private CA is not
+  supported yet: there is no extra-CA setting for the backend, sessions or
+  build Pods.
+- **Repositories.** A project's repository is its full path,
+  `group/subgroup/name`; nothing assumes `owner/name`. Builds clone
+  `<root>/<path>.git` with the token as `oauth2`'s password; a session's
+  push goes through the same credential helper, matched on host and path.
+- **Organization-level.** The company's connection must be its
+  organization's: an own build refuses a personal one
+  (`REPOSITORY_CONNECTION_PERSONAL`).
+
 ## The files
 
 `scripts/glasshouse/learn-overlay/deploy/glasshouse/` is what a company
-commits into its Learn fork as `deploy/glasshouse/`:
+commits into its repository (the vendor snapshot) as `deploy/glasshouse/`:
 
 | File | What |
 |---|---|
@@ -89,7 +172,8 @@ In studio-web, for the one-host run:
 
 Prerequisites as [demo B](demo-b.md) "What the demo organization
 configures": a pinned builder, an organization connection that reads the
-Learn fork (GitLab, or a GitHub mirror), an organization registry
+company's repository (the [vendor snapshot](#vendor-snapshot) in the
+installation's GitLab, or a GitHub organization), an organization registry
 connection on the environment, the bootstrapped deployer. Build Pods need
 egress to Docker Hub (`node`, `nginxinc/nginx-unprivileged`, `moby/buildkit`),
 `registry.npmjs.org` (corepack fetches pnpm, and the public packages),

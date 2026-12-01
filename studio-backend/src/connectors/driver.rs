@@ -1721,6 +1721,23 @@ pub trait ConnectorDriver: Send + Sync + 'static {
         ))
     }
 
+    /// [`Self::create_repository`] with no first commit: an empty repository
+    /// whose first push names its branches, for content that must arrive as
+    /// the repository's own first commit (a vendor snapshot). Defaulted to
+    /// [`Self::create_repository`]: a provider that cannot make an empty one
+    /// answers a repository with a first commit, which the caller builds on.
+    async fn create_empty_repository(
+        &self,
+        auth: &ConnectionAuth,
+        owner: Option<&str>,
+        is_org: bool,
+        name: &str,
+        private: bool,
+    ) -> anyhow::Result<CreatedRepository> {
+        self.create_repository(auth, owner, is_org, name, private)
+            .await
+    }
+
     /// One GraphQL request, answered as the provider sent it. The reply's
     /// `errors` are the caller's to read: GraphQL answers 200 with them, and
     /// only the caller knows which ones mean "ask another way". Defaulted to

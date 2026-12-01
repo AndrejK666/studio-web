@@ -44,6 +44,7 @@ const GEAR_OWNERS: &[(&str, &str)] = &[
     // them is Spec mapping's.
     ("studio-spec-mapping", "spec-mapping"),
     ("studio-spec-graph", "spec-graph"),
+    ("studio-vendor-code", "vendor-code"),
     ("studio-environments", "delivery"),
     ("studio-product", "project-product"),
     ("studio-components-catalog", "components"),
