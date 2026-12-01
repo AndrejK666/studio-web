@@ -138,3 +138,81 @@ export const FindingRow: React.FC<{
     </div>
   );
 };
+
+/**
+ * The findings of one group (one cause in one place: the broken anchors of a file, the gaps of
+ * one PRD, an island of documents) as one row: the gate, the title, how many, and where; opened,
+ * each finding with its own Real / Dismiss / Label, since each keeps its fingerprint.
+ */
+export const FindingGroup: React.FC<{
+  /** The document whose card shows the row: its places are shown by line alone. */
+  path: string | null;
+  items: { path: string | null; finding: Finding }[];
+  graphBuilt: boolean;
+  t: Text;
+  onDecide: (f: Finding, d: Decision) => Promise<void>;
+  onLabel: (f: Finding, verdict: Verdict, note: string) => Promise<unknown>;
+  onShow: (node: string) => void;
+}> = ({ path, items, graphBuilt, t, onDecide, onLabel, onShow }) => {
+  const [open, setOpen] = useState(false);
+  const first = items[0].finding;
+  const gate = items.some((x) => x.finding.gate === 'block') ? 'block' : 'advise';
+  // an advisory group's reason is the same on every finding: say it once, apart from the message
+  const advisory = /\s*\(advisory: ([^)]*)\)\s*$/;
+  const note = advisory.exec(first.message)?.[1];
+  const messages = new Set(items.map((x) => x.finding.message.replace(advisory, '')));
+  const where = (x: { path: string | null; finding: Finding }) =>
+    x.path === path && x.finding.anchor.line_start != null
+      ? t('group_line', { line: x.finding.anchor.line_start })
+      : place(x.path, x.finding.anchor);
+  return (
+    <div className={styles.finding} data-gate={gate} data-group="yes">
+      <button type="button" className={styles.groupHead} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span aria-hidden>{open ? '▾' : '▸'}</span>
+        <Badge variant={gate === 'block' ? 'destructive' : 'secondary'}>
+          {gate === 'block' ? t('gate_block') : t('gate_advise')}
+        </Badge>
+        <strong>{first.title}</strong>
+        <Badge variant="outline">{t('group_count', { count: items.length })}</Badge>
+        <code className={styles.rule}>{first.rule}</code>
+      </button>
+      {messages.size === 1 && <p className={styles.message}>{[...messages][0]}</p>}
+      {note && <p className={styles.message}>{t('group_advisory', { note })}</p>}
+      {!open && (
+        <ul className={styles.related}>
+          {items.slice(0, 8).map((x) => (
+            <li key={x.finding.id}>
+              <code>{where(x)}</code>
+              {x.finding.anchor.quote && (
+                <span className={styles.quote}>
+                  {' '}
+                  —{' '}
+                  {x.finding.anchor.quote.length > 110
+                    ? `${x.finding.anchor.quote.slice(0, 109)}…`
+                    : x.finding.anchor.quote}
+                </span>
+              )}
+            </li>
+          ))}
+          {items.length > 8 && <li className={styles.muted}>{t('group_more', { count: items.length - 8 })}</li>}
+        </ul>
+      )}
+      {open && (
+        <div className={styles.groupItems}>
+          {items.map((x) => (
+            <FindingRow
+              key={x.finding.id}
+              path={x.path}
+              finding={x.finding}
+              graphBuilt={graphBuilt}
+              t={t}
+              onDecide={onDecide}
+              onLabel={onLabel}
+              onShow={onShow}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

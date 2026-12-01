@@ -22,6 +22,8 @@ export interface Finding {
   evidence: string[];
   source: string | null;
   suggestion: { path: string; line_start: number; line_end: number; text: string } | null;
+  /** Findings of one cause in one place share it; a list shows them as one row (service 0.1.6+). */
+  group?: string | null;
 }
 
 /** One document's findings, as one spec_finding node. */

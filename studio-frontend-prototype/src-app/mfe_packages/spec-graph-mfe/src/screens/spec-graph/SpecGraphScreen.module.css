@@ -90,6 +90,28 @@
   border-left-color: var(--destructive);
 }
 
+/* a group's head: one button over the row, opening it to its findings */
+.groupHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.groupItems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
 .rule {
   color: var(--muted-foreground);
   font-size: 0.85em;

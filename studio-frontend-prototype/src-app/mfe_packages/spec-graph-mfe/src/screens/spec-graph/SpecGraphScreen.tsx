@@ -21,8 +21,8 @@ import {
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
 import { STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT, refusalText, useScreenAvailability } from '@constructor-studio/mfe-shared';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
-import type { Decision, DocumentFindings, Finding, Ontology, SpecGraphProject } from '../../api/types';
-import { counts, documentsInOrder, onlyRules, ruleCounts, without } from '../../model/findings';
+import type { Decision, DocumentFindings, Finding, Ontology, SpecGraphProject, Verdict } from '../../api/types';
+import { counts, documentsInOrder, grouped, onlyRules, ruleCounts, without } from '../../model/findings';
 import { familyColour, familyOf } from '../../model/picture';
 import { documentsOf, invalid, scopeOf, type Documents } from '../../model/scope';
 import { useSpecGraphTranslations } from '../../i18n';
@@ -30,7 +30,7 @@ import { BuildChoice, DEFAULT_CAP, GraphStatus, startBuild, type BuildOptions } 
 import { GraphView } from './GraphView';
 import { OntologyView } from './OntologyView';
 import { QualityView } from './QualityView';
-import { FindingRow } from './FindingCard';
+import { FindingGroup, FindingRow } from './FindingCard';
 import { PullsView } from './PullsView';
 import styles from './SpecGraphScreen.module.css';
 
@@ -212,6 +212,12 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
     return next;
   };
   const n = counts(shown);
+  const label = (f: Finding, verdict: Verdict, note: string) =>
+    api.label(projectId, f.id).fetch({ verdict, rule: f.rule, note });
+  const show = (node: string) => {
+    setGraphStart(node);
+    setView('graph');
+  };
   return (
     <>
       <header className={styles.header}>
@@ -344,27 +350,38 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
         </div>
       )}
       {findingsView && docs && shown.length === 0 && <p className={styles.muted}>{t('nothing')}</p>}
-      {(findingsView ? shown : []).map((d) => (
+      {(findingsView ? grouped(shown) : []).map((d) => (
         <Card key={d.path ?? '(corpus)'} className={styles.document}>
           <CardHeader>
             <CardTitle className={styles.path}>{d.path ?? t('corpus')}</CardTitle>
           </CardHeader>
           <CardContent className={styles.list}>
-            {d.findings.map((f) => (
-              <FindingRow
-                key={f.id}
-                path={d.path}
-                finding={f}
-                graphBuilt={!!nodes}
-                t={t}
-                onDecide={decide}
-                onLabel={(f, verdict, note) => api.label(projectId, f.id).fetch({ verdict, rule: f.rule, note })}
-                onShow={(node) => {
-                  setGraphStart(node);
-                  setView('graph');
-                }}
-              />
-            ))}
+            {/* one cause in one place is one row; it opens to its findings */}
+            {d.rows.map((row) =>
+              row.items.length === 1 ? (
+                <FindingRow
+                  key={row.key}
+                  path={row.items[0].path}
+                  finding={row.items[0].finding}
+                  graphBuilt={!!nodes}
+                  t={t}
+                  onDecide={decide}
+                  onLabel={label}
+                  onShow={show}
+                />
+              ) : (
+                <FindingGroup
+                  key={row.key}
+                  path={d.path}
+                  items={row.items}
+                  graphBuilt={!!nodes}
+                  t={t}
+                  onDecide={decide}
+                  onLabel={label}
+                  onShow={show}
+                />
+              ),
+            )}
           </CardContent>
         </Card>
       ))}
