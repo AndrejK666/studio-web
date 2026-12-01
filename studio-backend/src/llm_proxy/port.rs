@@ -19,6 +19,8 @@
 use async_trait::async_trait;
 use toolkit_security::SecurityContext;
 
+pub use super::providers::KeyHeader;
+
 /// One question to a model, answered whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompletionRequest {
@@ -80,6 +82,21 @@ pub trait ModelProviders: Send + Sync {
         base_url: Option<&str>,
         key: &str,
     ) -> anyhow::Result<Vec<ModelInfo>>;
+
+    /// [`Self::list_models`] with the key carried as `key_header` says rather
+    /// than as the provider takes it: a model gateway speaking the provider's
+    /// API may want it otherwise (`super::gateway`). `None` is the
+    /// provider's own way.
+    async fn list_models_at(
+        &self,
+        provider: &str,
+        base_url: Option<&str>,
+        key: &str,
+        key_header: Option<&KeyHeader>,
+    ) -> anyhow::Result<Vec<ModelInfo>> {
+        let _ = key_header;
+        self.list_models(provider, base_url, key).await
+    }
 
     /// One completion on `ctx`'s key: the first configured provider with a
     /// chat model the caller has a key for, at its OpenAI-compatible chat

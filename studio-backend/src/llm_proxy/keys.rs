@@ -11,14 +11,22 @@
 //! 2. the caller's **personal** AI connection of `P`;
 //! 3. a **workspace** AI connection of `P`, when the request names a workspace
 //!    -- and only after the caller has been shown to reach it;
-//! 4. an **organization** AI connection of `P`.
+//! 4. an **organization** AI connection of `P`;
+//! 5. the **platform's** model gateway speaking `P`'s API: an organization
+//!    connection of [`gateway::PROVIDER`] the platform's root holds, set once
+//!    by the installation's operator for every organization (Glasshouse OP-2).
 //!
-//! Steps 2-4 are the connector gear's ([`ConnectorService::model_key_for`]):
+//! At steps 2-4 a model gateway speaking `P`'s API (Token Factory) counts as
+//! a connection of `P`; a call on its key goes to the gateway
+//! ([`gateway::Route`]) instead of `P`'s own address.
+//!
+//! Steps 2-5 are the connector gear's ([`ConnectorService::model_key_for`]):
 //! it owns the catalogue and reads each token as the caller, so a connection
 //! the caller may not read is skipped.
 //!
 //! [`ConnectorService::model_key_for`]: crate::connectors::sdk::ConnectorService::model_key_for
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -26,8 +34,9 @@ use credstore_sdk::{CredStoreClientV1, SecretRef, SharingMode};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use super::gateway;
 use super::providers::{KeySource, ProviderConfig, ProviderKey};
-use crate::connectors::sdk::Connectors;
+use crate::connectors::sdk::{Connectors, ModelKey, ModelKeyQuery};
 use crate::usage::port::Payer;
 
 /// The caller's own key, from their profile.
@@ -43,15 +52,17 @@ pub trait ProfileKeys: Send + Sync {
 /// A key from an AI connection the caller reaches.
 #[async_trait]
 pub trait ConnectionKeys: Send + Sync {
-    /// `provider` is the connector's provider id, which is the proxy's
-    /// provider name (`anthropic`, `openai`). The key comes with who pays
-    /// for it: the scope of the connection it was read from.
+    /// `provider` is the proxy's provider name (`anthropic`, `openai`): a
+    /// connection of that connector provider, or a model gateway speaking its
+    /// API ([`super::gateway`]). The key comes with who pays for it -- the
+    /// scope of the connection it was read from -- and, from a gateway, the
+    /// route a call on it takes.
     async fn connection_key(
         &self,
         ctx: &SecurityContext,
         workspace: Option<Uuid>,
         provider: &str,
-    ) -> Option<(String, Payer)>;
+    ) -> Option<ProviderKey>;
 }
 
 /// A profile secret's value, when it is the caller's own.
@@ -100,13 +111,29 @@ impl ConnectionKeys for ConnectorKeys {
         ctx: &SecurityContext,
         workspace: Option<Uuid>,
         provider: &str,
-    ) -> Option<(String, Payer)> {
-        let key = self
-            .0
-            .get()?
-            .model_key_for(ctx, workspace, provider)
-            .await?;
-        Some((key.token, payer_of_scope(&key.scope)))
+    ) -> Option<ProviderKey> {
+        let accepts = |connection: &str, options: &BTreeMap<String, String>| {
+            gateway::accepts(provider, connection, options)
+        };
+        let wanted = ModelKeyQuery {
+            accepts: &accepts,
+            platform_providers: &[gateway::PROVIDER],
+        };
+        let key = self.0.get()?.model_key_for(ctx, workspace, &wanted).await?;
+        Some(key_of(key))
+    }
+}
+
+/// A connection's key as a call goes out on it: to the provider's own
+/// address, or, from a model gateway, along the gateway's route.
+pub fn key_of(key: ModelKey) -> ProviderKey {
+    let route = (key.provider == gateway::PROVIDER)
+        .then(|| gateway::route(&key.base_url, &key.options))
+        .flatten();
+    ProviderKey {
+        value: key.token,
+        payer: payer_of_scope(&key.scope),
+        route,
     }
 }
 
@@ -139,10 +166,7 @@ impl KeySource for PeopleKeys {
         if let Some(profile) = &self.profile {
             match profile.own_key(ctx, &provider.secret_ref).await {
                 Ok(Some(key)) => {
-                    return Ok(Some(ProviderKey {
-                        value: key,
-                        payer: Payer::Personal,
-                    }));
+                    return Ok(Some(ProviderKey::direct(key, Payer::Personal)));
                 }
                 Ok(None) => {}
                 // A profile that cannot be read is no reason to refuse a key
@@ -157,8 +181,7 @@ impl KeySource for PeopleKeys {
         Ok(self
             .connections
             .connection_key(ctx, workspace, &provider.name)
-            .await
-            .map(|(value, payer)| ProviderKey { value, payer }))
+            .await)
     }
 }
 
@@ -224,12 +247,46 @@ mod tests {
             _: &SecurityContext,
             workspace: Option<Uuid>,
             provider: &str,
-        ) -> Option<(String, Payer)> {
+        ) -> Option<ProviderKey> {
             self.0
                 .iter()
                 .find(|((w, p), _)| *w == workspace && *p == provider)
-                .map(|(_, k)| ((*k).to_owned(), Payer::Workspace))
+                .map(|(_, k)| ProviderKey::direct((*k).to_owned(), Payer::Workspace))
         }
+    }
+
+    fn model_key(provider: &str, scope: &str, options: &[(&str, &str)]) -> ModelKey {
+        ModelKey {
+            token: "sk-tf".into(),
+            scope: scope.into(),
+            provider: provider.into(),
+            base_url: "https://tf.example.com/v1".into(),
+            options: options
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+        }
+    }
+
+    /// A gateway connection's key carries the gateway's route; a provider's
+    /// own connection's goes to the provider. Whose money is the scope's.
+    #[test]
+    fn a_gateway_key_carries_its_route() {
+        let direct = key_of(model_key("anthropic", "personal", &[]));
+        assert_eq!(direct, ProviderKey::direct("sk-tf".into(), Payer::Personal));
+
+        let tf = key_of(model_key(
+            gateway::PROVIDER,
+            "organization",
+            &[
+                (gateway::OPTION_FLAVOUR, "anthropic"),
+                (gateway::OPTION_MODELS, "claude-a"),
+            ],
+        ));
+        assert_eq!(tf.payer, Payer::Organization);
+        let route = tf.route.expect("a gateway's route");
+        assert_eq!(route.base_url, "https://tf.example.com");
+        assert_eq!(route.models, ["claude-a"]);
     }
 
     /// The profile key wins; a connection answers only when there is none (or

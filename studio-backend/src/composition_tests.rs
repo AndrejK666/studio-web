@@ -39,6 +39,7 @@ const KIT_GEARS: &[(&str, &str)] = &[
     ("studio-llm-proxy", "assistant"),
     ("anthropic-connector-plugin", "assistant"),
     ("openai-connector-plugin", "assistant"),
+    ("llm-gateway-connector-plugin", "assistant"),
     ("studio-theia", "ide"),
 ];
 

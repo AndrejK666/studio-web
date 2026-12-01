@@ -24,17 +24,23 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
+use std::collections::BTreeMap;
+
+use super::gateway::{self, Flavour, proxy_base};
 use super::port::{ModelInfo, ModelProviders};
 use crate::connectors::sdk::drivers::{
-    ConnectionAuth, ConnectorCategory, ConnectorDriver, DriverIdentity, DriverSlot, HostRule,
+    ConnectionAuth, ConnectorCategory, ConnectorDriver, DriverCheck, DriverIdentity, DriverSlot,
+    FieldKind, FormField, HostRule,
 };
 
 /// The drivers' instance ids under studio-connector's plugin contract.
 pub const ANTHROPIC_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.anthropic_connector.v1";
 pub const OPENAI_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.openai_connector.v1";
+pub const LLM_GATEWAY_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.llm_gateway_connector.v1";
 
 inventory::submit! { DriverSlot { instance_id: ANTHROPIC_INSTANCE_ID } }
 inventory::submit! { DriverSlot { instance_id: OPENAI_INSTANCE_ID } }
+inventory::submit! { DriverSlot { instance_id: LLM_GATEWAY_INSTANCE_ID } }
 
 /// How a driver reaches the provider layer: resolved on use, so a plugin does
 /// not depend on the order gears start in, and a deployment without the proxy
@@ -66,21 +72,6 @@ fn identity_from_models(list: Vec<ModelInfo>, provider: &str) -> DriverIdentity 
             Some(name) => Some(format!("{n} models · e.g. {name}")),
             None => Some(format!("{n} models")),
         },
-    }
-}
-
-/// A connection's address as the proxy's provider table writes it.
-///
-/// A connection stores the installation root (`https://api.openai.com`), and
-/// some were saved with the API version on (`https://api.anthropic.com/v1`).
-/// The proxy's Anthropic base has no `/v1` (its paths carry it), its OpenAI
-/// base does (Codex appends `/responses` to it).
-fn proxy_base(root: &str, with_v1: bool) -> String {
-    let bare = root.trim_end_matches('/').trim_end_matches("/v1");
-    if with_v1 {
-        format!("{bare}/v1")
-    } else {
-        bare.to_owned()
     }
 }
 
@@ -197,6 +188,203 @@ impl ConnectorDriver for OpenAiDriver {
             &auth.token,
         )
         .await
+    }
+}
+
+/* ── A model gateway (Token Factory) ── */
+
+/// An installation's model gateway ([`super::gateway`]): one driver for both
+/// API flavours, chosen on the connection, rather than a pair -- the operator
+/// connects one gateway once, and what it speaks is a property of it, not a
+/// second provider in the picker.
+///
+/// Its addresses are the installation's ([`gateway::HOSTS_ENV`]), never a
+/// member's: a gateway is pinned to them as Anthropic's driver is pinned to
+/// `anthropic.com`, so a stored key is never sent to a host of somebody's
+/// choosing. Without any host the plugin registers no driver.
+pub struct LlmGatewayDriver {
+    providers: ProviderLink,
+    hosts: &'static [&'static str],
+    default_base_url: &'static str,
+    display_name: &'static str,
+}
+
+impl LlmGatewayDriver {
+    /// The driver for `hosts` (bare host names, [`gateway::hosts`]), shown as
+    /// `label`; `None` when there is no host. The strings live as long as the
+    /// process: a driver is made once, at boot.
+    pub fn new(providers: ProviderLink, hosts: Vec<String>, label: &str) -> Option<Self> {
+        let first = hosts.first()?.clone();
+        let hosts: Vec<&'static str> = hosts
+            .into_iter()
+            .map(|h| &*Box::leak(h.into_boxed_str()))
+            .collect();
+        Some(Self {
+            providers,
+            hosts: Box::leak(hosts.into_boxed_slice()),
+            default_base_url: Box::leak(format!("https://{first}").into_boxed_str()),
+            display_name: Box::leak(label.to_owned().into_boxed_str()),
+        })
+    }
+
+    /// The models the gateway lists for `key` in `flavour`, as a key test
+    /// reports them.
+    async fn listed(
+        &self,
+        auth: &ConnectionAuth,
+        options: &BTreeMap<String, String>,
+    ) -> anyhow::Result<(Flavour, Vec<ModelInfo>)> {
+        let flavour = gateway::flavour_of(options).ok_or_else(|| {
+            anyhow::anyhow!(
+                "say which API the gateway speaks: `{}` is anthropic or openai",
+                gateway::OPTION_FLAVOUR
+            )
+        })?;
+        let route = gateway::route(auth.root(), options)
+            .ok_or_else(|| anyhow::anyhow!("the gateway's flavour cannot be read"))?;
+        let models = (self.providers)()?
+            .list_models_at(
+                flavour.provider(),
+                Some(&route.base_url),
+                &auth.token,
+                Some(&route.key_header),
+            )
+            .await
+            .map_err(|e| anyhow::anyhow!("{}: {e:#}", self.display_name))?;
+        Ok((flavour, models))
+    }
+}
+
+/// What a gateway key test says: the models the allow-list lets through out
+/// of what the gateway lists, and every allowed model it does not list.
+fn gateway_identity(
+    display: &str,
+    flavour: Flavour,
+    listed: Vec<ModelInfo>,
+    allowed: &[String],
+) -> anyhow::Result<DriverIdentity> {
+    let offered: Vec<ModelInfo> = listed
+        .iter()
+        .filter(|m| allowed.is_empty() || allowed.contains(&m.id))
+        .cloned()
+        .collect();
+    if offered.is_empty() && !allowed.is_empty() {
+        anyhow::bail!(
+            "{display} lists none of the allowed models ({}); it lists {}",
+            allowed.join(", "),
+            listed
+                .iter()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    let mut identity = identity_from_models(offered, display);
+    identity.account = format!("{display} key accepted ({} API)", flavour.provider());
+    identity.checks = allowed
+        .iter()
+        .map(|model| {
+            let ok = listed.iter().any(|m| &m.id == model);
+            DriverCheck {
+                name: model.clone(),
+                ok,
+                detail: if ok {
+                    "listed by the gateway".to_owned()
+                } else {
+                    "allowed, but the gateway does not list it".to_owned()
+                },
+            }
+        })
+        .collect();
+    Ok(identity)
+}
+
+#[async_trait]
+impl ConnectorDriver for LlmGatewayDriver {
+    fn provider(&self) -> &'static str {
+        gateway::PROVIDER
+    }
+
+    fn display_name(&self) -> &'static str {
+        self.display_name
+    }
+
+    fn default_base_url(&self) -> &'static str {
+        self.default_base_url
+    }
+
+    /// The installation's gateway hosts and nothing else.
+    fn base_url_rule(&self) -> HostRule {
+        HostRule::OneOf(self.hosts)
+    }
+
+    fn category(&self) -> ConnectorCategory {
+        ConnectorCategory::Ai
+    }
+
+    fn check_options(
+        &self,
+        _base_url: &str,
+        options: &BTreeMap<String, String>,
+    ) -> anyhow::Result<BTreeMap<String, String>> {
+        gateway::check_options(options)
+    }
+
+    /// The address and the key, then what the gateway speaks, how it takes
+    /// its key and which models it may be asked for.
+    fn form_fields(&self) -> Vec<FormField> {
+        vec![
+            FormField::base_url(self.default_base_url),
+            FormField::token(self.credential_label(), self.credential_hint(), true),
+            FormField::option(gateway::OPTION_FLAVOUR, "API", FieldKind::Select)
+                .required()
+                .choices(&[
+                    ("anthropic", "Anthropic Messages (Claude Code)"),
+                    ("openai", "OpenAI (Codex, the IDE chat)"),
+                ])
+                .hint("Which API the gateway speaks at this address."),
+            FormField::option(gateway::OPTION_MODELS, "Allowed models", FieldKind::Text)
+                .placeholder("all the gateway lists")
+                .hint("Comma-separated model names; a call for any other is refused."),
+            FormField::option(gateway::OPTION_AUTH_HEADER, "Key header", FieldKind::Select)
+                .choices(&[
+                    ("", "The API's own"),
+                    ("bearer", "Authorization: Bearer"),
+                    ("x-api-key", "x-api-key"),
+                ]),
+        ]
+    }
+
+    /// A test without options (the form's "Test connection" before saving)
+    /// does not know the flavour: Anthropic's API is asked first, then
+    /// OpenAI's, and the first that answers says which.
+    async fn test(&self, auth: &ConnectionAuth) -> anyhow::Result<DriverIdentity> {
+        let mut first_error = None;
+        for flavour in ["anthropic", "openai"] {
+            let options =
+                BTreeMap::from([(gateway::OPTION_FLAVOUR.to_owned(), flavour.to_owned())]);
+            match self.test_with_options(auth, &options).await {
+                Ok(identity) => return Ok(identity),
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        Err(first_error.unwrap_or_else(|| anyhow::anyhow!("the gateway was not asked")))
+    }
+
+    async fn test_with_options(
+        &self,
+        auth: &ConnectionAuth,
+        options: &BTreeMap<String, String>,
+    ) -> anyhow::Result<DriverIdentity> {
+        let (flavour, listed) = self.listed(auth, options).await?;
+        gateway_identity(
+            self.display_name,
+            flavour,
+            listed,
+            &gateway::models_of(options),
+        )
     }
 }
 

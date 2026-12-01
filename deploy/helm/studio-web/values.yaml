@@ -289,6 +289,10 @@ backend:
   # `slug`, `name`, `repository_url`, `default_version`. Empty is
   # Constructor's own kits; a value that does not read stops the backend.
   kitCatalogue: ""
+  # A model gateway (Token Factory, src/llm_proxy/README.md): the hosts a
+  # gateway connection may point at, comma separated. Empty offers none.
+  llmGateway:
+    hosts: ""
   # Repository syncs one backend Pod runs at once (1..=8), as
   # STUDIO_INGEST_PARALLEL. Each sync adds its own memory peak: one since the
   # OOM kills of #561 (#563); raise it only with the memory limit.

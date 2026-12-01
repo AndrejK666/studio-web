@@ -296,6 +296,11 @@ spec:
             - name: STUDIO_FRONTX_SOURCE
               value: {{ . | quote }}
             {{- end }}
+            # A model gateway's hosts (Token Factory); unset offers none.
+            {{- with .Values.backend.llmGateway.hosts }}
+            - name: STUDIO_LLM_GATEWAY_HOSTS
+              value: {{ . | quote }}
+            {{- end }}
             # The kit catalogue (kit_registry); unset is Constructor's own kits.
             {{- with .Values.backend.kitCatalogue }}
             - name: STUDIO_KIT_CATALOGUE

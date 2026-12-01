@@ -935,6 +935,18 @@ gears:
       vendor: "constructorfabric"
       priority: 100
 
+  # A model gateway (Token Factory): the installation's own LLM endpoint,
+  # speaking Anthropic's or OpenAI's API. Offered only when it has hosts:
+  # STUDIO_LLM_GATEWAY_HOSTS (Helm backend.llmGateway.hosts) replaces `hosts`.
+  # A host on a private network also goes into studio-connector's
+  # private_hosts. See src/llm_proxy/README.md.
+  llm-gateway-connector-plugin:
+    config:
+      vendor: "constructorfabric"
+      priority: 100
+      hosts: []
+      label: "Token Factory"
+
   # Chat platforms — where Studio delivers notifications. Two drivers per
   # platform, and the difference matters when configuring one:
   #
