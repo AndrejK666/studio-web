@@ -8697,6 +8697,23 @@
     },
     {
       "method": "POST",
+      "path": "/studio-vendor-code/v1/snapshots",
+      "operation_id": "studio_vendor_code.create_snapshot",
+      "tag": "StudioVendorCode",
+      "summary": "Publish the vendor's code at a ref into a company's repository",
+      "authenticated": true,
+      "request": "VendorSnapshotRequest",
+      "responses": [
+        "VendorSnapshotAcceptedDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "<dynamic@src/studio_session/rest.rs>",
       "operation_id": "studio_session.ide_proxy.{}.{}getpost",
       "tag": "StudioSessions",

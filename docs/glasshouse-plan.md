@@ -152,7 +152,7 @@ from gears).
 | Kit | Editions |
 |---|---|
 | `partnership` | glasshouse |
-| `vendor-code` | glasshouse. Built so far (`kits/vendor-code/kit.json`, 2026-12-01): a manifest only, no gear and no MFE. A project type, "Work on vendor code" (fields `vendor_repository`, `base_ref`, `gear`), requiring `project-git`, `project-specs`, `project-domain-model`, `ide` and `delivery`; its next steps connect the fork of the vendor's repository, check the specs, build the domain model, open the IDE, and build and deploy the change. The snapshots, releases and moving onto a new vendor release are still to come |
+| `vendor-code` | glasshouse. Built so far (`kits/vendor-code/kit.json`, 2026-12-01): a manifest and one gear, no MFE. A project type, "Work on vendor code" (fields `vendor_repository`, `base_ref`, `gear`), requiring `project-git`, `project-specs`, `project-domain-model`, `ide` and `delivery`; its next steps connect the fork of the vendor's repository, check the specs, build the domain model, open the IDE, and build and deploy the change. A gear, `studio-vendor-code` (`kits/vendor-code/backend/`): the vendor's snapshot at a ref published into a company's repository in the installation's Git as one commit, `main` first and `vendor` after (`POST /studio-vendor-code/v1/snapshots`, `scripts/glasshouse/publish-snapshot`, [learn-demo.md](glasshouse/learn-demo.md) "Vendor snapshot"). Release descriptions, the code owner's approval and moving onto a new vendor release with the agent are still to come |
 | `contributions` | glasshouse |
 | `device-trust` | glasshouse |
 | `proctoring` | glasshouse |

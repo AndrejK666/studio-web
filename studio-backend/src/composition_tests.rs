@@ -29,6 +29,7 @@ const KIT_GEARS: &[(&str, &str)] = &[
     // Its capabilities and requirements are Project model's (its tools).
     ("studio-spec-mapping", "project-domain-model"),
     ("studio-spec-graph", "spec-graph"),
+    ("studio-vendor-code", "vendor-code"),
     ("studio-environments", "delivery"),
     ("kubernetes-connector-plugin", "delivery"),
     ("studio-product", "project-product"),

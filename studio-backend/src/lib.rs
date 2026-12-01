@@ -92,6 +92,9 @@ mod test_pg; // one PostgreSQL for the whole test process, shared by the suites 
 mod ttl_cache; // a short answer cache with single-flight, for reads allowed to be seconds stale
 mod usage; // studio-usage: what model calls and IDE sessions use (usage-collector), and what it costs
 mod user_profile; // studio-user: canonical user + profile + sign-in methods (identity mapper)
+// studio-vendor-code: the vendor's snapshot published into a company's repository.
+#[path = "../../kits/vendor-code/backend/vendor_code/mod.rs"]
+mod vendor_code;
 
 use std::path::{Path, PathBuf};
 
@@ -516,7 +519,7 @@ mod operation_docs_tests {
     /// A module missing from this list is simply not checked, so add the entry
     /// with the module: [`every_rest_module_is_listed`] catches the common way
     /// of forgetting, but it cannot see a module nobody mentioned anywhere.
-    const REST_MODULES: [(&str, &str); 22] = [
+    const REST_MODULES: [(&str, &str); 23] = [
         ("artifact_ingest", include_str!("artifact_ingest/rest.rs")),
         ("assembly", include_str!("assembly/rest.rs")),
         (
@@ -548,6 +551,10 @@ mod operation_docs_tests {
         ("tasks", include_str!("tasks/rest.rs")),
         ("usage", include_str!("usage/rest.rs")),
         ("user_profile", include_str!("user_profile/rest.rs")),
+        (
+            "vendor_code",
+            include_str!("../../kits/vendor-code/backend/vendor_code/rest.rs"),
+        ),
     ];
 
     /// One `OperationBuilder::…().register(…)` chain, as text.

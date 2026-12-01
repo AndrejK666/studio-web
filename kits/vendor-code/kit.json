@@ -31,12 +31,12 @@
           {
             "name": "vendor_repository",
             "type": "string?",
-            "description": "The vendor's repository the project's code is forked from, owner/name"
+            "description": "The vendor's repository the company's code is a snapshot of: owner/name, or a GitLab group path (group/subgroup/name)"
           },
           {
             "name": "base_ref",
             "type": "string?",
-            "description": "The vendor's branch, tag or commit the work starts from"
+            "description": "The vendor's branch, tag or commit the work starts from: the ref of the snapshot the company's repository holds"
           },
           {
             "name": "gear",
@@ -55,8 +55,8 @@
     "next_steps": [
       {
         "id": "connect-vendor-fork",
-        "label": "Connect the fork of the vendor's repository",
-        "description": "Attach the company's fork of the vendor's repository through a connection that reaches it. Studio reads its code and documents from it.",
+        "label": "Connect the company's repository",
+        "description": "Attach the company's repository in the installation's Git, which holds the vendor's snapshot, through the organization's connection to it. Studio reads its code and documents from it.",
         "route": "/projects/sources",
         "done_when": "repos"
       },
