@@ -109,6 +109,23 @@ export function StateBadge({ d }: { d: Deployment }) {
   );
 }
 
+/** Where a deploy that succeeded answers, as the primary thing to do: a
+ *  button-like link that opens the running product in a new tab, and the
+ *  address beside it. Only an http(s) address is drawn. */
+export function OpenProduct({ url, label, hint }: { url: string | null | undefined; label: string; hint?: string }) {
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  return (
+    <p className={styles.openProductRow} data-open-product-row>
+      <a className={styles.openProduct} href={url} target="_blank" rel="noopener noreferrer" data-open-product>
+        {label}
+      </a>
+      <span className={styles.muted} title={hint}>
+        {url}
+      </span>
+    </p>
+  );
+}
+
 /** A line saying something went wrong, as an alert. */
 export function ErrorLine({ children }: { children: React.ReactNode }) {
   return (

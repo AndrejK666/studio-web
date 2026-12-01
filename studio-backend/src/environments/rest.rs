@@ -883,6 +883,16 @@ fn deployment_dto(d: Deployment) -> EnvironmentDeploymentDto {
             research
                 .then(|| d.outcome.as_deref().and_then(super::failure::public_url))
                 .flatten()
+        })
+        // A cluster deploy: the address its Ingress names (deploy::app_url).
+        .or_else(|| {
+            (d.state == super::model::DeploymentState::Succeeded)
+                .then(|| {
+                    d.outcome
+                        .as_deref()
+                        .and_then(super::deploy::app_url::in_outcome)
+                })
+                .flatten()
         });
     let cause = (d.state == super::model::DeploymentState::Failed).then(|| {
         path_routes::cause_dto(super::failure::explain(

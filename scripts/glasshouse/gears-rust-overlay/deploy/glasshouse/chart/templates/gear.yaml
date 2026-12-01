@@ -78,6 +78,9 @@ kind: Ingress
 metadata:
   name: {{ $name }}
   labels: {{- toYaml $labels | nindent 4 }}
+  annotations:
+    # Where Studio's "Open the product" leads (environments/app_url.rs).
+    studio.constructor.tech/url: {{ (.Values.studio).url | default (printf "https://%s%s/v1/%s/" .Values.host (.Values.pathPrefix | trimSuffix "/") .Values.gearName) | quote }}
 spec:
   ingressClassName: {{ .Values.ingressClassName }}
   rules:

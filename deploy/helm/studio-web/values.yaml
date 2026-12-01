@@ -655,6 +655,62 @@ researchEmulator:
     requests: { cpu: 10m, memory: 32Mi }
     limits: { cpu: 500m, memory: 256Mi }
 
+# The spec-graph service, the Spec graph kit's engine, run IN THIS RELEASE
+# (opt-in; templates/spec-graph). The same service as the standalone chart
+# deploy/helm/spec-graph, for an installation that wants one release (the
+# Glasshouse demo). On, it sets the backend's backend.specGraph.url, gitUrl
+# and serviceSubject to itself unless they are set, and reads the backend's key
+# from its own Secret. Called by the backend only (no ingress).
+#
+# What it reads and does not create: the Secret `existingSecret`, made by the
+# operator, with
+#   NS_API_KEY              the bearer key between backend and service
+#                           (`nsq_` + 40 random characters)
+#   NS_GRAPH_CLIENT_SECRET  the secret of the realm's Keycloak client `clientId`
+#                           (client_credentials, keycloak/realm-studio.json)
+#   NS_OPENAI_KEY           optional: the model runs; without it the
+#                           deterministic check and review still work
+# Bump `secretRevision` to roll the Pod after the Secret changed. The Spec graph
+# kit is opt-in too: install it for the organization (or every one) --
+# scripts/glasshouse/install-kits.sh.
+specGraph:
+  enabled: false
+  image:
+    repository: vasylcf/spec-graph
+    tag: "0.1.1"
+    pullPolicy: IfNotPresent
+  port: 8099
+  existingSecret: studio-spec-graph
+  secretRevision: ""
+  # The gateway with /cf as the Pod reaches it; empty: this release's backend
+  # Service (http://<release>-studio-web-backend/cf).
+  gatewayUrl: ""
+  # Keycloak's token endpoint of `realm`; empty: this release's Keycloak in the
+  # cluster when keycloak.enabled, else https://<global.hostname>/auth/realms/<realm>/....
+  tokenUrl: ""
+  realm: studio
+  clientId: spec-graph
+  # The service account id of `clientId`; the realm file fixes it.
+  serviceSubject: "00000000-0000-4000-8000-000005ec9a4f"
+  # A ConfigMap with `ca.pem`, only when the token endpoint's certificate is private.
+  caConfigMap: ""
+  # More settings of the service, e.g. NS_RUN_SLOTS, NS_REVIEW_TAU.
+  extraEnv: {}
+  # One ReadWriteOnce volume (keys' hashes, projects, clones, runs, labels):
+  # one replica, Recreate; kept on uninstall. claimOwner as in the standalone
+  # chart: fresh (chown in the rollout that creates the claim), always, never.
+  persistence:
+    size: 10Gi
+    storageClass: ""
+    existingClaim: ""
+    claimOwner: fresh
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { cpu: "1", memory: 2Gi }
+  # Only the backend's Pods may call it.
+  networkPolicy:
+    enabled: true
+
 ingress:
   enabled: true
   className: "nginx"

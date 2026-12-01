@@ -37,6 +37,9 @@ use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
 // Installing a product's infra services before its release (ADR-0064 §5).
 #[path = "infra_install.rs"]
 mod infra_install;
+// Where the installed release answers: "Open the product".
+#[path = "app_url.rs"]
+pub(super) mod app_url;
 
 /// Task type. A wire contract: stored on every queued run.
 pub const TASK_TYPE: &str = "environments.deploy";
@@ -562,6 +565,12 @@ impl TaskHandler for DeployTask {
             "studio-environments: release installed"
         );
         let mut summary = format!("{} installed into {}", payload.release, payload.namespace);
+        // Where it answers, first: the path and the deployment read it back.
+        if payload.preview.is_none()
+            && let Some(url) = app_url::read(&client, &payload.namespace, &payload.release).await
+        {
+            summary = format!("{summary}{}{url}", app_url::MARK);
+        }
         for note in notes {
             summary = format!("{summary}; warning: {note}");
         }
