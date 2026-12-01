@@ -38,7 +38,7 @@ services:
       target: glasshouse
       # gear-demo-deploy, its k8s twin and chart, session-entrypoint.
       additional_contexts:
-        glasshouse: ./scripts/glasshouse
+        glasshouse-scripts: ./scripts/glasshouse
     image: cf-studio-theia-rust:local
 
   backend:

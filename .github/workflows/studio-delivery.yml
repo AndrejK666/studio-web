@@ -1200,7 +1200,7 @@ jobs:
           session_cache="$IMAGE_PREFIX/cf-studio-theia:buildcache"
           rust_cache="$IMAGE_PREFIX/cf-studio-theia-rust:buildcache"
           docker buildx build -f theia/Dockerfile --target glasshouse \
-            --build-context glasshouse=scripts/glasshouse \
+            --build-context glasshouse-scripts=scripts/glasshouse \
             --secret id=github_token,env=GITHUB_TOKEN \
             --cache-from "type=registry,ref=$session_cache" \
             --cache-from "type=registry,ref=$rust_cache" \

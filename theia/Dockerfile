@@ -9,7 +9,7 @@
 # A Rust-capable variant (gears-rust builds in the IDE) is the `rust` target at
 # the end of this file, and the Glasshouse session image is the `glasshouse`
 # target after it (`rust` plus Node 24 and pnpm for terminals and agents):
-#   docker build --target glasshouse --build-context glasshouse=../scripts/glasshouse -t cf-studio-theia-rust:local .
+#   docker build --target glasshouse --build-context glasshouse-scripts=../scripts/glasshouse -t cf-studio-theia-rust:local .
 #
 # The container serves one Theia session for one workspace mounted at
 # /workspace. It has NO authentication of its own (single-user PoC) — the
@@ -450,7 +450,7 @@ ENTRYPOINT ["/bin/bash", "/entrypoint.sh"]
 # built only when asked for by name, and the stage after it puts the default
 # target back on the plain session image.
 #
-#   docker build --target rust --build-context glasshouse=scripts/glasshouse -t cf-studio-theia-rust:local theia
+#   docker build --target rust --build-context glasshouse-scripts=scripts/glasshouse -t cf-studio-theia-rust:local theia
 #   (compose and CI build the `glasshouse` target below, which adds Node 24)
 #
 # What is in it, read off gears-rust itself (its rust-toolchain.toml, the apt
@@ -583,14 +583,14 @@ RUN set -eux; \
 # gear-demo-deploy runs a gear on the host's Docker (option A);
 # gear-demo-ship has Studio build and deploy the pushed branch in a cluster (option B).
 USER root
-COPY --from=glasshouse --chmod=0755 gear-demo-deploy /usr/local/bin/gear-demo-deploy
-COPY --from=glasshouse --chmod=0755 gear-demo-ship /usr/local/bin/gear-demo-ship
+COPY --from=glasshouse-scripts --chmod=0755 gear-demo-deploy /usr/local/bin/gear-demo-deploy
+COPY --from=glasshouse-scripts --chmod=0755 gear-demo-ship /usr/local/bin/gear-demo-ship
 # learn-demo-local builds a Learn fragment's preview with the host's Docker
 # (docs/glasshouse/learn-demo.md).
-COPY --from=glasshouse --chmod=0755 learn-demo-local /usr/local/bin/learn-demo-local
+COPY --from=glasshouse-scripts --chmod=0755 learn-demo-local /usr/local/bin/learn-demo-local
 # Its calls to Studio, made by the IDE window of whoever allows them.
-COPY --from=glasshouse --chmod=0755 studio-session-api /usr/local/bin/studio-session-api
-COPY --from=glasshouse --chmod=0755 session-entrypoint /usr/local/bin/glasshouse-session-entrypoint
+COPY --from=glasshouse-scripts --chmod=0755 studio-session-api /usr/local/bin/studio-session-api
+COPY --from=glasshouse-scripts --chmod=0755 session-entrypoint /usr/local/bin/glasshouse-session-entrypoint
 USER node
 
 # CARGO_HOME holds the registry and git caches only; the tools above stay on
@@ -630,7 +630,7 @@ ENTRYPOINT ["/bin/bash", "/usr/local/bin/glasshouse-session-entrypoint"]
 # tracks, and Node is ~60 MB on top of a multi-GB Rust image. The `rust`
 # target alone is still buildable and has no Node 24.
 #
-#   docker build --target glasshouse --build-context glasshouse=../scripts/glasshouse -t cf-studio-theia-rust:local .
+#   docker build --target glasshouse --build-context glasshouse-scripts=../scripts/glasshouse -t cf-studio-theia-rust:local .
 #
 # Caches: pnpm's store and metadata cache live under /workspace (the
 # session-entrypoint writes pnpm's global rc), next to the checkouts so
