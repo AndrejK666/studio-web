@@ -1140,10 +1140,13 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # The Glasshouse session image (docs/glasshouse/demo-b.md): the `rust` stage
-  # of theia/Dockerfile, i.e. the plain session image plus the Rust toolchain,
-  # crane, helm, a cargo seed of gears-rust and scripts/glasshouse (the named
-  # build context `glasshouse`). Only on request -- a dispatch with
+  # The Glasshouse session image (docs/glasshouse/demo-b.md, learn-demo.md):
+  # the `glasshouse` stage of theia/Dockerfile, i.e. the plain session image
+  # plus the Rust toolchain, crane, helm, a cargo seed of gears-rust and
+  # scripts/glasshouse (the named build context `glasshouse`) -- the `rust`
+  # stage -- and Node 24 + pnpm for the shell and agents (Constructor Learn;
+  # Theia itself stays on Node 22). The image keeps its name,
+  # cf-studio-theia-rust, which the installations pull. Only on request -- a dispatch with
   # `glasshouse_session_image` ticked -- and in a job of its own beside
   # build-service-images, so no push and no ordinary dispatch waits for it.
   # Published as `cf-studio-theia-rust:sha-<commit>`, the tag the Glasshouse
@@ -1186,7 +1189,8 @@ jobs:
       # come from that image's cache; the Rust layers have a cache of their
       # own, written only here (the plain image's cache is never written by
       # this job). The Rust stage downloads a toolchain and `cargo fetch`es
-      # gears-rust: ~15 min cold, the session layers cached.
+      # gears-rust: ~15 min cold, the session layers cached; Node 24 on top
+      # is one download.
       - name: Build & push cf-studio-theia-rust
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -1195,7 +1199,7 @@ jobs:
           tag="sha-$SOURCE_SHA"
           session_cache="$IMAGE_PREFIX/cf-studio-theia:buildcache"
           rust_cache="$IMAGE_PREFIX/cf-studio-theia-rust:buildcache"
-          docker buildx build -f theia/Dockerfile --target rust \
+          docker buildx build -f theia/Dockerfile --target glasshouse \
             --build-context glasshouse=scripts/glasshouse \
             --secret id=github_token,env=GITHUB_TOKEN \
             --cache-from "type=registry,ref=$session_cache" \

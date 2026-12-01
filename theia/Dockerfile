@@ -7,8 +7,9 @@
 # Built once, launched per workspace by the studio-session gear:
 #   docker build -t cf-studio-theia:latest .
 # A Rust-capable variant (gears-rust builds in the IDE) is the `rust` target at
-# the end of this file:
-#   docker build --target rust --build-context glasshouse=../scripts/glasshouse -t cf-studio-theia-rust:local .
+# the end of this file, and the Glasshouse session image is the `glasshouse`
+# target after it (`rust` plus Node 24 and pnpm for terminals and agents):
+#   docker build --target glasshouse --build-context glasshouse=../scripts/glasshouse -t cf-studio-theia-rust:local .
 #
 # The container serves one Theia session for one workspace mounted at
 # /workspace. It has NO authentication of its own (single-user PoC) — the
@@ -450,7 +451,7 @@ ENTRYPOINT ["/bin/bash", "/entrypoint.sh"]
 # target back on the plain session image.
 #
 #   docker build --target rust --build-context glasshouse=scripts/glasshouse -t cf-studio-theia-rust:local theia
-#   docker compose -f docker-compose.yml -f docker-compose.glasshouse.yml build session-image
+#   (compose and CI build the `glasshouse` target below, which adds Node 24)
 #
 # What is in it, read off gears-rust itself (its rust-toolchain.toml, the apt
 # line of its Linux setup page, .gears-dna/gears.mk's tool minimums):
@@ -609,6 +610,76 @@ ENV CARGO_HOME=/workspace/.cargo \
 
 # Seeds CARGO_HOME, then execs the session's own /entrypoint.sh unchanged.
 ENTRYPOINT ["/bin/bash", "/usr/local/bin/glasshouse-session-entrypoint"]
+
+# ── Glasshouse variant: the Rust image plus Node 24 + pnpm (opt-in) ──────────
+# What a session needs for Constructor Learn's frontend (docs/glasshouse/
+# learn-demo.md, "The IDE session for Learn"), read off that repository:
+# `.nvmrc` 24.22.2 with `engine-strict` and engines `>=24.22.2` (the image's
+# Node 22 is refused), `packageManager: pnpm@10.30.2` through corepack,
+# `@constructor/*` from Nexus (its .npmrc; anonymous from the Constructor
+# network), `constructor-cli` and husky in `prepare`, vitest, and a Claude
+# Code hook (.claude/hooks/validate-architecture.sh) that pipes through jq.
+#
+# Node 24 goes to /opt/node24 and first on PATH, so every terminal, git hook
+# and agent (Claude Code from the chat or a terminal, Codex, Orca's CLIs)
+# runs on it. Theia itself does NOT: STUDIO_THEIA_NODE makes entrypoint.sh
+# start the IDE with the image's own Node 22 (/usr/local/bin/node), and its
+# backend and plugin host follow that binary. Two Nodes, one PATH.
+#
+# The Rust toolchain stays (FROM rust): one image serves both Glasshouse
+# tracks, and Node is ~60 MB on top of a multi-GB Rust image. The `rust`
+# target alone is still buildable and has no Node 24.
+#
+#   docker build --target glasshouse --build-context glasshouse=../scripts/glasshouse -t cf-studio-theia-rust:local .
+#
+# Caches: pnpm's store and metadata cache live under /workspace (the
+# session-entrypoint writes pnpm's global rc), next to the checkouts so
+# pnpm hard-links instead of copying, and they persist with the workspace
+# claim. corepack's own cache (/opt/corepack) is seeded with pnpm 10.30.2 and
+# writable by the session user, so a project pinning another pnpm fetches it
+# without root. A Nexus token, if one is ever needed, is GLASSHOUSE_NPM_TOKEN
+# in the session's environment, referenced from ~/.npmrc at session start
+# (session-entrypoint); nothing of it is in the image.
+FROM rust AS glasshouse
+USER root
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends jq xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+# Learn's .nvmrc. The checksums are nodejs.org's SHASUMS256.txt for the release.
+ARG GLASSHOUSE_NODE_VERSION=24.22.2
+ARG GLASSHOUSE_NODE_SHA256_AMD64=48cc0e21e048790e54c0cf5749c2725005313d652651c40b7a21feb9697aaf75
+ARG GLASSHOUSE_NODE_SHA256_ARM64=eb187837a2230d4047161ac0be008584e16b46f726e9c9490ee35dc6b17d9ba8
+# Learn's packageManager.
+ARG GLASSHOUSE_PNPM_VERSION=10.30.2
+ENV COREPACK_HOME=/opt/corepack \
+    COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN set -eux; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) narch=x64; sha="$GLASSHOUSE_NODE_SHA256_AMD64" ;; \
+      arm64) narch=arm64; sha="$GLASSHOUSE_NODE_SHA256_ARM64" ;; \
+      *) echo "glasshouse variant: no Node pin for $TARGETARCH"; exit 1 ;; \
+    esac; \
+    curl -fsSL --retry 3 -o /tmp/node.tar.xz \
+      "https://nodejs.org/dist/v${GLASSHOUSE_NODE_VERSION}/node-v${GLASSHOUSE_NODE_VERSION}-linux-${narch}.tar.xz"; \
+    echo "$sha  /tmp/node.tar.xz" | sha256sum -c -; \
+    mkdir -p /opt/node24; \
+    tar -xJf /tmp/node.tar.xz -C /opt/node24 --strip-components=1 --no-same-owner; \
+    rm -rf /tmp/node.tar.xz /opt/node24/share/doc /opt/node24/share/man; \
+    export PATH=/opt/node24/bin:$PATH; \
+    mkdir -p "$COREPACK_HOME"; \
+    corepack enable --install-directory /opt/node24/bin; \
+    corepack install -g "pnpm@${GLASSHOUSE_PNPM_VERSION}"; \
+    chown -R node:node "$COREPACK_HOME"; \
+    test "$(node --version)" = "v${GLASSHOUSE_NODE_VERSION}"; \
+    test "$(pnpm --version)" = "${GLASSHOUSE_PNPM_VERSION}"; \
+    /usr/local/bin/node --version
+USER node
+# PATH first for everyone in the session; STUDIO_THEIA_NODE for the IDE only
+# (entrypoint.sh). GLASSHOUSE_PNPM_* are read by session-entrypoint.
+ENV PATH=/opt/node24/bin:$PATH \
+    STUDIO_THEIA_NODE=/usr/local/bin/node \
+    GLASSHOUSE_PNPM_STORE_DIR=/workspace/.pnpm-store \
+    GLASSHOUSE_PNPM_CACHE_DIR=/workspace/.pnpm-cache
 
 # ── Default target: the plain session image ──
 # Keep this the LAST stage: `docker build` without --target builds the last

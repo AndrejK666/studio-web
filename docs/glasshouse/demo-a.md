@@ -11,7 +11,7 @@ The first rehearsal is that check.
 
 | Piece | Where |
 | --- | --- |
-| IDE image with Rust | `theia/Dockerfile`, target `rust` → `cf-studio-theia-rust:local` |
+| IDE image with Rust (and Node 24 for Learn) | `theia/Dockerfile`, target `glasshouse` (= `rust` + Node 24) → `cf-studio-theia-rust:local` |
 | Compose override | `docker-compose.glasshouse.yml` |
 | Pre-warm | `scripts/glasshouse/prewarm.sh` |
 | Deploy command (in the IDE) | `gear-demo-deploy` (`scripts/glasshouse/gear-demo-deploy`); `gear-demo-ship` beside it for option B |

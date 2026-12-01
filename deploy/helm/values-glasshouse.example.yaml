@@ -52,9 +52,11 @@ backend:
     baseUrl: "https://studio-glasshouse.cfabric.org/auth"
   sessions:
     enabled: true
-    # The Theia image with the Rust toolchain stage (cf-studio-theia-rust,
-    # theia/Dockerfile); it also carries scripts/glasshouse/gear-demo-ship and
-    # studio-session-api. Empty tag = backend.image.tag.
+    # The Glasshouse session image (cf-studio-theia-rust, theia/Dockerfile
+    # target `glasshouse`): the Rust toolchain, Node 24 + pnpm for the shell
+    # and agents (Constructor Learn; Theia stays on Node 22), and
+    # scripts/glasshouse/gear-demo-ship and studio-session-api.
+    # Empty tag = backend.image.tag.
     image:
       repository: harbor.constr.dev/proxy-ghcr.io/constructorfabric/studio-web/cf-studio-theia-rust
       tag: ""
@@ -89,6 +91,14 @@ backend:
       CARGO_BUILD_JOBS: "6"
       # Builds use only what `cargo fetch` put in CARGO_HOME (prewarm).
       CARGO_NET_OFFLINE: "true"
+      # Learn (learn-demo.md): pnpm's store is /workspace/.pnpm-store by
+      # default (GLASSHOUSE_PNPM_STORE_DIR). `pnpm install` in a session needs
+      # egress to nexus.constr.dev and registry.npmjs.org (a toFQDNs policy,
+      # as for crates.io above). Nexus answers our network anonymously; a
+      # token, if ever needed, is referenced from ~/.npmrc at session start.
+      # It would sit here in plain text (extraEnv is expanded into the
+      # backend's config), so leave it out unless Nexus starts refusing.
+      # GLASSHOUSE_NPM_TOKEN: ""
   fileStorage:
     enabled: false
 

@@ -79,7 +79,8 @@ commits into its Learn fork as `deploy/glasshouse/`:
 In studio-web, for the one-host run:
 
 - `scripts/glasshouse/learn-demo-local`: build and run (below), in the
-  `rust` session image at `/usr/local/bin/learn-demo-local` (theia/Dockerfile).
+  Glasshouse session image at `/usr/local/bin/learn-demo-local`
+  (theia/Dockerfile, targets `rust` and `glasshouse`).
 - `docker-compose.glasshouse.yml` passes `LEARN_DEMO_PUBLIC_HOST`
   (`GLASSHOUSE_PUBLIC_HOST`) and `LEARN_DEMO_PORT` (`GLASSHOUSE_LEARN_PORT`,
   default 8095) into sessions.
@@ -136,13 +137,42 @@ a tar into a `docker:29-cli` container whose buildx drives the same daemon
 
 ## The IDE session for Learn
 
-Not built here (plan item 4). What the session needs, read off the
-repository: Node `>=24.22.2` (the session image has 22.23.1, and
-`engine-strict` refuses it), corepack pnpm 10.30.2, `nexus.constr.dev`
-reachable, Playwright's Chromium only for `test:storybook` (not
-`test:unit`). The deploy does not depend on the session's Node: the build is
-in Docker. Memory and time of `pnpm install` + `pnpm --filter
-@constructor/learner-app test:unit` are still to be measured (checklist).
+The session image is `cf-studio-theia-rust`, built from the `glasshouse`
+target of `theia/Dockerfile` (compose: `docker-compose.glasshouse.yml`; CI:
+`build-glasshouse-session-image`; cluster: `backend.sessions.image` in
+`values-glasshouse.example.yaml`). What it gives a Learn checkout, read off
+the repository:
+
+| Learn needs | The session has |
+|---|---|
+| Node `>=24.22.2`, `engine-strict` (`.nvmrc`) | Node 24.22.2 in `/opt/node24` (nodejs.org tarball, sha256-pinned), first on `PATH` |
+| `packageManager: pnpm@10.30.2` | corepack enabled in `/opt/node24/bin`, pnpm 10.30.2 already in its cache (`COREPACK_HOME=/opt/corepack`, writable by the session user, so another pin downloads without root) |
+| `@constructor/*` from Nexus (the repo's `.npmrc`) | nothing to do from the Constructor network: Nexus answers anonymously. If it ever needs a token, set `GLASSHOUSE_NPM_TOKEN` in the session's environment (compose: on the host; Helm: `backend.sessions.extraEnv`); at start `session-entrypoint` writes `//nexus.constr.dev/repository/npm-gitlab-frontend/:_authToken=${GLASSHOUSE_NPM_TOKEN}` into `~/.npmrc` (a reference, the value stays in the environment; `GLASSHOUSE_NPM_REGISTRY` names another registry). Never in the image |
+| `prepare`: `husky && constructor-cli postinstall`; husky's `pre-commit` / `prepare-commit-msg` call `pnpm` | git hooks run from the IDE's Source Control and from terminals with Node 24 on `PATH` |
+| vitest (`test:unit`) | runs on Node 24; Playwright's Chromium (`test:storybook`) is not in the image |
+| Claude Code with the repo's `.claude` (skills, the `PostToolUse` hook `validate-architecture.sh`, which needs `jq`) | `jq` installed; Claude Code (the chat's SDK and the `claude` CLI) runs on Node 24 and reads project settings (`settingSources` include `project`). The chat's working directory is the workspace root (`/workspace`), and the checkout is `/workspace/<source>`: for the repo's hooks and skills start `claude` in a terminal inside the checkout. The hook's `cpt validate` is `|| true`; there is no `cpt` in the image |
+| pnpm store | `/workspace/.pnpm-store` (and metadata cache `/workspace/.pnpm-cache`), written at start into pnpm's global rc (`~/.config/pnpm/rc`) from `GLASSHOUSE_PNPM_STORE_DIR` / `GLASSHOUSE_PNPM_CACHE_DIR`: the same filesystem as the checkouts (pnpm hard-links), and it persists with the workspace |
+
+**Two Nodes.** Theia itself stays on the image's Node 22.23.1: the
+`glasshouse` target sets `STUDIO_THEIA_NODE=/usr/local/bin/node`, and
+`theia/docker/entrypoint.sh` starts the IDE with that binary instead of
+`npm run start` (which would take `node` from `PATH`); Theia's backend and
+plugin host follow it (`process.execPath`). Everything the IDE spawns gets
+the image's `PATH` unchanged, so terminals, git hooks, Claude Code, Codex and
+Orca's CLIs see Node 24 first. In a terminal: `node -v` → `v24.22.2`,
+`pnpm -v` → `10.30.2`; `ps -o args= -p $(pgrep -f 'theia.js start' | head -1)`
+names `/usr/local/bin/node`.
+
+The Rust toolchain stays in the same image (`glasshouse` is `FROM rust`): one
+image serves both tracks, and Node adds tens of MB to a multi-GB image. The
+`rust` target alone is still buildable, without Node 24.
+
+Session network: `pnpm install` needs `nexus.constr.dev` and
+`registry.npmjs.org` (corepack's other pnpm versions, public packages); on the
+cluster that is egress the sessions' network policy must allow. The deploy
+does not depend on the session's Node: the build is in Docker. Memory and
+time of `pnpm install` + `pnpm --filter @constructor/learner-app test:unit`
+are still to be measured (checklist, item 6).
 
 ## The demo change
 
@@ -234,9 +264,15 @@ Nothing here has run. In order, with what to look for:
    with the Learn team.
 5. **Before/after:** `/fragments-playground/learner-app/main/` and
    `/…/glasshouse/` side by side with the demo change made.
-6. **IDE loop:** in a Learn checkout on Node 24.22, `pnpm install` and
-   `pnpm --filter @constructor/learner-app test:unit`: time and peak memory,
-   to size the session (plan item 4).
+6. **IDE loop** (a session of the `glasshouse` image, the Learn checkout
+   open): `node -v` is 24.22.2 in a terminal while Theia runs on
+   `/usr/local/bin/node` (22); `pnpm install` reaches Nexus without a token
+   (`constructor-cli postinstall` and husky pass); `pnpm --filter
+   @constructor/learner-app test:unit`; a commit from Source Control runs
+   husky's hooks; `claude` in the checkout lists the repo's `/cypilot-*`
+   skills and an edit of an architecture `.md` runs its hook. Time and peak
+   memory of install and tests, to size the session (plan item 4). With
+   `GLASSHOUSE_NPM_TOKEN` set, `~/.npmrc` has the reference line.
 7. **One host:** `learn-demo-local` from a session of the glasshouse
    compose stand (the buildx fallback path), `--rollback`, `--stop`.
 8. **Cluster:** `helm template deploy/glasshouse/chart --set host=h --set

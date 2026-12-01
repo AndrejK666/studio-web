@@ -635,6 +635,21 @@ export STUDIO_GEARBOX_ENABLED="${STUDIO_GEARBOX_ENABLED:-0}"
 
 # Theia binds loopback-only behind the gate; the session manager publishes
 # the gate's port on the host.
+#
+# STUDIO_THEIA_NODE pins the Node that runs the IDE itself when the image puts
+# another Node first on PATH for the people and agents in it (the `glasshouse`
+# target: Node 24 for Constructor Learn, while Theia stays on the image's
+# Node 22). npm's `start` would resolve `node` from PATH; this runs the same
+# launcher with the named binary, and Theia's backend and plugin host follow
+# it (they are spawned with process.execPath). PATH itself is passed on as it
+# is, so terminals and agents keep the image's order.
+if [ -n "${STUDIO_THEIA_NODE:-}" ]; then
+  cd /app/browser-app
+  exec "$STUDIO_THEIA_NODE" ./scripts/start-browser.js \
+      --hostname=127.0.0.1 \
+      --port=3004 \
+      "$WORKSPACE"
+fi
 exec npm --prefix /app/browser-app run start -- \
     --hostname=127.0.0.1 \
     --port=3004 \

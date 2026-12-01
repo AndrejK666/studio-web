@@ -144,7 +144,7 @@ on Test. What matters for the demo:
 | Value | Glasshouse | Why |
 |---|---|---|
 | `backend.kits.edition` | `glasshouse` | ADR-0079 §5 |
-| `backend.sessions.image.repository` | `…/cf-studio-theia-rust` | the Rust stage of `theia/Dockerfile` |
+| `backend.sessions.image.repository` | `…/cf-studio-theia-rust` | the `glasshouse` stage of `theia/Dockerfile` (Rust, and Node 24 for [Learn](learn-demo.md#the-ide-session-for-learn)) |
 | `backend.sessions.resources` | requests 4 CPU / 10Gi, limits 8 CPU / 14Gi | a worker node is 8 CPU / ~15.5Gi allocatable |
 | `backend.sessions.workspace` | persistent, 50Gi, `cinder-postgres` | Cargo's registry and target dir survive a relaunch |
 | `backend.sessions.extraEnv` | `CARGO_HOME=/workspace/.cargo`, `CARGO_TARGET_DIR=/workspace/.target`, `CARGO_BUILD_JOBS=6`, `CARGO_NET_OFFLINE=true` | warm, offline builds; 6 of 8 CPUs leaves the IDE responsive |
@@ -201,7 +201,7 @@ The chart's deployer cannot do these (Argo CD project and RBAC limits).
 
 ## What the session image needs (for the image owner)
 
-`cf-studio-theia-rust` (the Rust stage of `theia/Dockerfile`) must carry:
+`cf-studio-theia-rust` (the `glasshouse` stage of `theia/Dockerfile`, which is the Rust stage plus Node 24) must carry:
 
 - `git` and `node` (already there);
 - `scripts/glasshouse/gear-demo-ship` as `/usr/local/bin/gear-demo-ship` and
