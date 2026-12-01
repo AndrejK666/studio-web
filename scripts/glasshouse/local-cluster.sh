@@ -94,7 +94,10 @@ DEPLOYER_KCFG=$STATE/deployer.kubeconfig
 STAND_ENV=$STATE/stand.env
 
 K=(kubectl --kubeconfig "$KCFG" --context "$CTX")
-H=(helm --kubeconfig "$KCFG" --kube-context "$CTX")
+# helm keeps its own repository list here: --repo still reads the user's
+# repositories.yaml, and one stale entry there (a repo never updated) fails it.
+H=(env HELM_REPOSITORY_CONFIG="$STATE/helm/repositories.yaml" HELM_REPOSITORY_CACHE="$STATE/helm/cache"
+  helm --kubeconfig "$KCFG" --kube-context "$CTX")
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'local-cluster: %s\n' "$*" >&2; exit 1; }
@@ -204,7 +207,7 @@ up_ingress() {
   "${H[@]}" upgrade --install traefik traefik \
     --repo https://traefik.github.io/charts --version "$TRAEFIK_CHART_VERSION" \
     --namespace traefik --create-namespace --wait --timeout 5m \
-    --set service.type=NodePort \
+    --set service.spec.type=NodePort \
     --set ports.web.nodePort=30080 \
     --set ports.websecure.expose.default=false \
     --set ingressClass.enabled=true \
