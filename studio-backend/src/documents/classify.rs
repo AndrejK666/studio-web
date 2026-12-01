@@ -30,6 +30,7 @@
 
 use std::collections::BTreeSet;
 
+use super::cypilot::Registry;
 use super::model::{DetectionSource, DocumentType, TypeCandidate};
 use super::validate::{headings, normalize_heading, split_front_matter};
 
@@ -426,8 +427,22 @@ fn score(ty: &DocumentType, path: &str, content: &str) -> (f32, String) {
     (total, why.join(", "))
 }
 
-/// Decide which type a file is, given the effective type catalogue.
+/// Decide which type a file is, given the effective type catalogue, with no
+/// registry: what the tests ask.
+#[cfg(test)]
 pub fn classify(path: &str, content: &str, types: &[DocumentType]) -> Classification {
+    classify_in(path, content, types, &Registry::default())
+}
+
+/// Decide which type a file is, given the effective type catalogue and the
+/// repository's CyPilot registry: a file the registry names is the kind it
+/// says, as a layout's place is ([`CONVENTIONS`]).
+pub fn classify_in(
+    path: &str,
+    content: &str,
+    types: &[DocumentType],
+    registry: &Registry,
+) -> Classification {
     if !is_prose_path(path) {
         return Classification {
             type_key: None,
@@ -454,6 +469,38 @@ pub fn classify(path: &str, content: &str, types: &[DocumentType]) -> Classifica
             is_prose: true,
             not_a_spec: false,
             by_convention: false,
+        };
+    }
+
+    // The project's registry is the next best thing: CyPilot's
+    // `artifacts.toml` names the file and its kind. A kind the catalogue
+    // lacks falls through, as a layout's type does.
+    if let Some(entry) = registry.entry(path)
+        && let Some(ty) = types
+            .iter()
+            .find(|t| t.key.eq_ignore_ascii_case(entry.kind.trim()))
+    {
+        let why = match &entry.name {
+            Some(name) => format!(
+                "CyPilot registry ({}): {} \"{name}\"",
+                entry.manifest, entry.kind
+            ),
+            None => format!("CyPilot registry ({}): {}", entry.manifest, entry.kind),
+        };
+        return Classification {
+            type_key: Some(ty.key.clone()),
+            confidence: CONVENTION_CONFIDENCE,
+            // `heuristic` with `by_convention`, as a layout rule is recorded
+            // below, and for the same reason.
+            source: DetectionSource::Heuristic,
+            candidates: vec![TypeCandidate {
+                type_key: ty.key.clone(),
+                confidence: CONVENTION_CONFIDENCE,
+                why,
+            }],
+            is_prose: true,
+            not_a_spec: false,
+            by_convention: true,
         };
     }
 
