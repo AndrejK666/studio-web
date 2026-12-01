@@ -5,6 +5,7 @@
   "editor_session_reason_sources": "Не удалось прочитать репозитории проекта или подключения организации.",
   "editor_session_reason_refused": "Запуск отклонён.",
   "editor_session_reason_unavailable": "Этот проект недоступен.",
+  "editor_session_reason_device": "Откройте это в Construct Browser, чтобы работать в IDE.",
   "editor_session_reason_run": "Не удалось запустить сессию.",
   "editor_session_reason_stopped": "Сессия остановилась, не успев запуститься.",
   "editor_session_reason_timeout": "Сессия не запустилась вовремя.",

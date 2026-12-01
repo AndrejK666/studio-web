@@ -83,6 +83,7 @@ describe('EditorSessionStatus', () => {
     ["the run's own error", { kind: 'run', error: 'still starting after 3 minutes' }, 'still starting after 3 minutes'],
     ['a run that ended with nothing said', { kind: 'run', error: null }, 'editor_session_reason_run'],
     ['a project out of reach', { kind: 'unavailable' }, 'editor_session_reason_unavailable'],
+    ['a browser that is not Construct Browser', { kind: 'device' }, 'editor_session_reason_device'],
     ['a session that stopped', { kind: 'stopped' }, 'editor_session_reason_stopped'],
     ['a session the person stopped', { kind: 'ended' }, 'editor_session_reason_ended'],
     ['a record that never said running', { kind: 'timeout' }, 'editor_session_reason_timeout'],

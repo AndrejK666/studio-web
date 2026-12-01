@@ -10,6 +10,7 @@ pub mod access;
 pub mod config;
 pub mod desktop;
 pub mod desktop_rest;
+pub mod device;
 pub mod docker;
 pub mod driver;
 pub mod gear;

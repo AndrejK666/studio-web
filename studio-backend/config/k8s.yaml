@@ -1202,6 +1202,10 @@ gears:
       # dev on 2026-10-01 the runtime was ~530MB of a 1.33Gi session.
       # STUDIO_ORCA_ENABLED=true brings it back.
       orca_enabled: ${STUDIO_ORCA_ENABLED:-false}
+      # Open an IDE only from Construct Browser (`Construct/` in the
+      # User-Agent): else 403 DEVICE_NOT_TRUSTED on launch and on the IDE
+      # proxy. Demo-grade, the header is spoofable (studio_session/device.rs).
+      require_construct_browser: ${STUDIO_IDE_REQUIRES_CONSTRUCT:-false}
       # 2Gi. It was 4Gi for a day: on 2026-10-01 a studio-web session (two
       # repositories, the Orca runtime, the Gearbox engine) reached 2.03Gi a
       # minute after starting and was OOM-killed three times in a row. Since

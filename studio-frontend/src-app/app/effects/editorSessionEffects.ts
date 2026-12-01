@@ -28,6 +28,7 @@ import {
   isNotFound,
   parseProblemDetails,
   readCursor,
+  refusalReason,
   sessionSources,
   type ProjectConfig,
   type ProjectSource,
@@ -131,10 +132,13 @@ function endOf(read: StudioRun | 'gone' | null): Outcome | null {
 }
 
 
+/** The backend's refusal of a browser it does not open IDEs in (`studio_session/device.rs`). */
+const DEVICE_NOT_TRUSTED = 'DEVICE_NOT_TRUSTED';
+
 function launchRefusal(error: unknown): EditorSessionFailure {
-  return isNotFound(error)
-    ? { kind: 'unavailable' }
-    : { kind: 'refused', detail: parseProblemDetails(error).detail };
+  if (isNotFound(error)) return { kind: 'unavailable' };
+  if (refusalReason(error) === DEVICE_NOT_TRUSTED) return { kind: 'device' };
+  return { kind: 'refused', detail: parseProblemDetails(error).detail };
 }
 
 export function createEditorSession(app: FrontXApp): EditorSession {

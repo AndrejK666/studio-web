@@ -229,6 +229,15 @@ pub struct StudioSessionConfig {
     /// where its own loopback is not the host that published the port.
     #[serde(default = "default_control_reach_host")]
     pub control_reach_host: String,
+
+    /// Open an IDE only from Construct Browser (`device.rs`): a launch, and
+    /// every request through the IDE proxy, without `Construct/<version>` in
+    /// its User-Agent answers 403 `DEVICE_NOT_TRUSTED`. Off by default, and
+    /// not implied by the Glasshouse edition. A demo-grade check: a
+    /// User-Agent is spoofable, so this keeps honest people in the right
+    /// browser and proves nothing about the device.
+    #[serde(default)]
+    pub require_construct_browser: bool,
 }
 
 impl Default for StudioSessionConfig {
@@ -269,6 +278,7 @@ impl Default for StudioSessionConfig {
             orca_port: default_orca_port(),
             ide_control_enabled: false,
             control_reach_host: default_control_reach_host(),
+            require_construct_browser: false,
         }
     }
 }

@@ -5,6 +5,7 @@
   "editor_session_reason_sources": "The project's repositories or the organization's connections could not be read.",
   "editor_session_reason_refused": "The launch was refused.",
   "editor_session_reason_unavailable": "This project is not available.",
+  "editor_session_reason_device": "Open this in Construct Browser to use the IDE.",
   "editor_session_reason_run": "The session failed to start.",
   "editor_session_reason_stopped": "The session stopped before it was ready.",
   "editor_session_reason_timeout": "The session was not ready in time.",
