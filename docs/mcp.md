@@ -245,6 +245,10 @@ without the portal; each step is the REST route the portal calls for it.
 | | `deployment_decide` | *changes:* approves or declines (organization administrators) |
 | | `deployment_status` | the release as its cluster reports it now |
 | | `deployment_logs` | the end of each container's log |
+| Ship | `project_build_start` | *changes:* builds a branch (`ref` or `branch`) in an environment; answers `build_id` |
+| | `project_build_status` | a build's state, failure and `cause`, its steps, and the end of the failed step's log (40 lines, at most 200) |
+| | `project_deploy` | *changes:* deploys a passed build (`build_id`) and nothing else; answers `deployment_id` and its state |
+| | `project_deployment_status` | a deployment's state, why it failed, and `url`, where the application answers |
 | Research (Constructor Research kit) | `research_projects` | the Constructor Research projects a `research` sign-in may run products in; `KIT_NOT_INSTALLED` without the kit |
 | | `research_hardware` | the hardware a Research project's services may run on, trial ones marked |
 | Runs | `task_run` | the background run an import, build or deploy started |
@@ -374,6 +378,54 @@ Things to ask:
 - "Check docs/PRD.md with the purpose detector before I commit it."
 - "Which fields does the `project` type have, including inherited ones?"
 - "What does project `<id>` need that its code does not provide?"
+
+## Ship from Claude Code
+
+From your own Claude Code, next to your working copy, you can ask Studio to
+build a branch you pushed and deploy it, and read the specs, findings and
+domain model while you work. Every call acts as you, through the same REST
+routes and checks as the portal's Build and Deploy buttons: what you may not
+do in the portal, the tool refuses with the same `403` or refusal code.
+
+1. **Connect.** Register the server once (section 2):
+
+   ```sh
+   claude mcp add --transport http --scope user --client-id studio-mcp \
+     studio https://studio-dev.cfabric.org/cf/studio-mcp/v1/messages
+   ```
+
+2. **Sign in.** In Claude Code, `/mcp`, *studio*, *Authenticate*: your
+   browser opens Studio's sign-in, and the agent keeps the token. When it
+   expires, *Authenticate* again.
+3. **Ask.** Name the project by the id in its portal address, then say what
+   you want, for example:
+
+   - "Which environments can project `<id>` deploy to?" (`deploy_targets`)
+   - "Build branch `feature/checkout` of project `<id>` in `dev` and tell me
+     when it is done." (`project_build_start`, then `project_build_status`
+     until `ended`; a failed build answers its `cause` and the end of the
+     failed step's log)
+   - "Deploy that build to `dev` and give me the URL." (`project_deploy`,
+     then `project_deployment_status` until `succeeded`; `url` is where the
+     application answers)
+   - "What do the specs require of checkout, and which findings are open?"
+     (`project_requirements`, `project_domain_model_issues`,
+     `spec_graph_findings`)
+
+A deploy to a protected environment stops at `awaiting_approval` until an
+organization administrator decides; `project_deploy` deploys a passed build
+only (a rollback, a promotion or an uninstall is `deploy_request`). The four
+`project_*` ship tools are the Builds, releases & environments kit's
+(`delivery`), so a project without it answers `KIT_NOT_INSTALLED`.
+
+**In Glasshouse** (`STUDIO_EDITION=glasshouse`) the vendor's code never
+leaves the installation: the agent gets the specs, the findings, the project
+domain model, builds and deploys, and no tool answers a file of the
+repository. The tools that would (`product_description*`, `gdl_file`) are
+Product's (`project-product`), which Glasshouse does not run, so they are not
+listed. You push your branch with Git as usual; Studio builds it in the
+environment's cluster. `project_build_status` answers the end of a build's
+log, which can quote a compiler's message about a line of code.
 
 ## 4. When something is wrong
 
