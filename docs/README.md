@@ -65,6 +65,7 @@ repository.
 - [glasshouse-plan.md](glasshouse-plan.md) — a proposal: Glasshouse (a vendor opens its code to partner companies) as a Studio installation with partnership kits, and what the core is missing for it.
 - [glasshouse/demo-b.md](glasshouse/demo-b.md) — Glasshouse demo B in our cluster: session sizing and Cargo cache, the deploy through the delivery kit, what a cluster administrator does, rehearsal and reset.
 - [glasshouse/construct-browser.md](glasshouse/construct-browser.md) — the IDE only in Construct Browser: the setting, what the backend and the portal check, and whether Construct's Glasshouse panel sends `Construct/<version>` on iframes, fetch and WebSockets.
+- [glasshouse/admin-request.md](glasshouse/admin-request.md) — the request to the cluster administrator for a Glasshouse installation on `webstudio`: namespace, capacity, DNS, RBAC, Postgres, Secrets, and the build namespace where the gear is compiled; `scripts/glasshouse/install.sh` checks each item.
 - [spec-findings.md](spec-findings.md) — a proposal: what Studio reports about a specification, where in the text, and what a person can do with it.
 - [probe-calibration.md](probe-calibration.md) — measuring a findings producer against the fixes maintainers made after a snapshot (PROBE).
 - [mcp.md](mcp.md) — Studio over MCP: its domain model, requirements and spec-quality detectors as tools in an MCP client, with sign-in from the agent.

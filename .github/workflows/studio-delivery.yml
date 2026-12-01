@@ -55,6 +55,11 @@ on:
         description: Published infrastructure release tag infra-vX.Y.Z (Infrastructure only)
         required: false
         type: string
+      glasshouse_session_image:
+        description: Also build cf-studio-theia-rust, the Glasshouse session image (build operations only)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -1135,6 +1140,74 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The Glasshouse session image (docs/glasshouse/demo-b.md): the `rust` stage
+  # of theia/Dockerfile, i.e. the plain session image plus the Rust toolchain,
+  # crane, helm, a cargo seed of gears-rust and scripts/glasshouse (the named
+  # build context `glasshouse`). Only on request -- a dispatch with
+  # `glasshouse_session_image` ticked -- and in a job of its own beside
+  # build-service-images, so no push and no ordinary dispatch waits for it.
+  # Published as `cf-studio-theia-rust:sha-<commit>`, the tag the Glasshouse
+  # values take from backend.image.tag (values-glasshouse.example.yaml).
+  # Never copied or promoted to edge/latest: one installation uses it, by
+  # its immutable tag.
+  build-glasshouse-session-image:
+    name: Build Glasshouse session image
+    needs: build-require-ci
+    if: >-
+      always() &&
+      needs.build-require-ci.result == 'success' &&
+      needs.build-require-ci.outputs.scope == 'services' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.glasshouse_session_image == 'true'
+    runs-on: ${{ (vars.STUDIO_FORCE_GITHUB_HOSTED == 'true' || github.repository != 'constructorfabric/studio-web' || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || 'studio-large' }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ env.SOURCE_SHA }}
+      # As in build-service-images: a branch in source_ref becomes the commit
+      # it names, and ghcr wants a lowercase prefix.
+      - name: Name the source commit and the image prefix
+        run: |
+          set -euo pipefail
+          echo "SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          lower=$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          echo "IMAGE_PREFIX=ghcr.io/$lower" >> "$GITHUB_ENV"
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      # The `session` stage is the one cf-studio-theia builds, so its layers
+      # come from that image's cache; the Rust layers have a cache of their
+      # own, written only here (the plain image's cache is never written by
+      # this job). The Rust stage downloads a toolchain and `cargo fetch`es
+      # gears-rust: ~15 min cold, the session layers cached.
+      - name: Build & push cf-studio-theia-rust
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="sha-$SOURCE_SHA"
+          session_cache="$IMAGE_PREFIX/cf-studio-theia:buildcache"
+          rust_cache="$IMAGE_PREFIX/cf-studio-theia-rust:buildcache"
+          docker buildx build -f theia/Dockerfile --target rust \
+            --build-context glasshouse=scripts/glasshouse \
+            --secret id=github_token,env=GITHUB_TOKEN \
+            --cache-from "type=registry,ref=$session_cache" \
+            --cache-from "type=registry,ref=$rust_cache" \
+            --cache-to "type=registry,ref=$rust_cache,mode=max,image-manifest=true,oci-mediatypes=true" \
+            --push \
+            -t "$IMAGE_PREFIX/cf-studio-theia-rust:$tag" theia
+          {
+            echo "### Glasshouse session image"
+            echo "- \`$IMAGE_PREFIX/cf-studio-theia-rust:$tag\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   build-infra-images:
     needs: build-require-ci
     # always(): without it GitHub adds success(), which treats the test jobs
@@ -1361,12 +1434,13 @@ jobs:
     # consumes an already immutable image. So is this gate now — see the note
     # on `test-complete`: attesting that nothing was published is not worth a
     # runner when runners are what the pipeline waits on.
-    needs: [build-require-ci, build-service-images, build-infra-images, test-e2e]
+    needs: [build-require-ci, build-service-images, build-glasshouse-session-image, build-infra-images, test-e2e]
     if: >-
       always() &&
       github.event.inputs.operation != 'Deploy existing images' &&
       needs.build-require-ci.result == 'success' &&
       (needs.build-service-images.result == 'success' || needs.build-service-images.result == 'skipped') &&
+      (needs.build-glasshouse-session-image.result == 'success' || needs.build-glasshouse-session-image.result == 'skipped') &&
       (needs.build-infra-images.result == 'success' || needs.build-infra-images.result == 'skipped') &&
       (needs.test-e2e.result == 'success' || needs.test-e2e.result == 'skipped')
     runs-on: ${{ (vars.STUDIO_FORCE_GITHUB_HOSTED == 'true' || github.repository != 'constructorfabric/studio-web' || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || 'studio-small' }}
