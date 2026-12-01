@@ -257,10 +257,48 @@ pub fn is_kit_scaffolding(path: &str) -> bool {
             .any(|d| KIT_SCAFFOLDING_DIRS.contains(&d.as_str()))
 }
 
+/// Directories that hold data a program loads or a test reads, not writing:
+/// seed rows, fixtures, test data. Matched at any depth, ignoring case.
+const DATA_DIRS: &[&str] = &[
+    "seeds",
+    "seed",
+    "fixtures",
+    "fixture",
+    "__fixtures__",
+    "testdata",
+    "test-data",
+    "test_data",
+];
+
+/// Name parts that make a file a template a program fills: `mail.tpl.txt`,
+/// `body.tmpl`, `page.mustache.md`, `card.hbs.txt`.
+const TEMPLATE_MARKS: &[&str] = &["tpl", "tmpl", "mustache", "hbs", "handlebars"];
+
+/// True when `path` is a template a program fills or data it loads -- a
+/// notification's `*.tpl.txt` under `resources/seeds/` -- rather than a
+/// document: prose by its extension, never a specification (#1131).
+pub fn is_template_or_data(path: &str) -> bool {
+    let segments: Vec<String> = path
+        .split(['/', '\\'])
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let Some((file, dirs)) = segments.split_last() else {
+        return false;
+    };
+    // Every dot-separated part after the stem: `a.tpl.txt` -> tpl, txt.
+    let template = file
+        .split('.')
+        .skip(1)
+        .any(|part| TEMPLATE_MARKS.contains(&part));
+    template || dirs.iter().any(|d| DATA_DIRS.contains(&d.as_str()))
+}
+
 /// True when a path looks like it could hold a specification document: prose
-/// by its extension, and neither tool configuration nor a kit's scaffolding.
+/// by its extension, and neither tool configuration, a kit's scaffolding nor
+/// a program's template or data.
 pub fn is_prose_path(path: &str) -> bool {
-    if is_tooling_path(path) || is_kit_scaffolding(path) {
+    if is_tooling_path(path) || is_kit_scaffolding(path) || is_template_or_data(path) {
         return false;
     }
     let ext = path
@@ -602,6 +640,30 @@ mod tests {
             let c = classify(path, "# whatever", &types);
             assert!(!c.is_prose, "{path} should not be prose");
             assert_eq!(c.type_key, None);
+        }
+    }
+
+    #[test]
+    fn templates_and_seed_data_are_not_documents() {
+        for path in [
+            "resources/seeds/notification/email/welcome.tpl.txt",
+            "mail/reset.tpl.txt",
+            "mail/reset.tmpl.md",
+            "web/card.mustache.md",
+            "web/card.hbs.txt",
+            "db/seed/readme.md",
+            "api/tests/fixtures/order.md",
+            "pkg/testdata/sample.txt",
+        ] {
+            assert!(!is_prose_path(path), "{path} should not be a document");
+        }
+        for path in [
+            "docs/prd.md",
+            "docs/templates-guide.md",
+            "docs/adr/0001-seeding-strategy.md",
+            "notes.txt",
+        ] {
+            assert!(is_prose_path(path), "{path} should be a document");
         }
     }
 

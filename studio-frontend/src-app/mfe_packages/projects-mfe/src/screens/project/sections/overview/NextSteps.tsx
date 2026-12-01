@@ -125,7 +125,7 @@ export const NextSteps: React.FC<{
   };
 
   return (
-    <Card data-next-steps={type.slug}>
+    <Card className={styles.nextSteps} data-next-steps={type.slug}>
       <CardHeader>
         <CardTitle className={styles.cardTitle}>
           {t('next_title', { type: type.name })}

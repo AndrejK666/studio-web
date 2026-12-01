@@ -65,6 +65,16 @@
   width: 100%;
 }
 
+/*
+ * Next steps sit straight in the tab's body, a scrolling flex column: a card
+ * clips what overflows it, so as a shrinkable flex item it was squeezed to
+ * half its heading once the status below filled the screen (#1131). It keeps
+ * its own height and the body scrolls instead.
+ */
+.nextSteps {
+  flex: none;
+}
+
 /* Needs attention: one sentence and one action a row, its tone on the left edge. */
 .cardTitle {
   display: flex;
