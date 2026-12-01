@@ -469,6 +469,30 @@ backend:
       # Git hosts the session entrypoint may clone from (CIDRs, since a bare
       # NetworkPolicy cannot name FQDNs). Empty = DNS only (no external clone).
       egressCidrs: []
+    # What one session Pod asks for and may burst to. Each key left empty
+    # keeps the backend's default (config/k8s.yaml): 250m/2 CPU, 512Mi/2Gi.
+    # A ResourceQuota counts the limits: size `capacity` from them, and keep
+    # each under `capacity.containerDefaults.max` (the LimitRange refuses a
+    # container above it). Glasshouse: values-glasshouse.example.yaml.
+    resources:
+      requests: { cpu: "", memory: "" }
+      limits: { cpu: "", memory: "" }
+    # `/workspace` on a claim per workspace instead of an emptyDir, so a
+    # relaunch keeps the clones and whatever the session cached there (Cargo's
+    # registry and target directory). Nothing deletes the claim when the
+    # session ends; size the quota's storage and PVC count for one per
+    # workspace. The session runs as uid 1000 with fsGroup, and fsGroup only
+    # reaches a claim whose class sets fsType (#854): on this cluster
+    # `cinder-postgres`, not `cinder-default`, or the IDE cannot write.
+    workspace:
+      persistent: false
+      size: ""
+      storageClass: ""
+    # More environment for every session container, name: value. Never a
+    # STUDIO_* name or one the session sets (they are dropped with a warning);
+    # a value holds no `;`, `"`, `\` or newline.
+    #   extraEnv: { CARGO_HOME: /workspace/.cargo, CARGO_BUILD_JOBS: "6" }
+    extraEnv: {}
 
 # The one frontend (studio-frontend/: the FrontX shell and its kits, ADR-0069),
 # served at the root of `global.hostname` and of every `global.customDomains`

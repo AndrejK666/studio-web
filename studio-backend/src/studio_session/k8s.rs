@@ -502,7 +502,10 @@ impl SessionDriver for KubernetesDriver {
                         name: Some("http".to_string()),
                         ..Default::default()
                     }]),
-                    env: Some(Self::env_vars(&spec.env)),
+                    env: Some(Self::env_vars(&with_extra_env(
+                        &spec.env,
+                        &self.cfg.k8s_session_extra_env,
+                    ))),
                     volume_mounts: Some(vec![VolumeMount {
                         name: "workspace".to_string(),
                         mount_path: "/workspace".to_string(),
@@ -717,6 +720,49 @@ impl SessionDriver for KubernetesDriver {
         }
         Ok(out)
     }
+}
+
+/// The session's own environment, then the installation's extra entries
+/// (`k8s_session_extra_env`: `NAME=value`, separated by `;` or newlines).
+///
+/// An extra entry is dropped, with a warning, when it is not `NAME=value`
+/// with a shell-safe name, when it names a `STUDIO_*` variable, or when the
+/// session already sets that name: the session's own environment is its
+/// contract with the image and is never rewritten from configuration.
+fn with_extra_env(env: &[String], extra: &str) -> Vec<String> {
+    let mut out = env.to_vec();
+    let mut taken: std::collections::HashSet<String> = env
+        .iter()
+        .filter_map(|kv| kv.split_once('=').map(|(k, _)| k.to_owned()))
+        .collect();
+    for entry in extra.split([';', '\n']).map(str::trim) {
+        if entry.is_empty() {
+            continue;
+        }
+        let Some((name, value)) = entry.split_once('=') else {
+            tracing::warn!(
+                entry,
+                "studio-session: extra env entry is not NAME=value; ignored"
+            );
+            continue;
+        };
+        let name = name.trim();
+        let well_formed = name
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        if !well_formed || name.starts_with("STUDIO_") || !taken.insert(name.to_owned()) {
+            tracing::warn!(
+                name,
+                "studio-session: extra env entry is malformed, a STUDIO_* variable, or already \
+                 set by the session; ignored"
+            );
+            continue;
+        }
+        out.push(format!("{name}={}", value.trim()));
+    }
+    out
 }
 
 /// The claim that backs one workspace, derived from the Pod name — which is
@@ -949,6 +995,33 @@ mod tests {
 
     fn labels() -> BTreeMap<String, String> {
         BTreeMap::from([("cf.studio.session".to_string(), "1".to_string())])
+    }
+
+    /// An installation adds what its image needs (Glasshouse: Cargo on the
+    /// persistent workspace) and nothing it could use to rewrite the
+    /// session's own contract.
+    #[test]
+    fn extra_env_adds_but_never_overrides_the_session() {
+        let own = vec![
+            "STUDIO_WORKSPACE_ID=w1".to_owned(),
+            "HOME=/home/theia".to_owned(),
+        ];
+        let got = super::with_extra_env(
+            &own,
+            " CARGO_HOME=/workspace/.cargo ;CARGO_BUILD_JOBS=6\nHOME=/tmp;STUDIO_GATEWAY_URL=http://evil; \
+             1BAD=x;no-equals;;CARGO_HOME=/again;RUSTFLAGS=-C opt-level=1",
+        );
+        assert_eq!(
+            got,
+            vec![
+                "STUDIO_WORKSPACE_ID=w1",
+                "HOME=/home/theia",
+                "CARGO_HOME=/workspace/.cargo",
+                "CARGO_BUILD_JOBS=6",
+                "RUSTFLAGS=-C opt-level=1",
+            ]
+        );
+        assert_eq!(super::with_extra_env(&own, ""), own);
     }
 
     #[test]

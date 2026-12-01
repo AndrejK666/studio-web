@@ -66,6 +66,18 @@ pub struct StudioSessionConfig {
     /// a workspace.
     #[serde(default)]
     pub k8s_workspace_storage_class: Option<String>,
+    /// More environment for every session container, as `NAME=value` entries
+    /// separated by `;` or newlines (Kubernetes only). For what an
+    /// installation tunes about its sessions without a new image: a Rust
+    /// toolchain's `CARGO_HOME` / `CARGO_TARGET_DIR` on a persistent
+    /// `/workspace`, `CARGO_BUILD_JOBS` matched to the CPU limit. Empty: none.
+    ///
+    /// It never overrides what the session sets itself, and never names a
+    /// `STUDIO_*` variable: those are the session's contract with its image,
+    /// and an installation that could rewrite them could hand a session
+    /// another session's token or gateway.
+    #[serde(default)]
+    pub k8s_session_extra_env: String,
     /// A claim the BACKEND also mounts, shared by every workspace through a
     /// `subPath` of the workspace id. Set, it wins over the per-workspace claim
     /// above.
@@ -254,6 +266,7 @@ impl Default for StudioSessionConfig {
             k8s_session_memory_request: default_session_memory_request(),
             k8s_session_memory_limit: default_session_memory_limit(),
             k8s_workspace_storage_class: None,
+            k8s_session_extra_env: String::new(),
             k8s_workspace_shared_claim: None,
             k8s_node_name: None,
             ide: None,

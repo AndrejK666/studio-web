@@ -1214,6 +1214,18 @@ gears:
       # Code (~470MB), so 2Gi holds two or three people at once. Raise it with
       # STUDIO_SESSION_MEMORY_LIMIT for a project that needs more.
       k8s_session_memory_limit: "${STUDIO_SESSION_MEMORY_LIMIT:-2Gi}"
+      # The other three numbers of a session's size, defaults unchanged
+      # (config.rs pins them against the chart's quota arithmetic). Helm
+      # backend.sessions.resources sets all four for an installation whose
+      # sessions compile (Glasshouse: docs/glasshouse/demo-b.md).
+      k8s_session_cpu_request: "${STUDIO_SESSION_CPU_REQUEST:-250m}"
+      k8s_session_cpu_limit: "${STUDIO_SESSION_CPU_LIMIT:-2}"
+      k8s_session_memory_request: "${STUDIO_SESSION_MEMORY_REQUEST:-512Mi}"
+      # More environment for every session container, `NAME=value;...`
+      # (Helm backend.sessions.extraEnv). Never a STUDIO_* name or one the
+      # session sets itself. Expanded into this YAML string as text, so a
+      # value holds no `"`, `\` or newline. Empty: none.
+      k8s_session_extra_env: "${STUDIO_SESSION_EXTRA_ENV:-}"
       # Keep /workspace on a per-workspace PersistentVolumeClaim instead of
       # an emptyDir. Off by default: it turns session scratch space into
       # cluster storage that outlives the session, and nothing reclaims a

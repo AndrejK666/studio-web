@@ -349,6 +349,53 @@ spec:
               # Address the Kubernetes Service port (80), not the backend
               # container port (8090). The Service maps 80 -> targetPort http.
               value: "http://{{ include "studio-web.fullname" . }}-backend/cf"
+            {{- /* Session size, workspace claim and extra environment: each
+                   rendered only when set, so an installation that sets none
+                   keeps config/k8s.yaml's defaults and renders as before. */}}
+            {{- with .Values.backend.sessions.resources }}
+            {{- with (.requests | default dict).cpu }}
+            - name: STUDIO_SESSION_CPU_REQUEST
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with (.requests | default dict).memory }}
+            - name: STUDIO_SESSION_MEMORY_REQUEST
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with (.limits | default dict).cpu }}
+            - name: STUDIO_SESSION_CPU_LIMIT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with (.limits | default dict).memory }}
+            - name: STUDIO_SESSION_MEMORY_LIMIT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.backend.sessions.workspace }}
+            {{- if .persistent }}
+            - name: STUDIO_WORKSPACE_PERSISTENT
+              value: "true"
+            {{- with .size }}
+            - name: STUDIO_WORKSPACE_VOLUME_SIZE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .storageClass }}
+            - name: STUDIO_WORKSPACE_STORAGE_CLASS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.backend.sessions.extraEnv }}
+            {{- $entries := list }}
+            {{- range $name, $value := . }}
+            {{- $v := toString $value }}
+            {{- if or (contains ";" $v) (contains "\"" $v) (contains "\\" $v) (contains "\n" $v) }}
+            {{- fail (printf "backend.sessions.extraEnv.%s: a value holds no ; \" \\ or newline (it is expanded into config/k8s.yaml as text)" $name) }}
+            {{- end }}
+            {{- $entries = append $entries (printf "%s=%s" $name $v) }}
+            {{- end }}
+            - name: STUDIO_SESSION_EXTRA_ENV
+              value: {{ join ";" $entries | quote }}
+            {{- end }}
             - name: STUDIO_PG_HOST
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.database.existingSecret }}, key: {{ .Values.backend.database.keys.host }} } }
             - name: STUDIO_PG_PORT
