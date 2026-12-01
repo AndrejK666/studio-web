@@ -38,6 +38,11 @@
 //! `STUDIO_PLAIN_HTTP_REGISTRIES`. Empty or unset everywhere else, so an
 //! installation never takes plain http from a tenant.
 //!
+//! The same stand runs its own Gitea (the company's Git) over plain http
+//! too: a git host's address ([`HostRule::GitHost`]) may name it over
+//! `http://` only when the stand lists its exact `host:port` in
+//! `STUDIO_PLAIN_HTTP_GIT_HOSTS`. Unset everywhere else.
+//!
 //! ## What it is not
 //!
 //! This is a host check, not a network policy. A public name that resolves to a
@@ -61,6 +66,17 @@ fn plain_http_registries() -> &'static [String] {
     static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     LIST.get_or_init(|| {
         std::env::var("STUDIO_PLAIN_HTTP_REGISTRIES")
+            .map(|v| parse_plain_http_registries(&v))
+            .unwrap_or_default()
+    })
+}
+
+/// `STUDIO_PLAIN_HTTP_GIT_HOSTS`: the `host:port` of a local stand's git
+/// host (its Gitea), which serves plain http. Read once; unset is none.
+fn plain_http_git_hosts() -> &'static [String] {
+    static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| {
+        std::env::var("STUDIO_PLAIN_HTTP_GIT_HOSTS")
             .map(|v| parse_plain_http_registries(&v))
             .unwrap_or_default()
     })
@@ -114,6 +130,10 @@ pub(crate) enum HostRule {
     /// exactly the `host:port` a local stand lists in
     /// `STUDIO_PLAIN_HTTP_REGISTRIES` (its anonymous registry, no TLS).
     Registry,
+    /// A self-hostable git host: [`HostRule::AnyPublic`], and over `http://`
+    /// exactly the `host:port` a local stand lists in
+    /// `STUDIO_PLAIN_HTTP_GIT_HOSTS` (its Gitea, no TLS).
+    GitHost,
 }
 
 /// Validate a URL that arrived as configuration, and return it parsed.
@@ -125,7 +145,12 @@ pub(crate) fn check_url(raw: &str, what: &str, rule: HostRule) -> anyhow::Result
         .read()
         .map(|list| list.clone())
         .unwrap_or_default();
-    check_url_with(raw, what, rule, &allowed, plain_http_registries())
+    let plain_http = match rule {
+        HostRule::Registry => plain_http_registries(),
+        HostRule::GitHost => plain_http_git_hosts(),
+        _ => &[],
+    };
+    check_url_with(raw, what, rule, &allowed, plain_http)
 }
 
 /// [`check_url`] against an explicit allow-list of private hosts.
@@ -139,9 +164,9 @@ fn check_url_with(
     let raw = raw.trim();
     let url = Url::parse(raw).with_context(|| format!("{what} is not a URL"))?;
 
-    // A stand's own registry: the exact listener the stand named, and
-    // nothing else of the guard is skipped for it.
-    let stand_registry = matches!(rule, HostRule::Registry)
+    // A stand's own registry or git host: the exact listener the stand
+    // named, and nothing else of the guard is skipped for it.
+    let stand_registry = matches!(rule, HostRule::Registry | HostRule::GitHost)
         && url.scheme() == "http"
         && url.port().is_some()
         && plain_http.contains(&format!(
@@ -365,12 +390,49 @@ mod tests {
         }
         // Another kind of connection never takes plain http.
         assert!(check("http://kind-registry:5000", HostRule::AnyPublic).is_err());
+        assert!(
+            check(
+                "http://kind-registry:5000",
+                HostRule::OneOf(&["kind-registry"])
+            )
+            .is_err()
+        );
         // Nothing listed: nothing over plain http.
         assert!(
             check_url_with(
                 "http://kind-registry:5000",
                 "URL",
                 HostRule::Registry,
+                &[],
+                &[]
+            )
+            .is_err()
+        );
+    }
+
+    /// A stand's Gitea over plain http: only a git host's address, only the
+    /// exact `host:port` the stand listed.
+    #[test]
+    fn a_stand_gitea_is_reached_over_plain_http_and_nothing_else_is() {
+        let plain = parse_plain_http_registries("glasshouse-gitea:3000");
+        let check = |raw: &str, rule: HostRule| check_url_with(raw, "URL", rule, &[], &plain);
+        assert!(check("http://glasshouse-gitea:3000", HostRule::GitHost).is_ok());
+        assert!(check("http://glasshouse-gitea:3000/", HostRule::GitHost).is_ok());
+        assert!(check("https://gitea.com", HostRule::GitHost).is_ok());
+        for bad in [
+            "http://glasshouse-gitea:3001",
+            "http://glasshouse-gitea",
+            "http://gitea.com",
+            "https://127.0.0.1:3000",
+        ] {
+            assert!(check(bad, HostRule::GitHost).is_err(), "{bad}");
+        }
+        assert!(check("http://glasshouse-gitea:3000", HostRule::AnyPublic).is_err());
+        assert!(
+            check_url_with(
+                "http://glasshouse-gitea:3000",
+                "URL",
+                HostRule::GitHost,
                 &[],
                 &[]
             )

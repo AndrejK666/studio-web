@@ -919,6 +919,14 @@ gears:
       vendor: "constructorfabric"
       priority: 100
 
+  # A self-hosted Gitea: the installation's own Git (Glasshouse). Plain
+  # http only for the exact host:port in STUDIO_PLAIN_HTTP_GIT_HOSTS (a
+  # local stand's, scripts/glasshouse/local-cluster.sh); unset elsewhere.
+  gitea-connector-plugin:
+    config:
+      vendor: "constructorfabric"
+      priority: 100
+
   # Model providers. These are the credentials the IDE agents authenticate
   # with: an Anthropic key powers @theia/ai-claude-code, an OpenAI key powers
   # @theia/ai-codex. The OpenAI driver also validates any OpenAI-compatible

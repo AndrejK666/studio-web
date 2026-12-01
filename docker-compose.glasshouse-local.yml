@@ -16,6 +16,9 @@
 #   * that registry is plain http: STUDIO_PLAIN_HTTP_REGISTRIES lets a
 #     registry connection name exactly it (connectors/url_guard.rs), and helm
 #     runs through scripts/glasshouse/local/helm-plain-http (STUDIO_HELM);
+#   * the stand's Gitea (the company's Git, local-cluster.sh) is plain http
+#     too: STUDIO_PLAIN_HTTP_GIT_HOSTS lets a `gitea` connection name exactly
+#     http://glasshouse-gitea:3000;
 #   * builds run in the cluster with the stand's builder and BuildKit images
 #     (local-cluster.sh pushed them by digest), sized for a laptop.
 #
@@ -35,6 +38,7 @@ services:
       STUDIO_SESSION_ALWAYS_PULL: "false"
       STUDIO_SESSION_EXTRA_ENV: STUDIO_EDITION=glasshouse
       STUDIO_PLAIN_HTTP_REGISTRIES: ${STUDIO_PLAIN_HTTP_REGISTRIES:-kind-registry:5000}
+      STUDIO_PLAIN_HTTP_GIT_HOSTS: ${STUDIO_PLAIN_HTTP_GIT_HOSTS:-glasshouse-gitea:3000}
       # Pinned by digest by local-cluster.sh; a tag is still taken on a stand.
       STUDIO_BUILDER_IMAGE: ${STUDIO_BUILDER_IMAGE:?run scripts/glasshouse/local-cluster.sh up, then source ~/.glasshouse-local/stand.env}
       STUDIO_BUILDER_ALLOW_TAG: "1"

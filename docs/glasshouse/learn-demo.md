@@ -108,9 +108,28 @@ scripts/glasshouse/publish-snapshot \
 
 Locally (the docker-compose stand) the same script runs against
 `http://localhost:8090/cf`; the backend container needs git (it has it) and a
-route to both GitLabs. In the cluster the backend Pod needs egress to both.
+route to both Gits. In the cluster the backend Pod needs egress to both.
 Without access to `gitlab.constr.dev` yet, a GitHub repository as the source
 works the same way through a `github` connection.
+
+**The target locally is Gitea.** The installation's Git on the stand is the
+Gitea `local-cluster.sh` runs ([run.md](run.md) "Gitea: the company's Git"):
+`local-setup.sh` makes the organization's `gitea` connection
+"glasshouse (local Gitea)" (`http://glasshouse-gitea:3000`, the token from
+`~/.glasshouse-local/gitea.env`) and prints its id. A snapshot into it:
+
+```sh
+scripts/glasshouse/publish-snapshot   --source-connection <vendor connection id> --source frontend/learn --ref <tag or branch>   --target-connection "$GITEA_CONNECTION" --target glasshouse/learn   --label Learn --company acme
+```
+
+Gitea has no nested groups: the target is `owner/name`, the owner the
+organization `glasshouse` (or another the token may create repositories in).
+The repository is made empty and private (`POST /api/v1/orgs/{org}/repos`),
+the snapshot pushed over http with the token; the company's browser sees it
+at `http://127.0.0.1:3300/glasshouse/learn` (sign in as `glasshouse-admin`,
+password in `gitea.env`). The "Work on vendor code" project then picks
+`glasshouse/learn` through the same connection; its sync reads the files from
+the clone (issues and pull requests are not read from Gitea yet).
 
 ## GitLab (self-hosted)
 

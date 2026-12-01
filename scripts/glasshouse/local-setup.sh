@@ -14,6 +14,11 @@
 #      http://kind-registry:5000, anonymous (the credential is a placeholder
 #      the registry never asks for; STUDIO_PLAIN_HTTP_REGISTRIES lets the
 #      address be plain http on this stand only);
+#   2b. when local-cluster.sh made the stand's Gitea ($STATE/gitea.env): an
+#      organization `gitea` connection "glasshouse (local Gitea)",
+#      http://glasshouse-gitea:3000 with its access token (the company's Git:
+#      vendor snapshots land in its organization `glasshouse`;
+#      STUDIO_PLAIN_HTTP_GIT_HOSTS lets the address be plain http here only);
 #   3. the environment `demo` (kind `kubernetes`, strictness dev, registry
 #      prefix kind-registry:5000/glasshouse) bound to both, then tests it and
 #      reads its readiness;
@@ -56,6 +61,7 @@ REGISTRY_URL=${GLASSHOUSE_REGISTRY_URL:-http://kind-registry:5000}
 REGISTRY_PREFIX=${GLASSHOUSE_REGISTRY_PREFIX:-kind-registry:5000/glasshouse}
 K8S_LABEL="glasshouse (local kind)"
 REG_LABEL="glasshouse (local registry)"
+GITEA_LABEL="glasshouse (local Gitea)"
 OVERLAY=$HERE/gears-rust-overlay/deploy/glasshouse/studio
 
 command -v node >/dev/null 2>&1 || { echo "local-setup: node is needed for JSON" >&2; exit 1; }
@@ -114,6 +120,18 @@ say "registry connection ($REGISTRY_URL)"
 REG_ID=$(connection registry "$REG_LABEL" "$REGISTRY_URL" "studio:local")
 echo "$REG_ID"
 
+if [ -f "$STATE/gitea.env" ]; then
+  GITEA_URL=$(sed -n 's/^GITEA_URL=//p' "$STATE/gitea.env")
+  GITEA_TOKEN=$(sed -n 's/^GITEA_TOKEN=//p' "$STATE/gitea.env")
+  say "gitea connection (${GITEA_URL:-?})"
+  if [ -n "$GITEA_URL" ] && [ -n "$GITEA_TOKEN" ]; then
+    GITEA_ID=$(connection gitea "$GITEA_LABEL" "$GITEA_URL" "$GITEA_TOKEN")
+    echo "$GITEA_ID"
+  else
+    echo "$STATE/gitea.env names no GITEA_URL/GITEA_TOKEN: run local-cluster.sh gitea up"
+  fi
+fi
+
 say "environment $ENV_NAME"
 ENV_BODY=$(N=$ENV_NAME C=$K8S_ID R=$REG_ID P=$REGISTRY_PREFIX js 'JSON.stringify({
   name: e.N,
@@ -162,5 +180,5 @@ fi
 cat <<EOF
 
 Done. For the demo steps (docs/glasshouse/run.md "The demo"):
-  export API=$API E=$ENV_ID${PROJECT_ID:+ P=$PROJECT_ID}
+  export API=$API E=$ENV_ID${PROJECT_ID:+ P=$PROJECT_ID}${GITEA_ID:+ GITEA_CONNECTION=$GITEA_ID}
 EOF

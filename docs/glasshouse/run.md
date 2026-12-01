@@ -28,9 +28,9 @@ Needs: Docker (Desktop) with about 12 GB for its VM, `kubectl`, `helm`,
 not on the PATH.
 
 ```sh
-# 1. The cluster, the registry, the ingress, the deployer.
+# 1. The cluster, the registry, the ingress, the deployer, the company's Git (Gitea).
 bash scripts/glasshouse/local-cluster.sh up
-#    -> ~/.glasshouse-local/{kubeconfig,deployer.kubeconfig,stand.env}
+#    -> ~/.glasshouse-local/{kubeconfig,deployer.kubeconfig,stand.env,gitea.env}
 
 # 2. The stand, on the kind network, edition glasshouse.
 set -a; . ~/.glasshouse-local/stand.env; set +a
@@ -101,10 +101,66 @@ Build size: the compose override asks 500m / 1Gi and allows 4 CPU / 6Gi
 the gear with `BUILD_PROFILE=dev`. A cold gears-rust build still takes long
 on a laptop: run one before the demo.
 
-Stop: `bash scripts/glasshouse/local-cluster.sh down` (cluster and registry;
-start the stand again without the override, the `kind` network is gone).
-`status` shows the registry's catalogue, the nodes, traefik, Studio's
-namespaces and whether the backend is on the network.
+Stop: `bash scripts/glasshouse/local-cluster.sh down` (cluster, registry and
+the Gitea container; start the stand again without the override, the `kind`
+network is gone). `status` shows the registry's catalogue, the nodes,
+traefik, Gitea, Studio's namespaces and whether the backend is on the
+network.
+
+### Gitea: the company's Git
+
+The installation's Git on the stand, where vendor snapshots land and the
+company works ([plan](../glasshouse-plan.md), "Decision: Studio does not host
+Git"; [learn-demo.md](learn-demo.md) "Vendor snapshot"). `up` makes it; on
+its own:
+
+```sh
+bash scripts/glasshouse/local-cluster.sh gitea up       # idempotent
+bash scripts/glasshouse/local-cluster.sh gitea status
+bash scripts/glasshouse/local-cluster.sh gitea down     # keeps the data; --purge drops it and gitea.env
+```
+
+- **The container** `glasshouse-gitea`: `gitea/gitea:28.4.0-rootless`,
+  pinned by digest, SQLite, data in the docker volumes
+  `glasshouse-gitea-data` and `glasshouse-gitea-config`. On the `kind`
+  network as `http://glasshouse-gitea:3000` (the backend, and the cluster's
+  pods: kind's node forwards their DNS to Docker's, so a build Job clones
+  from the same name); on the host as `http://127.0.0.1:3300`
+  (`GLASSHOUSE_GITEA_PORT`) for a browser.
+- **Locked**: installed with `INSTALL_LOCK`, sign-up off, sign-in required to
+  see anything. One administrator `glasshouse-admin` with a generated
+  password, the private organization `glasshouse`, and an access token for
+  Studio (`write:repository`, `write:organization`, `read:user`). All in
+  `~/.glasshouse-local/gitea.env` (mode 600: `GITEA_URL`, `GITEA_HOST_URL`,
+  `GITEA_ORG`, `GITEA_ADMIN_USER`, `GITEA_ADMIN_PASSWORD`, `GITEA_TOKEN`);
+  nothing secret is printed. A token that stops answering is replaced on the
+  next `gitea up`.
+- **Plain http, on the stand only.** A `gitea` connection refuses `http://`
+  except the exact `host:port` in `STUDIO_PLAIN_HTTP_GIT_HOSTS`
+  (`HostRule::GitHost`, `connectors/url_guard.rs`); the compose override sets
+  it to `glasshouse-gitea:3000`. An own build takes a plain-http source only
+  on its project repository's own origin (`build.rs`,
+  `same_plain_http_origin`).
+- **Studio's connection.** `local-setup.sh` makes the organization's `gitea`
+  connection "glasshouse (local Gitea)" from `gitea.env` and prints its id
+  (`GITEA_CONNECTION`). By hand: Connections › Add › Gitea, Server URL
+  `http://glasshouse-gitea:3000`, the token from `gitea.env`.
+- **What the driver does** (`connectors/gitea.rs`): the test (`/api/v1/user`),
+  the repositories the token reaches (`/repos/search`), clone URLs built from
+  the connection's address (not Gitea's `ROOT_URL`, which is the host's),
+  git with the token as `oauth2`'s password, an empty repository in an
+  organization (the vendor snapshot's target), the tree, files, branches and
+  tags. A project source on Gitea syncs its files from its clone; issues and
+  pull requests are not read from Gitea yet (none, not a failed sync), and
+  comments, commits and CI runs are skipped with "Gitea does not expose …".
+- **Not yet**: a session container runs on Docker's default bridge, not on
+  the `kind` network, so it does not resolve `glasshouse-gitea`; opening a
+  Gitea source in a session on this stand needs that network first.
+- **Check it against the real one**: `GITEA_URL=http://127.0.0.1:3300
+  GITEA_TOKEN=... cargo test --lib gitea -- --ignored` (or with
+  `gitea.env` in place, nothing set) runs
+  `the_stand_gitea_answers_every_call_a_source_and_a_snapshot_make`, which
+  makes two repositories in `glasshouse` and deletes them.
 
 ## Cluster
 

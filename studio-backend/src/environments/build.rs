@@ -680,6 +680,21 @@ pub fn image_labels(
     out
 }
 
+/// Whether `url` is plain `http://` on exactly the scheme, host and port of
+/// the project's own clone URL: a stand's Gitea (STUDIO_PLAIN_HTTP_GIT_HOSTS),
+/// whose address the server's connection already passed the URL guard with.
+/// Any other plain-http source is refused.
+pub fn same_plain_http_origin(url: &str, repo_url: &str) -> bool {
+    let (Ok(a), Ok(b)) = (reqwest::Url::parse(url), reqwest::Url::parse(repo_url)) else {
+        return false;
+    };
+    a.scheme() == "http"
+        && b.scheme() == "http"
+        && a.host_str().is_some()
+        && a.host_str() == b.host_str()
+        && a.port_or_known_default() == b.port_or_known_default()
+}
+
 /// The web address of a repository a clone URL names, without credentials:
 /// what `org.opencontainers.image.source` says.
 pub fn source_url(clone_url: &str) -> String {
@@ -2839,7 +2854,9 @@ pub fn prepare_as(
                     let rev = chosen
                         .or_else(|| s.get("rev").and_then(|v| v.as_str()))
                         .unwrap_or_default();
-                    if !url.starts_with("https://") || rev.is_empty() {
+                    if !(url.starts_with("https://") || same_plain_http_origin(url, repo_url))
+                        || rev.is_empty()
+                    {
                         bail!("source '{id}' is not an https git URL at a revision");
                     }
                     if let Some(r) = chosen {
@@ -3366,6 +3383,29 @@ mod tests {
                 .iter()
                 .any(|(k, v)| k == "studio.constructor.tech/description-revision" && v == "4")
         );
+    }
+
+    /// A stand's Gitea serves plain http: a source on exactly the project's
+    /// own repository's origin is taken, any other plain-http one is not.
+    #[test]
+    fn a_plain_http_gitea_source_is_taken_only_on_the_projects_own_origin() {
+        let repo = "http://glasshouse-gitea:3000/glasshouse/learn.git";
+        assert!(same_plain_http_origin(
+            "http://glasshouse-gitea:3000/glasshouse/gears.git",
+            repo
+        ));
+        for other in [
+            "http://glasshouse-gitea:3001/glasshouse/gears.git",
+            "http://evil.example/glasshouse/gears.git",
+            "https://glasshouse-gitea:3000/glasshouse/gears.git",
+            "file:///etc",
+        ] {
+            assert!(!same_plain_http_origin(other, repo), "{other}");
+        }
+        assert!(!same_plain_http_origin(
+            "http://github.com/acme/shop.git",
+            "https://github.com/acme/shop.git"
+        ));
     }
 
     #[test]

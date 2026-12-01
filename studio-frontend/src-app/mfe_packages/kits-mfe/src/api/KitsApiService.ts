@@ -234,7 +234,7 @@ export interface Connection {
 /** Connections an organization's kit may be read through: its own, shared ones that reach repositories. */
 export function shelfConnections(all: Connection[], organizationId: string): Connection[] {
   return all.filter(
-    (c) => c.owner_tenant_id === organizationId && c.scope !== 'personal' && ['github', 'gitlab'].includes(c.provider)
+    (c) => c.owner_tenant_id === organizationId && c.scope !== 'personal' && ['github', 'gitlab', 'gitea'].includes(c.provider)
   );
 }
 

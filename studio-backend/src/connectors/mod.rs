@@ -37,6 +37,7 @@ pub(crate) mod clone;
 mod discord;
 mod driver;
 pub(crate) mod gear_repository; // a repository of gears a tier reads (ADR-0046)
+mod gitea; // the installation's own Git (Glasshouse)
 mod github;
 mod github_write;
 mod gitlab;
@@ -95,10 +96,11 @@ use service::ConnectorService;
 /// Every driver instance id the assembly knows how to look for. Resolution is
 /// by GTS id through ClientHub, so an id whose plugin gear is not linked
 /// simply yields no driver.
-const KNOWN_DRIVERS: [&str; 13] = [
+const KNOWN_DRIVERS: [&str; 14] = [
     gts::GITLAB_INSTANCE_ID,
     gts::GITHUB_INSTANCE_ID,
     gts::BITBUCKET_INSTANCE_ID,
+    gts::GITEA_INSTANCE_ID,
     gts::SLACK_INSTANCE_ID,
     gts::SLACK_WEBHOOK_INSTANCE_ID,
     gts::ZULIP_INSTANCE_ID,
@@ -174,15 +176,16 @@ impl NotificationSender for ConnectorService {
     }
 }
 
-/// Source-host driver plugin ids (github/gitlab/bitbucket), for gears that
+/// Source-host driver plugin ids (github/gitlab/bitbucket/gitea), for gears that
 /// resolve a driver from ClientHub without duplicating the id strings — e.g.
 /// `artifact_ingest`. AI providers are excluded: they have no repositories,
 /// issues or pull requests.
-pub fn source_driver_ids() -> [&'static str; 3] {
+pub fn source_driver_ids() -> [&'static str; 4] {
     [
         gts::GITHUB_INSTANCE_ID,
         gts::GITLAB_INSTANCE_ID,
         gts::BITBUCKET_INSTANCE_ID,
+        gts::GITEA_INSTANCE_ID,
     ]
 }
 
