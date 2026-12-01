@@ -694,3 +694,37 @@ fn a_project_types_creation_is_checked() {
         .contains("only a project type")
     );
 }
+
+/// Every built-in kit names its own version (kit isolation, P0, 2026-12-01):
+/// `MAJOR.MINOR.PATCH`, the step towards releasing a kit on its own. Until
+/// the catalogue reads it, it is Studio's, the version a built-in kit is
+/// installed at (`service::BUILTIN_VERSION`); a kit that moves on is changed
+/// here together with the catalogue.
+#[test]
+fn every_built_in_kit_names_its_version() {
+    let semver = |v: &str| {
+        let parts: Vec<&str> = v.split('.').collect();
+        parts.len() == 3
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+    };
+    for kit in crate::kit_registry::service::builtin_catalogue() {
+        let manifest = builtin_manifest(&kit.slug)
+            .unwrap_or_else(|| panic!("builtin/{}.kit.json does not read", kit.slug));
+        let version = manifest
+            .version
+            .unwrap_or_else(|| panic!("builtin/{}.kit.json names no version", kit.slug));
+        assert!(
+            semver(&version),
+            "builtin/{}.kit.json: version `{version}` is not MAJOR.MINOR.PATCH",
+            kit.slug
+        );
+        assert_eq!(
+            version,
+            crate::kit_registry::service::BUILTIN_VERSION,
+            "builtin/{}.kit.json: a built-in kit is installed at Studio's version until the catalogue reads its own",
+            kit.slug
+        );
+    }
+}
