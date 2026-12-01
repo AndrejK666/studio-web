@@ -206,7 +206,8 @@ export const FindingGroup: React.FC<{
             <FindingRow
               key={x.finding.id}
               path={x.path}
-              finding={x.finding}
+              // the group's head already says why it is advice
+              finding={note ? { ...x.finding, message: x.finding.message.replace(advisory, '') } : x.finding}
               graphBuilt={graphBuilt}
               t={t}
               onDecide={onDecide}
