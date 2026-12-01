@@ -78,6 +78,27 @@ describe('SpecGraphScreen', () => {
     expect(await screen.findByText('nothing')).toBeTruthy();
   });
 
+  it('prefills the scope the repository registry proposes', async () => {
+    const setup = vi.fn(() => Promise.resolve({ project_id: 'p1', registered: true, project: null, service: null }));
+    Object.assign(service, {
+      project: query({
+        project_id: 'p1',
+        registered: false,
+        project: null,
+        proposed_scope: '--docs-root documentation/architecture --name learn .',
+        service: null,
+      }),
+      setup: () => ({ fetch: setup }),
+      check: () => ({ fetch: () => Promise.resolve({ revision: 'abc', count: 0, blocking: 0, dismissed: 0, documents: [] }) }),
+    });
+    render(<SpecGraphScreen bridge={bridge()} />);
+    await screen.findByDisplayValue('--docs-root documentation/architecture --name learn .');
+    fireEvent.click(screen.getByText('setup_submit'));
+    await waitFor(() =>
+      expect(setup).toHaveBeenCalledWith({ scope: '--docs-root documentation/architecture --name learn .' })
+    );
+  });
+
   it('lists the findings now by document, blocking first, and a decision takes one out', async () => {
     const decide = vi.fn((..._args: unknown[]) => Promise.resolve({}));
     Object.assign(service, {

@@ -21,9 +21,9 @@ fn setup() -> Value {
             "project_id": { "type": "string", "description": PROJECT },
             "source": { "type": "string", "description": "The Git source's name; the project's first when absent." },
             "branch": { "type": "string", "description": "The branch to read; the source's own when absent." },
-            "scope": { "type": "string", "description": "The documents: `gears/a gears/b`, or `--docs-root docs --name LABEL .`." }
+            "scope": { "type": "string", "description": "The documents: `gears/a gears/b`, or `--docs-root docs --name LABEL .`; when absent, the scope the repository's CyPilot registry proposes (spec_graph_project's proposed_scope), else docs." }
         }),
-        &["project_id", "scope"],
+        &["project_id"],
     )
 }
 
