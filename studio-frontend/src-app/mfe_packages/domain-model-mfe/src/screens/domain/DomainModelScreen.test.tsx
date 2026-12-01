@@ -5,14 +5,28 @@ import { factKey } from '../../model/review-state';
 
 vi.mock('../../i18n', async () => (await import('../common/testText')).i18nMock());
 
-const { dmApi, openScreen } = vi.hoisted(() => ({
+const { dmApi, openScreen, modelKeys } = vi.hoisted(() => ({
   dmApi: {} as Record<string, ReturnType<typeof vi.fn>>,
   openScreen: vi.fn(),
+  /** What `useModelKeys` answers: `null` is a backend without the list. */
+  modelKeys: { value: null as { id: string; provider: string; scope: string; label: string }[] | null },
 }));
 vi.mock('../../api/client', () => ({ dmApi }));
 vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   openScreen,
+  useModelKeys: () => modelKeys.value,
+  // The shared picker is tested on its own; here only what it hands the screen.
+  ModelKeyPicker: ({ keys, onChange }: { keys: { id: string }[] | null; onChange: (id: string | null) => void }) =>
+    keys ? (
+      <select aria-label="model key" onChange={(e) => onChange(e.target.value === keys[0].id ? null : e.target.value)}>
+        {keys.map((k) => (
+          <option key={k.id} value={k.id}>
+            {k.id}
+          </option>
+        ))}
+      </select>
+    ) : null,
 }));
 
 import { ScopeContext, type Scope } from '../common/ui';
@@ -84,7 +98,10 @@ describe('DomainModelScreen', () => {
       saveSpecModelEntity: vi.fn().mockResolvedValue({ path: 'docs/domain-model.md', branch: 'studio/x', commit_sha: 'abc' }),
     });
   });
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+    modelKeys.value = null;
+  });
 
   it('opens on the entities of the Domain layer, read from the documents', async () => {
     renderScreen();
@@ -100,6 +117,20 @@ describe('DomainModelScreen', () => {
     const button = await screen.findByRole('button', { name: /build_estimate/ });
     fireEvent.click(button);
     await waitFor(() => expect(dmApi.startSpecModelBuild).toHaveBeenCalledWith('p1', undefined));
+  });
+
+  it('builds on the key the person picked, and on the default without a choice', async () => {
+    modelKeys.value = [
+      { id: 'profile:anthropic', provider: 'anthropic', scope: 'profile', label: 'anthropic-key' },
+      { id: 'c-openai', provider: 'openai', scope: 'personal', label: 'My OpenAI' },
+    ];
+    renderScreen();
+    const button = await screen.findByRole('button', { name: /build_estimate/ });
+    fireEvent.click(button);
+    await waitFor(() => expect(dmApi.startSpecModelBuild).toHaveBeenCalledWith('p1', undefined));
+    fireEvent.change(screen.getByRole('combobox', { name: 'model key' }), { target: { value: 'c-openai' } });
+    fireEvent.click(button);
+    await waitFor(() => expect(dmApi.startSpecModelBuild).toHaveBeenLastCalledWith('p1', undefined, 'c-openai'));
   });
 
   it('opens an entity, accepts a reading under its key, and saves an edit', async () => {

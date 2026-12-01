@@ -56,7 +56,63 @@ impl From<ChatSettings> for LlmClientConfigDto {
     }
 }
 
+/// One key the caller may have a model call go out on. Never its value.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct LlmKeyDto {
+    /// What to send as `key` to choose it: the AI connection's id, or
+    /// `profile:<provider>` for the caller's profile key.
+    pub id: String,
+    /// The provider whose API a call on it speaks (`anthropic`, `openai`).
+    pub provider: String,
+    /// `profile` | `personal` | `workspace` | `organization` | `platform`.
+    pub scope: String,
+    /// The connection's label; for a profile key, the profile secret's name.
+    pub label: String,
+    /// The AI connection it is read from; absent for a profile key.
+    pub connection_id: Option<String>,
+    /// The model a call on it asks for.
+    pub model: Option<String>,
+}
+
+impl From<crate::llm_proxy::port::KeyOption> for LlmKeyDto {
+    fn from(k: crate::llm_proxy::port::KeyOption) -> Self {
+        Self {
+            id: k.id,
+            provider: k.provider,
+            scope: k.scope,
+            label: k.label,
+            connection_id: k.connection_id.map(|c| c.to_string()),
+            model: k.model,
+        }
+    }
+}
+
+/// The keys the caller may use, in the order they are tried.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct LlmKeyListDto {
+    /// The first is the one used when none is chosen.
+    pub items: Vec<LlmKeyDto>,
+    pub total: u32,
+}
+
 /* ── Handlers ── */
+
+async fn list_keys(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(providers): Extension<Arc<Providers>>,
+) -> ApiResult<JsonBody<LlmKeyListDto>> {
+    use crate::llm_proxy::port::ModelProviders as _;
+    let items: Vec<LlmKeyDto> = providers
+        .available_keys(&ctx)
+        .await
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    let total = u32::try_from(items.len()).unwrap_or(u32::MAX);
+    Ok(Json(LlmKeyListDto { items, total }))
+}
 
 /// POST /studio-llm/v1/chat/completions — the OpenAI chat-completions
 /// endpoint Theia AI's `ai-openai` provider targets, on the caller's key.
@@ -296,6 +352,21 @@ pub fn register_routes(
         .json_response(StatusCode::OK, "An OpenAI model list")
         .error_401(openapi)
         .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::get("/studio-llm/v1/keys")
+        .operation_id("studio_llm.list_keys")
+        .summary("The keys the caller may have Studio's model calls go out on")
+        .description(
+            "Every key a model call Studio makes for the caller (a project domain model              build, a brief) may go out on, in the order they are tried: per provider with a              chat model, the caller's profile key, then their personal, the organization's              AI connections, then the platform's model gateway. The first is used when none              is chosen; a build may name another by its `id`. Never a key's value.",
+        )
+        .tag("StudioLlm")
+        .authenticated()
+        .require_license_features::<License>([])
+        .handler(list_keys)
+        .json_response_with_schema::<LlmKeyListDto>(openapi, StatusCode::OK, "The caller's keys")
+        .error_401(openapi)
         .error_500(openapi)
         .register(router, openapi);
 

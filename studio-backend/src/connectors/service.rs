@@ -1648,6 +1648,63 @@ impl ConnectorService {
         .await
     }
 
+    /// Every key [`Self::model_key_for`] could answer with, in the order it
+    /// tries them: the caller's personal connections, the workspace's (when
+    /// named), the organization's, then the platform's model gateway --
+    /// whose keys carry the scope `platform`. The first is the one
+    /// `model_key_for` answers; the rest are what a person may pick instead
+    /// (issue #1130). A connection the caller cannot read is left out.
+    pub async fn model_keys_for(
+        &self,
+        ctx: &SecurityContext,
+        workspace: Option<Uuid>,
+        wanted: &ModelKeyQuery<'_>,
+    ) -> Vec<ModelKey> {
+        let from = workspace.unwrap_or_else(|| ctx.subject_tenant_id());
+        let reachable = reachable_connections(self.am.as_ref(), ctx, from).await;
+        let candidates = model_key_candidates(reachable, wanted.accepts, workspace.is_some());
+        let mut out = readable(
+            candidates,
+            |c| async move { self.auth(ctx, &c).await.map(|auth| auth.token) },
+            false,
+        )
+        .await;
+        if wanted.platform_providers.is_empty() {
+            return out;
+        }
+        let Ok(platform) = platform_context() else {
+            return out;
+        };
+        let held = match self.load_own(&platform, PLATFORM_ROOT_TENANT).await {
+            Ok(catalogue) => catalogue.items,
+            Err(error) => {
+                tracing::debug!(
+                    "connectors: the platform's AI connections are not readable ({error:#})"
+                );
+                return out;
+            }
+        };
+        let candidates = platform_model_key_candidates(held, wanted);
+        let platform = &platform;
+        let held = readable(
+            candidates,
+            |c| async move { self.auth(platform, &c).await.map(|auth| auth.token) },
+            false,
+        )
+        .await;
+        // A connection the caller also reaches is listed once, at its nearer
+        // place.
+        for key in held {
+            if !out.iter().any(|k| k.connection_id == key.connection_id) {
+                out.push(ModelKey {
+                    scope: PLATFORM_SCOPE.to_owned(),
+                    ..key
+                });
+            }
+        }
+        out
+    }
+
     pub async fn repositories(
         &self,
         ctx: &SecurityContext,
@@ -2104,6 +2161,10 @@ fn platform_model_key_candidates(
     out
 }
 
+/// The scope [`ConnectorService::model_keys_for`] gives a key read from the
+/// platform's own model gateway.
+pub const PLATFORM_SCOPE: &str = "platform";
+
 /// studio-connector as the subject of its own reads of the platform's tier.
 const PLATFORM_READER_SUBJECT: Uuid = Uuid::from_u128(0x5714_d10c_0000_4000_8000_0000_0000_c0de);
 
@@ -2133,12 +2194,16 @@ pub struct ModelKeyQuery<'a> {
 }
 
 /// A model-provider key read from an AI connection, that connection's scope
-/// (`personal` | `workspace` | `organization`), and where it points: its
-/// provider, address and options.
+/// (`personal` | `workspace` | `organization`, or `platform` for the
+/// platform's own in [`ConnectorService::model_keys_for`]), which connection
+/// it is (`connection_id`, `label` -- never the secret), and where it points:
+/// its provider, address and options.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelKey {
     pub token: String,
     pub scope: String,
+    pub connection_id: Uuid,
+    pub label: String,
     pub provider: String,
     pub base_url: String,
     pub options: BTreeMap<String, String>,
@@ -2151,19 +2216,36 @@ where
     F: Fn(Connection) -> Fut,
     Fut: std::future::Future<Output = anyhow::Result<String>>,
 {
+    readable(candidates, read, true).await.into_iter().next()
+}
+
+/// Every candidate whose token `read` returns, non-blank, in order -- only
+/// the first when `first_only`. A candidate that cannot be read is skipped,
+/// not fatal.
+async fn readable<F, Fut>(candidates: Vec<Connection>, read: F, first_only: bool) -> Vec<ModelKey>
+where
+    F: Fn(Connection) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<String>>,
+{
+    let mut out = Vec::new();
     for c in candidates {
-        let (label, scope) = (c.label.clone(), c.scope.clone());
+        let (label, scope, connection_id) = (c.label.clone(), c.scope.clone(), c.id);
         let (provider, base_url, options) =
             (c.provider.clone(), c.base_url.clone(), c.options.clone());
         match read(c).await {
             Ok(token) if !token.trim().is_empty() => {
-                return Some(ModelKey {
+                out.push(ModelKey {
                     token: token.trim().to_owned(),
                     scope,
+                    connection_id,
+                    label: label.clone(),
                     provider,
                     base_url,
                     options,
                 });
+                if first_only {
+                    break;
+                }
             }
             Ok(_) => {}
             Err(error) => tracing::debug!(
@@ -2173,7 +2255,7 @@ where
             ),
         }
     }
-    None
+    out
 }
 
 /// Connection `id` as seen from `from`, looked up the way

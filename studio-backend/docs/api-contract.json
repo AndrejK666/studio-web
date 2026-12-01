@@ -3532,6 +3532,21 @@
     },
     {
       "method": "GET",
+      "path": "/studio-llm/v1/keys",
+      "operation_id": "studio_llm.list_keys",
+      "tag": "StudioLlm",
+      "summary": "The keys the caller may have Studio's model calls go out on",
+      "authenticated": true,
+      "responses": [
+        "LlmKeyListDto"
+      ],
+      "errors": [
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-llm/v1/models",
       "operation_id": "studio_llm.list_models",
       "tag": "StudioLlm",

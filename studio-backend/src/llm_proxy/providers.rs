@@ -43,7 +43,10 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::gateway::Route;
-use super::port::{Completion, CompletionError, CompletionRequest, ModelInfo, ModelProviders};
+use super::port::{
+    Completion, CompletionError, CompletionRequest, KeyOption, ModelInfo, ModelProviders,
+    not_offered,
+};
 use super::usage_tap::{Reported, Tapped, UsageScan};
 use crate::studio_session::sdk::WorkspaceAccess;
 use crate::usage::port::{Payer, Runtime, Source, TokenCounts, UsageRecord};
@@ -151,6 +154,55 @@ pub trait KeySource: Send + Sync {
         provider: &ProviderConfig,
         workspace: Option<Uuid>,
     ) -> anyhow::Result<Option<ProviderKey>>;
+
+    /// Every key this caller may use for `provider`, in the order
+    /// [`Self::key_for`] tries them: its answer is the first. What a person
+    /// picks another key from (issue #1130). A source that keeps one key per
+    /// provider offers just that one.
+    async fn keys_for(
+        &self,
+        ctx: &SecurityContext,
+        provider: &ProviderConfig,
+        workspace: Option<Uuid>,
+    ) -> anyhow::Result<Vec<OfferedKey>> {
+        Ok(self
+            .key_for(ctx, provider, workspace)
+            .await?
+            .map(|key| {
+                let scope = scope_of_payer(key.payer);
+                OfferedKey {
+                    id: format!("{scope}:{}", provider.name),
+                    scope: scope.to_owned(),
+                    label: provider.name.clone(),
+                    connection_id: None,
+                    key,
+                }
+            })
+            .into_iter()
+            .collect())
+    }
+}
+
+/// A key a caller may pick, and what they see of it -- never its value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OfferedKey {
+    /// What the caller names it by: the AI connection's id, or
+    /// `profile:<provider>` ([`super::port::profile_key_id`]).
+    pub id: String,
+    /// `profile` | `personal` | `workspace` | `organization` | `platform`.
+    pub scope: String,
+    pub label: String,
+    pub connection_id: Option<Uuid>,
+    pub key: ProviderKey,
+}
+
+/// The scope a key paid for by `payer` is from, in words.
+pub fn scope_of_payer(payer: Payer) -> &'static str {
+    match payer {
+        Payer::Personal => "personal",
+        Payer::Workspace => "workspace",
+        Payer::Organization => "organization",
+    }
 }
 
 /// A key a call goes out on, and whose money that is.
@@ -324,6 +376,17 @@ pub struct ChatChoice<'a> {
     pub provider: &'a ProviderConfig,
     pub model: String,
     pub key: ProviderKey,
+}
+
+/// The model a chat on `key` asks for: the provider's chat `model`, unless a
+/// gateway that does not offer it says otherwise -- then the first model it
+/// does offer.
+fn chat_model_on(key: &ProviderKey, model: &str) -> String {
+    if key.allows(model) {
+        model.to_owned()
+    } else {
+        key.models()[0].clone()
+    }
 }
 
 /// What [`Providers::client_config`] tells an IDE.
@@ -621,16 +684,9 @@ impl Providers {
             };
             match self.keys.key_for(ctx, provider, workspace).await {
                 Ok(Some(key)) => {
-                    // A gateway that does not offer the provider's chat model
-                    // chats on the first model it does offer.
-                    let model = if key.allows(model) {
-                        model.to_owned()
-                    } else {
-                        key.models()[0].clone()
-                    };
                     return Some(ChatChoice {
                         provider,
-                        model,
+                        model: chat_model_on(&key, model),
                         key,
                     });
                 }
@@ -643,6 +699,51 @@ impl Providers {
             }
         }
         None
+    }
+
+    /// Every key the chat may go out on for this caller, in the order
+    /// [`Self::chat_choice`] tries them -- providers in configuration order,
+    /// each provider's keys in [`KeySource::keys_for`]'s -- with what a
+    /// person sees of each. The first is `chat_choice`'s.
+    pub async fn chat_options(
+        &self,
+        ctx: &SecurityContext,
+        workspace: Option<Uuid>,
+    ) -> Vec<(KeyOption, ChatChoice<'_>)> {
+        let mut out = Vec::new();
+        for provider in &self.list {
+            let Some(model) = provider.chat_model.as_deref().filter(|m| !m.is_empty()) else {
+                continue;
+            };
+            match self.keys.keys_for(ctx, provider, workspace).await {
+                Ok(keys) => {
+                    for offered in keys {
+                        let model = chat_model_on(&offered.key, model);
+                        out.push((
+                            KeyOption {
+                                id: offered.id,
+                                provider: provider.name.clone(),
+                                scope: offered.scope,
+                                label: offered.label,
+                                connection_id: offered.connection_id,
+                                model: Some(model.clone()),
+                            },
+                            ChatChoice {
+                                provider,
+                                model,
+                                key: offered.key,
+                            },
+                        ));
+                    }
+                }
+                Err(error) => tracing::warn!(
+                    provider = %provider.name,
+                    %error,
+                    "studio-llm-proxy: the caller's keys could not be read; trying the next provider"
+                ),
+            }
+        }
+        out
     }
 
     /// What the IDE configures its chat with, for this caller.
@@ -834,11 +935,49 @@ impl ModelProviders for Providers {
         ctx: &SecurityContext,
         request: &CompletionRequest,
     ) -> Result<Completion, CompletionError> {
-        let Some(choice) = self.chat_choice(ctx, None).await else {
-            return Err(CompletionError::NoKey(no_key_message(
-                &self.chat_provider_names(),
-            )));
+        self.complete_on(ctx, request, None).await
+    }
+
+    async fn available_keys(&self, ctx: &SecurityContext) -> Vec<KeyOption> {
+        self.chat_options(ctx, None)
+            .await
+            .into_iter()
+            .map(|(option, _)| option)
+            .collect()
+    }
+
+    async fn complete_on(
+        &self,
+        ctx: &SecurityContext,
+        request: &CompletionRequest,
+        key: Option<&str>,
+    ) -> Result<Completion, CompletionError> {
+        let choice = match key {
+            None => self.chat_choice(ctx, None).await.ok_or_else(|| {
+                CompletionError::NoKey(no_key_message(&self.chat_provider_names()))
+            })?,
+            // Only a key the caller may use: one of the very list they were
+            // shown, resolved again as them now.
+            Some(id) => self
+                .chat_options(ctx, None)
+                .await
+                .into_iter()
+                .find(|(option, _)| option.id == id)
+                .map(|(_, choice)| choice)
+                .ok_or_else(|| CompletionError::NoKey(not_offered(id)))?,
         };
+        self.complete_with(ctx, request, choice).await
+    }
+}
+
+impl Providers {
+    /// One completion on `choice`'s key and model.
+    async fn complete_with(
+        &self,
+        ctx: &SecurityContext,
+        request: &CompletionRequest,
+        choice: ChatChoice<'_>,
+    ) -> Result<Completion, CompletionError> {
         let provider = choice.provider.name.clone();
         let mut call = Call::new(ctx, None, &provider, &choice.key, &self.usage);
         call.model = Some(choice.model.clone());
@@ -1622,6 +1761,78 @@ mod tests {
             Err(CompletionError::NoKey(message)) => assert!(message.contains("anthropic")),
             other => panic!("expected no key, got {other:?}"),
         }
+    }
+
+    /// The keys a caller is offered come in the order a completion tries
+    /// them; a chosen one is used, and a key not among them is refused
+    /// before anything leaves (issue #1130).
+    #[tokio::test]
+    async fn a_completion_goes_out_on_the_key_the_caller_chose() {
+        let seen: Seen = Arc::new(Mutex::new(vec![]));
+        let answer = r#"{"choices":[{"message":{"role":"assistant","content":"ok"}}]}"#;
+        let address = serve(
+            stand_in(seen.clone(), "/v1/chat/completions", answer).merge(stand_in(
+                seen.clone(),
+                "/chat/completions",
+                answer,
+            )),
+        )
+        .await;
+        let providers = providers_with(
+            vec![
+                stand_in_provider("anthropic", address),
+                stand_in_provider("openai", address),
+            ],
+            Keys::of(&[
+                (0x7A5, "anthropic", None, "sk-ant-stale"),
+                (0x7A5, "openai", None, "sk-oai-fresh"),
+            ]),
+            true,
+        );
+        let vasil = person(0x7A5);
+        let offered = providers.available_keys(&vasil).await;
+        let ids: Vec<&str> = offered.iter().map(|k| k.id.as_str()).collect();
+        assert_eq!(ids, ["personal:anthropic", "personal:openai"]);
+        assert_eq!(offered[1].provider, "openai");
+        assert_eq!(offered[1].model.as_deref(), Some("gpt-4.1-mini"));
+
+        let request = CompletionRequest {
+            system: "s".into(),
+            prompt: "p".into(),
+            max_tokens: 10,
+        };
+        // No choice: the first offered.
+        let done = providers.complete(&vasil, &request).await.expect("answer");
+        assert_eq!(done.provider, "anthropic");
+        // The chosen one.
+        let done = providers
+            .complete_on(&vasil, &request, Some("personal:openai"))
+            .await
+            .expect("answer");
+        assert_eq!(
+            (done.provider.as_str(), done.model.as_str()),
+            ("openai", "gpt-4.1-mini")
+        );
+        assert_eq!(
+            seen.lock().unwrap().last().unwrap().1.as_deref(),
+            Some("Bearer sk-oai-fresh")
+        );
+        // A key that is not theirs never goes out.
+        let before = seen.lock().unwrap().len();
+        for foreign in ["profile:anthropic", "00000000-0000-0000-0000-000000000bad"] {
+            match providers.complete_on(&vasil, &request, Some(foreign)).await {
+                Err(CompletionError::NoKey(message)) => assert!(message.contains(foreign)),
+                other => panic!("expected a refusal, got {other:?}"),
+            }
+        }
+        // Nor does somebody else's offered key stand in for a caller.
+        assert!(
+            providers
+                .complete_on(&person(0xC011), &request, Some("personal:openai"))
+                .await
+                .is_err()
+        );
+        assert_eq!(seen.lock().unwrap().len(), before);
     }
 
     #[test]

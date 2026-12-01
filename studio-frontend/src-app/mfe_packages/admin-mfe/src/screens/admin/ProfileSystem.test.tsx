@@ -87,6 +87,14 @@ function serve(over: Record<string, unknown> = {}) {
       aliases: [{ kind: 'github', external_id: 'ann', confidence: 'confirmed', attributes: true, added_at_epoch_ms: 1 }],
     }),
     getMe: read('getMe', { subject_id: 'subject-me', subject_tenant_id: 'o1' }),
+    myModelKeys: read('myModelKeys', {
+      items: [
+        { id: 'profile:anthropic', provider: 'anthropic', scope: 'profile', label: 'anthropic-key', connection_id: null, model: 'claude-sonnet-5-5' },
+        { id: 'c9', provider: 'openai', scope: 'personal', label: 'My OpenAI', connection_id: 'c9', model: 'gpt-4.1-mini' },
+      ],
+      total: 2,
+    }),
+    deleteSecret: write('deleteSecret'),
     updateMyProfile: mutate('updateMyProfile', (b: unknown) => ({ ...PROFILE, ...(b as object) })),
     uploadMyAvatar: mutate('uploadMyAvatar', PROFILE),
     deleteMyAvatar: mutate('deleteMyAvatar', PROFILE),
@@ -247,6 +255,22 @@ describe('Profile', () => {
     expect(document.querySelector('[data-my-connections="o2"]')).toBeNull();
     await screen.findByText('Mine');
     expect(screen.queryByText('Team chat')).toBeNull();
+  });
+
+  it('shows a model key kept in the profile, never its value, and removes it', async () => {
+    render(<ProfileSection />);
+    const row = await waitFor(() => {
+      const el = document.querySelector('[data-profile-key="anthropic"]');
+      if (!el) throw new Error('none');
+      return el as HTMLElement;
+    });
+    expect(within(row).getByText('prof_key_saved')).toBeTruthy();
+    expect(within(row).getByText('anthropic-key')).toBeTruthy();
+    // Only profile keys: a connection is listed with the connections.
+    expect(document.querySelector('[data-profile-key="openai"]')).toBeNull();
+    fireEvent.click(within(row).getByText('remove'));
+    await waitFor(() => expect(calls.some((c) => c.what === 'deleteSecret')).toBe(true));
+    expect(calls.find((c) => c.what === 'deleteSecret')?.arg).toEqual(['anthropic-key']);
   });
 });
 
