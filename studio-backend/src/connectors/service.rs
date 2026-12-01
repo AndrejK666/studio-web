@@ -643,6 +643,12 @@ impl ConnectorService {
             .ok_or_else(|| anyhow!("no driver for provider '{provider}' in this deployment"))
     }
 
+    /// The driver of `provider`, for a read that needs no connection
+    /// ([`super::repository::Repository::public`]).
+    pub(crate) fn driver_for(&self, provider: &str) -> anyhow::Result<&Arc<dyn ConnectorDriver>> {
+        self.driver(provider)
+    }
+
     fn type_id() -> GtsTypeId {
         GtsTypeId::new(CONNECTIONS_METADATA_TYPE)
     }

@@ -619,12 +619,11 @@ impl CatalogService {
         source: &RepoSource,
     ) -> Option<crate::product::sdk::CorpusSource> {
         let connectors = self.connector_service()?;
-        let repo = crate::connectors::sdk::Repository::open(
+        let repo = super::repo_enrich::open_or_public(
             &connectors,
             ctx,
             source.tenant,
             source.connection_id,
-            "github",
             &source.repo,
             None,
         )
