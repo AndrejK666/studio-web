@@ -311,6 +311,35 @@ fn the_whole_path_is_the_status_then_the_delivery_with_one_focus() {
 }
 
 #[test]
+fn a_deployment_without_the_kit_that_draws_the_path_has_no_stages() {
+    use crate::composition::{Composition, with};
+    let facts = status_facts();
+    let down = || {
+        delivery_stages(&DeliveryFacts {
+            product: facts.product.as_ref(),
+            revision: None,
+            check: None,
+            ci: facts.build.as_ref(),
+            path: None,
+        })
+    };
+    // STUDIO_KITS_ENABLED=none: not even Sources, the shell's own stage.
+    with(Composition::Only(Default::default()), || {
+        let steps = status::project_path_for(&facts, &Kits::All);
+        assert!(join(upstream(&steps, &facts), down(), &Kits::All).is_empty());
+    });
+    // Every kit but the one that draws the path: still none.
+    let others = crate::composition::known_kits()
+        .into_iter()
+        .filter(|k| k != "project-git")
+        .collect();
+    with(Composition::Only(others), || {
+        let steps = status::project_path_for(&facts, &Kits::All);
+        assert!(join(upstream(&steps, &facts), down(), &Kits::All).is_empty());
+    });
+}
+
+#[test]
 fn a_kit_that_does_not_apply_leaves_its_stages_out_and_the_numbers_stay() {
     let mut facts = status_facts();
     facts.findings = Some(FindingFacts { open: 0, high: 0 });

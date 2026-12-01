@@ -220,6 +220,30 @@ describe('OverviewSection', () => {
     expect(deliveryRead).not.toHaveBeenCalled();
   });
 
+  it('shows a minimal Studio (no kit draws a path) its verdict alone, with Open IDE', () => {
+    query.mockReturnValue(
+      ok({
+        ...blocked,
+        verdict: 'on_track',
+        label: 'On track',
+        reason: 'nothing needs attention',
+        more: 0,
+        signals: [],
+        path: [],
+        stages: [],
+        next: null,
+        unread: [],
+      }),
+    );
+    render(<OverviewSection projectId="p1" />);
+    expect(screen.getByText('nothing needs attention')).toBeTruthy();
+    expect(screen.queryByText(/path/i)).toBeNull();
+    expect(document.querySelector('[data-stage]')).toBeNull();
+    expect(document.querySelector('[data-next-step]')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'open_ide' })).toHaveLength(1);
+    expect(screen.getByText('nothing_waits')).toBeTruthy();
+  });
+
   it('shows a 503 as studio-mcp being down, not as an empty project', () => {
     query.mockReturnValue({
       data: undefined,
