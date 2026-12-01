@@ -17,25 +17,30 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { listMfePackages } from '../../../scripts/lib/kits-layout.mjs';
 
-const PACKAGES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../mfe_packages');
+/** studio-frontend: its src-app/mfe_packages and a kit's ../kits/<slug>/mfe. */
+const FRONTEND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
 /** The shell's own dictionary, held to the same rule. */
 const SHELL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../i18n');
 
 const read = (file: string): Record<string, string> => JSON.parse(readFileSync(file, 'utf8'));
 
-const screens = readdirSync(PACKAGES)
-  .filter((mfe) => !mfe.startsWith('_'))
-  .map((mfe) => path.join(PACKAGES, mfe, 'src', 'screens'))
-  .filter((root) => existsSync(root))
-  .flatMap((root) =>
+const screens = listMfePackages(FRONTEND)
+  .filter((mfe) => !mfe.name.startsWith('_'))
+  .map((mfe) => ({ mfe: mfe.name, root: path.join(mfe.dir, 'src', 'screens') }))
+  .filter(({ root }) => existsSync(root))
+  .flatMap(({ mfe, root }) =>
     readdirSync(root, { recursive: true, encoding: 'utf8' })
       .filter((entry) => path.basename(entry) === 'i18n')
-      .map((entry) => path.join(root, entry))
-      .filter((dir) => existsSync(path.join(dir, 'en.json')))
+      .map((entry) => ({ mfe, root, entry }))
+      .filter(({ root, entry }) => existsSync(path.join(root, entry, 'en.json')))
   )
-  .map((dir) => ({ name: path.relative(PACKAGES, dir), dir }))
+  .map(({ mfe, root, entry }) => ({
+    name: path.join(mfe, 'src', 'screens', entry),
+    dir: path.join(root, entry),
+  }))
   .concat({ name: 'app/i18n', dir: SHELL });
 
 describe('ru.json keeps up with en.json', () => {
