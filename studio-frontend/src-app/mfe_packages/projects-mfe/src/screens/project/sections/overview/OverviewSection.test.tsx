@@ -163,11 +163,6 @@ describe('OverviewSection', () => {
     // The next step's screen is missing too: Open IDE is the primary action.
     expect(document.querySelector('[data-next-step]')).toBeNull();
     expect(screen.getAllByRole('button', { name: 'open_ide' })).toHaveLength(1);
-    // A stage whose screen shows opens it; one whose kit is not here does not.
-    fireEvent.click(document.querySelector('[data-stage="documents"]') as HTMLElement);
-    expect(openScreen).not.toHaveBeenCalled();
-    fireEvent.click(document.querySelector('[data-stage="sources"]') as HTMLElement);
-    expect(openScreen).toHaveBeenLastCalledWith(null, '/projects/sources');
   });
 
   it('asks for the kit each signal and step names, not only for its route', () => {
@@ -238,45 +233,11 @@ describe('OverviewSection', () => {
     expect(screen.getByText('not_read {"sources":"builds, deployments"}')).toBeTruthy();
   });
 
-  it("draws the server's whole path, and reads nothing more for it", () => {
-    const stage = (id: string, number: number, state: string, focus = false) => ({
-      id,
-      number,
-      state,
-      cause: `${id} says so.`,
-      tab: id === 'sources' ? 'sources' : 'releases',
-      focus,
-    });
-    query.mockReturnValue(
-      ok({
-        ...blocked,
-        stages: [stage('sources', 1, 'done'), stage('product', 5, 'done'), stage('build', 6, 'failed', true), stage('deploy', 9, 'todo')],
-      })
-    );
+  it('draws no path of its own: the Git kit brings it, in the overview slot', () => {
+    query.mockReturnValue(ok({ ...blocked, stages: [{ id: 'sources', number: 1, state: 'done', cause: '', tab: 'sources', focus: true }] }));
     render(<OverviewSection projectId="p1" />);
-    const chips = [...document.querySelectorAll('[data-stage]')].map((c) => c.getAttribute('data-stage'));
-    expect(chips).toEqual(['sources', 'product', 'build', 'deploy']);
-    expect(document.querySelector('[data-focus]')?.getAttribute('data-stage')).toBe('build');
-    expect(document.querySelector('[data-stage-detail]')?.textContent).toContain('build says so.');
+    expect(document.querySelector('[data-stage]')).toBeNull();
     expect(deliveryRead).not.toHaveBeenCalled();
-  });
-
-  it('draws the path from an older status and the delivery path until the server sends stages', async () => {
-    deliveryRead.mockResolvedValue({
-      steps: [
-        { id: 'product', state: 'done', reason: 'The product is described (revision 2).' },
-        { id: 'image', state: 'blocked', reason: 'The last build that passed published no chart.' },
-      ],
-    });
-    render(<OverviewSection projectId="p1" />);
-    // The status's own steps at once: Sources done, Documents the one to do now.
-    expect(document.querySelector('[data-stage="documents"]')?.getAttribute('data-stage-state')).toBe('current');
-    expect(document.querySelector('[data-stage="build"]')?.getAttribute('data-stage-state')).toBe('unknown');
-    // Then stages 5-9 from studio-environments, numbered as on the whole path.
-    await vi.waitFor(() => expect(document.querySelector('[data-stage="images"]')).toBeTruthy());
-    expect(document.querySelector('[data-stage="images"]')?.getAttribute('data-stage-state')).toBe('blocked');
-    expect(document.querySelector('[data-stage="images"]')?.textContent).toContain('7.');
-    expect(deliveryRead).toHaveBeenCalled();
   });
 
   it('shows a 503 as studio-mcp being down, not as an empty project', () => {

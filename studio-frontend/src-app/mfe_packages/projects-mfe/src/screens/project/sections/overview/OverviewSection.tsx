@@ -8,10 +8,9 @@
  *   1. ONE verdict — On track, At risk or Blocked — its reason in a phrase,
  *      "+N more below", and ONE primary action: the next step of the path
  *      (Open IDE once the path is done).
- *   2. The project's ONE path, sources to running product, as the shared
- *      `ProjectPath` draws it on Product and Releases too: the server's
- *      `stages`; from a server (or a kept status) without them, the old
- *      `path` and studio-environments' `GET /project-path` said as stages.
+ *   2. The project's ONE path, sources to running product: the Git kit's,
+ *      in the `project.overview.content` slot (activity-mfe `overviewPath`):
+ *      a Studio with no kits has no path to walk (2026-12-01).
  *   3. Needs attention: the signals behind the verdict, worst first, one
  *      sentence and one action a row; what the server could not read is
  *      named ("Not read: …"), never counted as nothing wrong.
@@ -26,7 +25,7 @@
  * studio-mcp is down: shown as an error, not as an empty project.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { apiRegistry, useApiQuery, useMfeBridge } from '@gears-frontx/react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
 import {
@@ -39,15 +38,7 @@ import {
   useScreenAvailability,
   useStudioEventRefresh,
 } from '@constructor-studio/mfe-shared';
-import {
-  ProjectPath,
-  joinStages,
-  stagesFromDelivery,
-  stagesFromStatus,
-  stagesOf,
-  type PathStage,
-} from '@constructor-studio/mfe-shared/path';
-import { ProjectDeliveryApiService, ProjectStatusApiService } from '../../../../api/ProjectStatusApiService';
+import { ProjectStatusApiService } from '../../../../api/ProjectStatusApiService';
 import { LEVEL_TONE, VERDICT_VARIANT, nextStep, routeFor, type ProjectStatus } from '../../../../model/projectStatus';
 import { useOverviewSectionTranslations } from '../../../../i18n';
 import styles from './OverviewSection.module.css';
@@ -92,32 +83,6 @@ export const OverviewSection: React.FC<{
   // or the path: read the status again (the shell's live channel, scoped to
   // the organization on screen), keeping the old answer on screen meanwhile.
   useStudioEventRefresh(isRunEnding, () => void read.refetch());
-  // The path's stages are the server's. A status without them (a server
-  // before them, or one kept before them and not yet computed again) says
-  // its own steps 1-6, and studio-environments says 5-9.
-  const serverStages = stagesOf(read.data?.stages);
-  const olderStatus = !!read.data && !serverStages;
-  const [delivery, setDelivery] = useState<PathStage[] | null>(null);
-  useEffect(() => {
-    if (!olderStatus) return;
-    let live = true;
-    apiRegistry
-      .getService(ProjectDeliveryApiService)
-      .path({ projectId })
-      .fetch({ staleTime: STATUS_FRESH_MS })
-      .then(
-        (p) => live && setDelivery(stagesOf(p.stages) ?? stagesFromDelivery(p.steps)),
-        () => live && setDelivery([])
-      );
-    return () => {
-      live = false;
-    };
-  }, [olderStatus, projectId]);
-  const fromStatus = stagesFromStatus(read.data?.path);
-  // As the server decides Product: a product that does not resolve is failed,
-  // whatever revision is saved.
-  const unresolved = fromStatus.filter((s) => s.id === 'product' && s.state === 'failed');
-  const stages = serverStages ?? joinStages(fromStatus, delivery ?? [], unresolved);
   const open = (route: string | null) => {
     if (route) openScreen(bridge, route);
   };
@@ -192,7 +157,6 @@ export const OverviewSection: React.FC<{
       />
       <StatusView
         status={read.data}
-        stages={stages}
         t={t}
         open={open}
         reach={reach}
@@ -207,7 +171,6 @@ OverviewSection.displayName = 'OverviewSection';
 
 function StatusView({
   status,
-  stages,
   t,
   open,
   reach,
@@ -215,8 +178,6 @@ function StatusView({
   onRefresh,
 }: {
   status: ProjectStatus;
-  /** The whole path, sources to running product. */
-  stages: PathStage[];
   t: Text;
   open: (route: string | null) => void;
   reach: Reach;
@@ -269,8 +230,6 @@ function StatusView({
           </Button>
         </div>
       </div>
-
-      <ProjectPath stages={stages} onOpen={(route) => open(route)} />
 
       <KitContentSlot name="project.overview.content" />
 
