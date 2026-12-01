@@ -22,6 +22,13 @@ js_escape() {
   [ -n "${STUDIO_OIDC_CLIENT_ID:-}" ] && echo "  OIDC_CLIENT_ID: \"$(js_escape "$STUDIO_OIDC_CLIENT_ID")\","
   [ -n "${STUDIO_DISCORD_URL:-}" ]    && echo "  DISCORD_URL: \"$(js_escape "$STUDIO_DISCORD_URL")\","
   [ -n "${STUDIO_EDITION:-}" ]       && echo "  EDITION: \"$(js_escape "$STUDIO_EDITION")\","
+  # The backend opens an IDE only in Construct Browser (studio_session/device.rs):
+  # the same STUDIO_IDE_REQUIRES_CONSTRUCT, so the portal offers no Open IDE
+  # that the backend would refuse.
+  case "$(printf '%s' "${STUDIO_IDE_REQUIRES_CONSTRUCT:-}" | tr 'A-Z' 'a-z')" in
+    ''|false|0) ;;
+    *) echo "  IDE_REQUIRES_CONSTRUCT: \"true\"," ;;
+  esac
   # The realm brokers the Constructor IdP: any value but empty, false or 0
   # turns the sign-in button on. Compose passes the broker's issuer, which is
   # empty exactly when its keycloak-constructor-idp job switches the broker off.

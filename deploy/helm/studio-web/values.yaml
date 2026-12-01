@@ -405,7 +405,8 @@ backend:
     enabled: false
     # Open an IDE only from Construct Browser, which adds `Construct/<version>`
     # to its User-Agent: any other browser gets 403 DEVICE_NOT_TRUSTED on the
-    # launch and on every request through the IDE proxy. Off by default and
+    # launch and on every request through the IDE proxy, and the portal shows
+    # Open IDE disabled there (docs/glasshouse/construct-browser.md). Off by default and
     # NOT implied by `kits.edition: glasshouse`: turn it on for a Glasshouse
     # demo. Demo-grade only, a User-Agent is spoofable (studio_session/device.rs).
     requireConstructBrowser: false

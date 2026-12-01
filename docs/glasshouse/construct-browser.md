@@ -1,0 +1,116 @@
+# Glasshouse: the IDE only in Construct Browser
+
+A Glasshouse deployment can open an IDE only in Construct Browser
+(github.com/constructorfabric/construct), whose Glasshouse panel adds
+`Construct/<version>` to its User-Agent. This page says what Studio checks,
+where, and whether Construct's panel sends the token on every request the
+check reads. It is a demo-grade check: a User-Agent is spoofable, so it keeps
+honest people in the right browser and proves nothing about the device
+(`studio-backend/src/studio_session/device.rs`).
+
+## Turning it on
+
+One setting, read by the backend and the portal both:
+
+| Where | Setting |
+|---|---|
+| Helm | `backend.sessions.requireConstructBrowser: true` (renders `STUDIO_IDE_REQUIRES_CONSTRUCT` into the backend and the frontend Deployments) |
+| Compose | `STUDIO_IDE_REQUIRES_CONSTRUCT=true` (backend and frontend services) |
+
+Off by default, and not implied by the `glasshouse` edition.
+
+## What Studio checks
+
+- **Backend** (the decision). `POST /studio-session/v1/sessions` and every
+  request through the IDE proxy `/studio-session/v1/ide/{id}/…` — the page,
+  each asset, Theia's webviews (they share the IDE's origin,
+  `THEIA_WEBVIEW_EXTERNAL_ENDPOINT={{hostname}}`) and the WebSocket upgrade —
+  answer 403 `DEVICE_NOT_TRUSTED` without the `Construct/<version>` token
+  (`proxy.rs`, `rest.rs`). Demo B runs the Kubernetes driver, so every IDE
+  request passes this proxy. A Docker (Loopback) session is opened directly
+  on its host port and is checked only at launch; the single-host demo is not
+  a target.
+- **Portal** (so nobody clicks into a refusal). The frontend's `env.js` carries
+  `IDE_REQUIRES_CONSTRUCT` (`studio-frontend/docker/10-runtime-env.sh`). Where
+  it is on and `navigator.userAgent` lacks the token
+  (`src-app/app/config/constructBrowser.ts`):
+  - the shell publishes the IDE route as refused
+    (`refused: {"/space": "construct_browser"}` in the screens-available
+    shared property, `src-app/app/layout/AvailableScreens.tsx`), and Project ›
+    Overview shows Open IDE disabled with "Open this in Construct Browser to
+    use the IDE." (`projects-mfe/.../overview/OverviewSection.tsx`);
+  - opening the IDE screen anyway (a link, the URL) asks the backend nothing
+    and shows the same reason (`editorSessionEffects.ts`, failure `device`).
+
+## Does Construct's panel send the token everywhere?
+
+Read from `constructorfabric/construct` `main` at 40dc801 (2026-12-01), via
+`gh api`; nothing there was changed.
+
+How the panel sets it (`app/src/browser-view.ts`, `BrowserPage.session()` and
+`create()`; the Glasshouse page passes
+`userAgent: (base) => glasshouseUserAgent(base, app.getVersion())`,
+`app/src/glasshouse-view.ts`):
+
+```ts
+const ses = session.fromPartition(this.options.partition);   // 'persist:glasshouse'
+ses.setUserAgent(this.options.userAgent(ses.getUserAgent()));
+...
+contents.setUserAgent(ses.getUserAgent());
+```
+
+`glasshouseUserAgent` (`app/src/glasshouse.ts`) is the Chromium UA with the
+`Electron/…` and app tokens removed and ` Construct/<version>` appended last —
+exactly the token `device.rs` and `constructBrowser.ts` look for.
+
+So the token is set **twice, to the same string**: on the panel's own
+session (`session.setUserAgent`, the network context's default: every request
+of that partition) and on the page (`webContents.setUserAgent`, the frame
+override, which `navigator.userAgent` also reports).
+
+| Request from the panel | Carries `Construct/` | Evidence |
+|---|---|---|
+| Top-level page, navigations, redirects | yes | Construct e2e `app/tests/glasshouse.spec.ts` ("every request of the page, and of what it opens, names Construct and keeps Chrome"): `/` |
+| `fetch`/XHR from the page | yes | same test: `/from-script` |
+| iframe document and its `fetch` | yes | same test: `/frame`, `/from-frame` (the IDE is an iframe in the portal; Theia's webviews are iframes in it) |
+| Dedicated worker script and its `fetch` | yes | same test: `/worker.js`, `/from-worker` |
+| `navigator.userAgent` in page and worker | yes | same test (what the portal reads) |
+| `window.open` / target=_blank | yes | `setWindowOpenHandler` loads it in the same panel, same session |
+| WebSocket upgrade | yes by construction, **not tested** | Chromium sends the handshake's User-Agent from the frame's override or, without one, the session's; both are the Construct string here. No case in `glasshouse-site.ts` opens a WebSocket |
+| Service worker | yes by construction, not tested | runs on the partition's session, whose default is the Construct string |
+| `Sec-CH-UA` client hints | no `Construct` brand (asserted by the same test) | Studio reads only `User-Agent`, so this does not matter |
+
+Two limits that are Construct's by design, not gaps: only the **Glasshouse
+panel** sends the token — Construct's link panel and its own app window do
+not (`panelUserAgent` without the suffix, `app/src/link-panel.ts`) — so the
+portal must be opened in the Glasshouse panel (`CONSTRUCT_GLASSHOUSE_URL`
+start address or the panel's address bar). And Construct's mobile app has its
+own WebView User-Agent (`mobile/feature/glasshouse/.../GlasshouseUserAgent.kt`),
+not reviewed here.
+
+### What to change in Construct
+
+Nothing is needed for coverage: session plus page User-Agent covers iframes,
+fetch/XHR, workers and, by construction, WebSockets. One thing is worth
+adding so the WebSocket case stays true across Electron upgrades:
+
+- `app/tests/glasshouse-site.ts`: accept a WebSocket upgrade on `/ws` and
+  record its `user-agent` like the other hits; open `new WebSocket(...)` from
+  the page (and from the iframe) in the served HTML.
+- `app/tests/glasshouse.spec.ts`: add `/ws` (and `/ws-from-frame`) to the
+  expected paths, so the existing loop asserts `Construct/<version>` on the
+  handshake.
+
+If such a test ever shows a WebSocket without the token (a Chromium change
+that drops the override for WebSockets), the fix in Construct is to stamp the
+header per request on the panel's session:
+`ses.webRequest.onBeforeSendHeaders((d, cb) => cb({ requestHeaders: { ...d.requestHeaders, 'User-Agent': ses.getUserAgent() } }))`
+— Electron's `webRequest` sees WebSocket handshakes (`resourceType`
+`webSocket`). Until then that would only duplicate what the session does.
+
+## What is not checked yet
+
+- No run in Construct Browser against a stand with the check on: the
+  coverage above is read from Construct's code and tests, the portal side is
+  unit-tested only.
+- The WebSocket row rests on Chromium's behaviour, not on a Construct test.

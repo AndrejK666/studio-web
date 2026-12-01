@@ -38,6 +38,7 @@ import {
   type StudioRunState,
 } from '@constructor-studio/mfe-shared';
 import { StudioSessionApiService, type StudioSession } from '@/app/api';
+import { ideRefusedHere } from '@/app/config/constructBrowser';
 import { shellPort } from '@/app/ports/shellPorts';
 import type { EditorChannel, EditorOpen, EditorRuntime, EditorTheme } from '@/app/ports/editorPort';
 import { liveChannel } from '@/app/live/liveChannel';
@@ -312,6 +313,8 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     retrying: boolean,
     superseded: () => boolean
   ): Promise<Launched | null> => {
+    // The backend would refuse this browser (`DEVICE_NOT_TRUSTED`): say so without asking it.
+    if (ideRefusedHere()) return { ready: false, failure: { kind: 'device' } };
     const cursor = await readCursor(events(), 'editor-session');
     let read: Awaited<ReturnType<typeof readSources>>;
     try {

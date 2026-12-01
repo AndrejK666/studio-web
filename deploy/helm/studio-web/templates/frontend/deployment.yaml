@@ -50,6 +50,10 @@ spec:
             # the backend runs it (backend.kits.edition).
             - name: STUDIO_EDITION
               value: {{ .Values.backend.kits.edition | default "studio" | quote }}
+            # The portal disables Open IDE outside Construct Browser where the
+            # backend refuses it (backend.sessions.requireConstructBrowser).
+            - name: STUDIO_IDE_REQUIRES_CONSTRUCT
+              value: {{ .Values.backend.sessions.requireConstructBrowser | default false | quote }}
             {{- if .Values.frontend.discordUrl }}
             - name: STUDIO_DISCORD_URL
               value: {{ .Values.frontend.discordUrl | quote }}

@@ -20,7 +20,9 @@
  * button rather than a dead one (`routeFor`), and neither does a kit's tab
  * where that kit is not installed for the project (`useScreenAvailability`:
  * Specs, Activity, the Project domain model, Issues, Product, Releases are
- * kits' screens). The status is read again when a background run ends
+ * kits' screens). Where the deployment opens an IDE only in Construct
+ * Browser and this is another browser (`refusal`), Open IDE is shown
+ * disabled with the reason. The status is read again when a background run ends
  * (studio-events). A 503 is the server saying
  * studio-mcp is down: shown as an error, not as an empty project.
  */
@@ -157,6 +159,7 @@ export const OverviewSection: React.FC<{
         t={t}
         open={open}
         reach={reach}
+        ideRefused={availability.refusal(routeFor('ide')) !== null}
         refreshing={read.isFetching}
         onRefresh={() => void read.refetch()}
       />
@@ -171,6 +174,7 @@ function StatusView({
   t,
   open,
   reach,
+  ideRefused,
   refreshing,
   onRefresh,
 }: {
@@ -178,12 +182,26 @@ function StatusView({
   t: Text;
   open: (route: string | null) => void;
   reach: Reach;
+  /** The deployment opens an IDE only in Construct Browser and this is another browser. */
+  ideRefused: boolean;
   refreshing: boolean;
   onRefresh: () => void;
 }) {
   const next = nextStep(status);
   const ide = reach('ide');
   const nextRoute = next ? reach(next.tab, next.step, next.kit) : null;
+  // Refused here: shown disabled with the reason, rather than a button the backend fails after the click.
+  const openIde = (variant?: 'outline') => (
+    <Button
+      variant={variant}
+      data-open-ide
+      disabled={ideRefused}
+      title={ideRefused ? t('open_ide_construct_browser') : undefined}
+      onClick={() => open(ide)}
+    >
+      {t('open_ide')}
+    </Button>
+  );
   return (
     <div className={styles.section} data-project-overview>
       <div className={styles.head}>
@@ -204,17 +222,9 @@ function StatusView({
               {next.action}
             </Button>
           ) : (
-            ide && (
-              <Button data-open-ide onClick={() => open(ide)}>
-                {t('open_ide')}
-              </Button>
-            )
+            ide && openIde()
           )}
-          {next && nextRoute && ide && (
-            <Button variant="outline" data-open-ide onClick={() => open(ide)}>
-              {t('open_ide')}
-            </Button>
-          )}
+          {next && nextRoute && ide && openIde('outline')}
           <Button
             variant="ghost"
             size="sm"
@@ -227,6 +237,11 @@ function StatusView({
           </Button>
         </div>
       </div>
+      {ide && ideRefused && (
+        <p className={styles.muted} data-ide-refused="construct_browser">
+          {t('open_ide_construct_browser')}
+        </p>
+      )}
 
       <KitContentSlot name="project.overview.content" />
 

@@ -126,6 +126,28 @@ describe('OverviewSection', () => {
     expect(screen.getAllByRole('button', { name: 'open_ide' })).toHaveLength(1);
   });
 
+  it('shows Open IDE disabled, with the reason, where this browser may not open an IDE', () => {
+    available.value = {
+      routes: ['/projects/overview', '/projects/specs', '/space'],
+      kits: null,
+      refused: { '/space': 'construct_browser' },
+    };
+    render(<OverviewSection projectId="p1" />);
+    const button = screen.getByRole('button', { name: 'open_ide' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe('open_ide_construct_browser');
+    expect(document.querySelector('[data-ide-refused]')?.textContent).toBe('open_ide_construct_browser');
+    fireEvent.click(button);
+    expect(openScreen).not.toHaveBeenCalled();
+  });
+
+  it('keeps Open IDE enabled and says nothing where nothing is refused', () => {
+    available.value = { routes: ['/projects/overview', '/projects/specs', '/space'], kits: null };
+    render(<OverviewSection projectId="p1" />);
+    expect((screen.getByRole('button', { name: 'open_ide' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(document.querySelector('[data-ide-refused]')).toBeNull();
+  });
+
   it('lists the signals with an action only where this portal has the screen', () => {
     render(<OverviewSection projectId="p1" />);
     expect(document.querySelector('[data-attention="build"]')).toBeTruthy();

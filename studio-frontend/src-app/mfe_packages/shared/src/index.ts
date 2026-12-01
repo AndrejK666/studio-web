@@ -20,10 +20,12 @@ export {
   kitAvailable,
   typeAvailable,
   routeAvailable,
+  routeRefusal,
   shellTabsOf,
   useScreenAvailability,
   type AvailableScreens,
   type ScreenAvailability,
+  type ScreenRefusal,
   type ShellTab,
 } from './host/screens';
 export { STUDIO_MFE_ENTRY_IFRAME } from './host/hostTypes';

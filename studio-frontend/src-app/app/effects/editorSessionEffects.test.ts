@@ -622,6 +622,36 @@ describe('createEditorSession', () => {
     expect(published()).toEqual([]);
   });
 
+  describe('where the deployment opens an IDE only in Construct Browser', () => {
+    afterEach(() => {
+      delete window.__STUDIO_ENV__;
+      vi.restoreAllMocks();
+    });
+
+    it('asks nothing of the backend from another browser and says which browser to use', async () => {
+      window.__STUDIO_ENV__ = { IDE_REQUIRES_CONSTRUCT: 'true' };
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36');
+      const h = harness();
+
+      h.open();
+      await vi.waitFor(() => expect(h.state().phase).toBe('failed'));
+      expect(h.state().failure).toEqual({ kind: 'device' });
+      expect(h.launch).not.toHaveBeenCalled();
+      expect(published()).toEqual([]);
+    });
+
+    it('launches from Construct Browser', async () => {
+      window.__STUDIO_ENV__ = { IDE_REQUIRES_CONSTRUCT: 'true' };
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 Chrome/131.0.0.0 Construct/0.4.2');
+      const h = harness();
+      h.launch.mockResolvedValue(session('running'));
+
+      h.open();
+      await vi.waitFor(() => expect(published()).toEqual([ADDRESS]));
+      expect(h.launch).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('launches nothing when the sources cannot be read', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const h = harness();
