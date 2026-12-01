@@ -55,7 +55,7 @@ export function MfeScreenContainer() {
       ) : status === 'ready' && app.mfeRegistry ? (
         <>
           {/* Kits' panels for the screen on display (slot screen.panels), e.g. on Project › Overview. */}
-          <KitSlot slot={SHELL_SLOTS.screenPanels} direction="column" className="shrink-0 px-6 pt-4" />
+          <KitSlot slot={SHELL_SLOTS.screenPanels} direction="column" className="shrink-0 px-4 pt-4 min-[900px]:px-6" />
           {/* Over the editor only: Reload, Stop, the desktop hand-off. */}
           <EditorBar />
           <div className="relative min-h-0 flex-1">

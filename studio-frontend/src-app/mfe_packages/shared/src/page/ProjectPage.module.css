@@ -63,6 +63,14 @@
   padding: var(--space-6);
 }
 
+/* A phone (the shell's narrow layout, under 900px): the 16px gutter the
+   header's inset takes there too (`--page-header-inset`, globals.css). */
+@media (max-width: 899.98px) {
+  .body {
+    padding: var(--space-4);
+  }
+}
+
 .loading {
   display: flex;
   flex-direction: column;

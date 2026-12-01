@@ -462,3 +462,32 @@
   max-width: calc(100vw - 3rem);
   box-shadow: 0 10px 40px color-mix(in oklab, var(--foreground) 25%, transparent);
 }
+
+/* A phone (under NARROW_VIEWPORT_PX, `useNarrowViewport.ts`): a 16px gutter,
+   the screen's name takes what the actions leave and truncates, and what a
+   finger hits is 2.5rem tall — the drawer's rows too, which a pointer on a
+   desktop needs no taller than 2rem. */
+@media (max-width: 899.98px) {
+  .screenBar {
+    gap: var(--space-2);
+    padding-inline: var(--space-4);
+  }
+
+  .screenTitle {
+    flex: 1;
+  }
+
+  .screenActions {
+    flex-wrap: nowrap;
+  }
+
+  .iconButton {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+
+  .drawer .link,
+  .drawer .subLink {
+    height: 2.5rem;
+  }
+}

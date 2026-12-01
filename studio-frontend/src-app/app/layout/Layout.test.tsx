@@ -29,7 +29,8 @@ vi.mock('./OrganizationAccessGate', () => ({
   useHasNoOrganization: () => noOrganization.value,
 }));
 
-vi.mock('@/app/preferences/shellLayout', () => ({
+vi.mock('@/app/preferences/shellLayout', async (importOriginal) => ({
+  shownLayout: (await importOriginal<typeof import('@/app/preferences/shellLayout')>()).shownLayout,
   useShellLayout: () => [shell.layout, vi.fn()],
   useSidebarCollapsed: () => [shell.collapsed, vi.fn()],
 }));
@@ -84,6 +85,23 @@ describe('Layout', () => {
     expect(screen.queryByTestId('mounted-screen')).toBeNull();
     expect(screen.queryByTestId('kit-dock')).toBeNull();
     expect(screen.getByTestId('access-gate')).toBeTruthy();
+  });
+
+  // A phone: the top bar's path and buttons do not fit, the drawer does.
+  it('draws the sidebar as a drawer under 900px even where the top bar was chosen', () => {
+    shell.narrow = true;
+    renderLayout();
+    expect(screen.queryByTestId('top-bar')).toBeNull();
+    expect(screen.queryByTestId('level-tabs')).toBeNull();
+    expect(screen.getByTestId('sidebar').getAttribute('data-narrow')).toBe('true');
+    expect(screen.getByTestId('screen-bar')).toBeTruthy();
+    expect(screen.getByTestId('mounted-screen')).toBeTruthy();
+  });
+
+  it('keeps the top bar on a wide window where it was chosen', () => {
+    renderLayout();
+    expect(screen.getByTestId('top-bar')).toBeTruthy();
+    expect(screen.queryByTestId('sidebar')).toBeNull();
   });
 
   describe('the sidebar layout', () => {
