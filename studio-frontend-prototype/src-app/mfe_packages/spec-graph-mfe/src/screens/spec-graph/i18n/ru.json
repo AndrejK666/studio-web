@@ -20,6 +20,7 @@
   "group_count": "×{count}",
   "group_advisory": "Рекомендация: {note}.",
   "group_line": "строка {line}",
+  "group_this": "этот документ",
   "group_more": "и ещё {count}",
   "suggestion": "Предлагаемая замена",
   "confirm": "Реальная",

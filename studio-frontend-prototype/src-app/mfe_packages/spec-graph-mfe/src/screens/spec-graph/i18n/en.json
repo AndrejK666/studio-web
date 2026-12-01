@@ -20,6 +20,7 @@
   "group_count": "×{count}",
   "group_advisory": "Advisory: {note}.",
   "group_line": "line {line}",
+  "group_this": "this document",
   "group_more": "and {count} more",
   "suggestion": "Suggested replacement",
   "confirm": "Real",

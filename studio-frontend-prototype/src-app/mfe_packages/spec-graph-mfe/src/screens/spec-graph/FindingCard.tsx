@@ -161,10 +161,13 @@ export const FindingGroup: React.FC<{
   const advisory = /\s*\(advisory: ([^)]*)\)\s*$/;
   const note = advisory.exec(first.message)?.[1];
   const messages = new Set(items.map((x) => x.finding.message.replace(advisory, '')));
-  const where = (x: { path: string | null; finding: Finding }) =>
-    x.path === path && x.finding.anchor.line_start != null
-      ? t('group_line', { line: x.finding.anchor.line_start })
-      : place(x.path, x.finding.anchor);
+  // a finding about a whole document (no quote, line 1 at most) is named by the document, not a line
+  const where = (x: { path: string | null; finding: Finding }) => {
+    const a = x.finding.anchor;
+    const whole = !a.quote && (a.line_start ?? 0) <= 1;
+    if (x.path === path) return whole ? t('group_this') : t('group_line', { line: a.line_start ?? 0 });
+    return whole ? (x.path ?? '') : place(x.path, a);
+  };
   return (
     <div className={styles.finding} data-gate={gate} data-group="yes">
       <button type="button" className={styles.groupHead} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
