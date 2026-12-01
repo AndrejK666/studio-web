@@ -5,6 +5,7 @@
 // @cpt-dod:cpt-studiofrontend-dod-connection-list-glyph:p1
 import {
   Bot,
+  Coffee,
   GitBranch,
   Github,
   Gitlab,
@@ -28,6 +29,8 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   gitlab: Gitlab,
   // lucide has no Bitbucket mark; a repository glyph is the honest stand-in.
   bitbucket: GitBranch,
+  // Nor a Gitea one; its mark is a cup of tea.
+  gitea: Coffee,
   anthropic: Sparkles,
   openai: Bot,
   // A model gateway (Token Factory) is an AI provider too.

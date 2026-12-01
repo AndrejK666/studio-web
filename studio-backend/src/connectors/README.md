@@ -89,4 +89,5 @@ driver's rule is `Registry`: any public host, and over plain `http://` only
 the exact `host:port` a local stand lists in `STUDIO_PLAIN_HTTP_REGISTRIES`
 (its anonymous registry beside a kind cluster,
 [docs/glasshouse/run.md](../../../docs/glasshouse/run.md) "Local"); unset
-everywhere else.
+everywhere else. The Gitea driver's (`gitea.rs`) is `GitHost`: the same,
+with the stand's Gitea listed in `STUDIO_PLAIN_HTTP_GIT_HOSTS`.

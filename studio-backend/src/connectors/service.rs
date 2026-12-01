@@ -2869,6 +2869,7 @@ mod base_url_rule_tests {
     use super::{address_change_needs_token, resolve_base_url};
     use crate::connectors::bitbucket::BitbucketDriver;
     use crate::connectors::driver::ConnectorDriver;
+    use crate::connectors::gitea::GiteaDriver;
     use crate::connectors::github::GitHubDriver;
     use crate::connectors::gitlab::GitLabDriver;
 
@@ -2881,6 +2882,7 @@ mod base_url_rule_tests {
             Box::new(GitHubDriver::new(http())),
             Box::new(GitLabDriver::new(http())),
             Box::new(BitbucketDriver::new(http())),
+            Box::new(GiteaDriver::new(http())),
         ]
     }
 
@@ -2996,12 +2998,33 @@ mod base_url_rule_tests {
             Box::new(GitHubDriver::new(http())) as Box<dyn ConnectorDriver>,
             Box::new(GitLabDriver::new(http())),
             Box::new(BitbucketDriver::new(http())),
+            Box::new(GiteaDriver::new(http())),
         ] {
             assert!(
                 resolve_base_url(driver.as_ref(), Some("https://git.constr.dev")).is_ok(),
                 "{} refused a self-hosted installation",
                 driver.provider()
             );
+        }
+    }
+
+    /// A Gitea is the installation's own: any public host, its default
+    /// passes, and plain http only where a stand lists it (never here, where
+    /// `STUDIO_PLAIN_HTTP_GIT_HOSTS` is unset).
+    #[test]
+    fn a_gitea_connection_is_self_hosted_and_never_plain_http_unlisted() {
+        let driver = GiteaDriver::new(http());
+        assert_eq!(
+            resolve_base_url(&driver, None).unwrap(),
+            "https://gitea.com"
+        );
+        assert!(resolve_base_url(&driver, Some("https://git.corp.example")).is_ok());
+        for bad in [
+            "http://glasshouse-gitea:3000",
+            "https://localhost:3000",
+            "https://10.0.0.5",
+        ] {
+            assert!(resolve_base_url(&driver, Some(bad)).is_err(), "{bad}");
         }
     }
 }

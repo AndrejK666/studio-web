@@ -8,6 +8,8 @@
 #   bash scripts/glasshouse/local-cluster.sh status
 #   bash scripts/glasshouse/local-cluster.sh kubeconfig   # the deployer's kubeconfig (Studio's connection)
 #   bash scripts/glasshouse/local-cluster.sh down      # delete the cluster and the registry
+#   bash scripts/glasshouse/local-cluster.sh gitea up|status|down [--purge]
+#                                                      # the company's Git alone (up runs it too)
 #
 # What `up` makes (idempotent; run it again after a reboot or a change):
 #   * kind cluster `glasshouse` (one node, pinned kind and node image), its
@@ -28,6 +30,17 @@
 #   * the stand's BuildKit and builder images (the pinned ones plus the plain-
 #     http registry setting, scripts/glasshouse/local/), pushed to the local
 #     registry by digest;
+#   * Gitea, the installation's Git (the "company main" repositories a vendor
+#     snapshot lands in, docs/glasshouse-plan.md "Decision: Studio does not
+#     host Git"): container `glasshouse-gitea` (pinned rootless image, data in
+#     the docker volumes glasshouse-gitea-data/-config) on the kind network as
+#     http://glasshouse-gitea:3000 (the backend and the cluster's pods) and on
+#     the host as http://127.0.0.1:$GITEA_PORT (a browser); installed locked,
+#     sign-up off, an administrator with a generated password, the
+#     organization `glasshouse`, and an access token for Studio's connection,
+#     all in $STATE/gitea.env (mode 600; nothing secret is printed). Plain
+#     http: STUDIO_PLAIN_HTTP_GIT_HOSTS lets a `gitea` connection name exactly
+#     that address on this stand (connectors/url_guard.rs);
 #   * $STATE/stand.env: the variables docker-compose.glasshouse-local.yml and
 #     local-setup.sh read.
 #
@@ -57,6 +70,8 @@
 #                             or a local `docker build --target builder -f
 #                             studio-backend/Dockerfile studio-backend`)
 #   GLASSHOUSE_SKIP_IMAGES=1  do not (re)make the stand's BuildKit/builder images
+#   GLASSHOUSE_GITEA_PORT     host port of Gitea (default 3300)
+#   GLASSHOUSE_SKIP_GITEA=1   `up` leaves Gitea alone
 set -euo pipefail
 
 # Git Bash: paths handed to Windows programs (kubectl.exe, helm.exe, docker)
@@ -81,6 +96,16 @@ REGISTRY_IMAGE=registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55c
 TRAEFIK_CHART_VERSION=42.4.0
 # The BuildKit build.rs runs by default (STUDIO_BUILDKIT_IMAGE unset).
 BUILDKIT_BASE=moby/buildkit:v0.20.0-rootless@sha256:fb1eebae6d812e6ac49e95e23155120b7242b790588081404693ddac32385328
+
+# Gitea 28.4.0, rootless (runs as uid 1000, no s6, no ssh server needed).
+GITEA_IMAGE=gitea/gitea:28.4.0-rootless@sha256:15ab7fadb44981a2b781f40c712cad07066197f395100ea1c6326e14e5bb073a
+GITEA_PORT=${GLASSHOUSE_GITEA_PORT:-3300}
+GITEA_NAME=glasshouse-gitea
+GITEA_IN=$GITEA_NAME:3000             # the name the backend and the cluster's pods use
+GITEA_HOST=127.0.0.1:$GITEA_PORT      # the same Gitea from the host
+GITEA_ORG=glasshouse
+GITEA_ADMIN=glasshouse-admin
+GITEA_ENV=$STATE/gitea.env
 
 REGISTRY_NAME=kind-registry
 REGISTRY_IN=kind-registry:5000          # the name everything in the cluster and the backend use
@@ -295,6 +320,119 @@ USER ${user:-1000}")
   echo "$BUILDER_REF"
 }
 
+# --- Gitea: the installation's Git -------------------------------------------
+
+gitea_api() { # METHOD PATH [BODY]: the body; fails on a non-2xx answer
+  local args=(-fsS -X "$1" -H "Authorization: token $GITEA_TOKEN" -H 'accept: application/json')
+  [ -n "${3:-}" ] && args+=(-H 'content-type: application/json' --data-binary "$3")
+  curl "${args[@]}" "http://$GITEA_HOST/api/v1$2"
+}
+
+gitea_cli() { dexec -u 1000 "$GITEA_NAME" gitea "$@"; }
+
+random_secret() { head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32; }
+
+up_gitea() {
+  say "Gitea $GITEA_NAME (http://$GITEA_IN in the cluster, http://$GITEA_HOST on the host)"
+  docker network inspect "$KIND_NETWORK" >/dev/null 2>&1 || die "no docker network $KIND_NETWORK: run 'up' first"
+  if [ "$(docker inspect -f '{{.State.Running}}' "$GITEA_NAME" 2>/dev/null || true)" != true ]; then
+    docker rm -f "$GITEA_NAME" >/dev/null 2>&1 || true
+    # Locked install on SQLite; ROOT_URL is the host's address (a browser's
+    # links), while Studio builds its clone URLs from its connection's own
+    # address, http://$GITEA_IN.
+    docker run -d --restart=always --name "$GITEA_NAME" --network "$KIND_NETWORK" \
+      -p "$GITEA_HOST:3000" \
+      -v glasshouse-gitea-data:/var/lib/gitea -v glasshouse-gitea-config:/etc/gitea \
+      -e GITEA__security__INSTALL_LOCK=true \
+      -e GITEA__database__DB_TYPE=sqlite3 \
+      -e GITEA__server__HTTP_PORT=3000 \
+      -e "GITEA__server__ROOT_URL=http://$GITEA_HOST/" \
+      -e GITEA__server__DISABLE_SSH=true \
+      -e GITEA__server__START_SSH_SERVER=false \
+      -e GITEA__service__DISABLE_REGISTRATION=true \
+      -e GITEA__service__REQUIRE_SIGNIN_VIEW=true \
+      -e GITEA__repository__DEFAULT_BRANCH=main \
+      -e GITEA__log__LEVEL=Warn \
+      "$GITEA_IMAGE" >/dev/null
+  fi
+  local _
+  for _ in $(seq 1 60); do
+    curl -fsS "http://$GITEA_HOST/api/healthz" >/dev/null 2>&1 && break
+    sleep 2
+  done
+  curl -fsS "http://$GITEA_HOST/api/healthz" >/dev/null || die "Gitea does not answer on $GITEA_HOST (docker logs $GITEA_NAME)"
+
+  # What an earlier `up` wrote, when its token still answers.
+  GITEA_TOKEN=""
+  local password=""
+  if [ -f "$GITEA_ENV" ]; then
+    GITEA_TOKEN=$(sed -n 's/^GITEA_TOKEN=//p' "$GITEA_ENV")
+    password=$(sed -n 's/^GITEA_ADMIN_PASSWORD=//p' "$GITEA_ENV")
+    if [ -n "$GITEA_TOKEN" ] && ! gitea_api GET /user >/dev/null 2>&1; then
+      echo "the token in $GITEA_ENV no longer answers: making a new one"
+      GITEA_TOKEN=""
+    fi
+  fi
+  if [ -z "$GITEA_TOKEN" ]; then
+    [ -n "$password" ] || password=$(random_secret)
+    if gitea_cli admin user list --admin 2>/dev/null | awk 'NR > 1 {print $2}' | grep -qx "$GITEA_ADMIN"; then
+      # Its password is no longer known here: set the one written below.
+      dexec -u 1000 -e "P=$password" "$GITEA_NAME" sh -c \
+        "gitea admin user change-password --username '$GITEA_ADMIN' --password \"\$P\" --must-change-password=false" >/dev/null
+    else
+      dexec -u 1000 -e "P=$password" "$GITEA_NAME" sh -c \
+        "gitea admin user create --admin --username '$GITEA_ADMIN' --email '$GITEA_ADMIN@glasshouse.example' --password \"\$P\" --must-change-password=false" >/dev/null
+    fi
+    # Studio's connection: repositories and organizations, written; whose
+    # it is (GET /user). A new name each time, so a lost one is never reused.
+    GITEA_TOKEN=$(gitea_cli admin user generate-access-token --username "$GITEA_ADMIN" \
+      --token-name "studio-$(date +%Y%m%d%H%M%S)" \
+      --scopes write:repository,write:organization,read:user --raw 2>/dev/null | tr -d '\r\n')
+    [ -n "$GITEA_TOKEN" ] || die "Gitea made no access token (docker logs $GITEA_NAME)"
+  fi
+  # The organization the company's repositories live in.
+  if ! gitea_api GET "/orgs/$GITEA_ORG" >/dev/null 2>&1; then
+    gitea_api POST /orgs "{\"username\":\"$GITEA_ORG\",\"visibility\":\"private\",\"full_name\":\"Glasshouse\"}" >/dev/null
+  fi
+  umask 077
+  cat >"$GITEA_ENV" <<EOF
+# Written by scripts/glasshouse/local-cluster.sh (gitea up). Secret: keep it here.
+# The installation's Git; local-setup.sh makes the organization's Gitea
+# connection from it.
+GITEA_URL=http://$GITEA_IN
+GITEA_HOST_URL=http://$GITEA_HOST
+GITEA_ORG=$GITEA_ORG
+GITEA_ADMIN_USER=$GITEA_ADMIN
+GITEA_ADMIN_PASSWORD=$password
+GITEA_TOKEN=$GITEA_TOKEN
+EOF
+  echo "Gitea: organization $GITEA_ORG, administrator $GITEA_ADMIN; password and token in $GITEA_ENV"
+}
+
+down_gitea() {
+  say "removing Gitea $GITEA_NAME"
+  docker rm -f "$GITEA_NAME" >/dev/null 2>&1 || true
+  if [ "${1:-}" = --purge ]; then
+    docker volume rm glasshouse-gitea-data glasshouse-gitea-config >/dev/null 2>&1 || true
+    rm -f "$GITEA_ENV"
+    echo "its data and $GITEA_ENV are gone"
+  else
+    echo "its data stays in the volumes glasshouse-gitea-data/-config (gitea down --purge drops them)"
+  fi
+}
+
+status_gitea() {
+  say "gitea"
+  docker ps -a --filter "name=^$GITEA_NAME\$" --format '{{.Names}} {{.Status}} {{.Ports}}'
+  if curl -fsS -o /dev/null "http://$GITEA_HOST/api/healthz"; then
+    echo "Gitea answers on http://$GITEA_HOST (http://$GITEA_IN on the kind network)"
+  else
+    echo "(Gitea does not answer on $GITEA_HOST)"
+  fi
+  [ -f "$GITEA_ENV" ] && echo "connection details: $GITEA_ENV"
+  return 0
+}
+
 write_env() {
   umask 077
   cat >"$STAND_ENV" <<EOF
@@ -307,6 +445,7 @@ GLASSHOUSE_REGISTRY_URL=http://$REGISTRY_IN
 GLASSHOUSE_REGISTRY_PREFIX=$REGISTRY_IN/glasshouse
 GLASSHOUSE_INGRESS='http://<host>.localhost:$INGRESS_PORT'
 STUDIO_PLAIN_HTTP_REGISTRIES=$REGISTRY_IN
+STUDIO_PLAIN_HTTP_GIT_HOSTS=$GITEA_IN
 STUDIO_BUILDKIT_IMAGE=$BUILDKIT_REF
 STUDIO_BUILDER_IMAGE=$BUILDER_REF
 EOF
@@ -324,6 +463,7 @@ cmd_up() {
   check_storage
   up_bootstrap
   up_images
+  if [ "${GLASSHOUSE_SKIP_GITEA:-}" != 1 ]; then up_gitea; fi
   write_env
   cat <<EOF
 
@@ -349,6 +489,7 @@ cmd_status() {
   say "backend on the kind network?"
   docker network inspect "$KIND_NETWORK" -f '{{range .Containers}}{{.Name}} {{end}}'
   echo
+  status_gitea
   [ -f "$STAND_ENV" ] && { say "stand env ($STAND_ENV)"; cat "$STAND_ENV"; }
   return 0
 }
@@ -366,6 +507,7 @@ cmd_down() {
   fi
   say "removing registry $REGISTRY_NAME"
   docker rm -f "$REGISTRY_NAME" >/dev/null 2>&1 || true
+  down_gitea
   rm -f "$KCFG" "$DEPLOYER_KCFG" "$STAND_ENV"
   echo "the compose stand keeps running; drop docker-compose.glasshouse-local.yml from its -f list (the kind network is gone)"
 }
@@ -375,6 +517,13 @@ case "${1:-}" in
   status) cmd_status ;;
   kubeconfig) cmd_kubeconfig ;;
   down) cmd_down ;;
-  -h | --help | help | "") sed -n '2,58p' "$0" ;;
-  *) die "unknown command '$1' (up | status | kubeconfig | down)" ;;
+  gitea)
+    case "${2:-}" in
+      up) need docker; need curl; mkdir -p "$STATE"; up_gitea ;;
+      status) status_gitea ;;
+      down) down_gitea "${3:-}" ;;
+      *) die "gitea up | status | down [--purge]" ;;
+    esac ;;
+  -h | --help | help | "") sed -n '2,74p' "$0" ;;
+  *) die "unknown command '$1' (up | status | kubeconfig | down | gitea)" ;;
 esac
