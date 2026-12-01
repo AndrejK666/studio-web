@@ -165,6 +165,27 @@ fn the_model_is_not_built_again_while_its_documents_are_unchanged() {
 }
 
 #[test]
+fn a_build_where_every_document_failed_is_a_stop_not_done() {
+    let ended = BuildState {
+        documents: 2,
+        done: 2,
+        failed: 2,
+        failure: Some("anthropic 401 Invalid Anthropic API Key".into()),
+        finished_at: Some(OffsetDateTime::now_utc()),
+        ..BuildState::default()
+    };
+    assert_eq!(
+        domain_action(Some(&step(StepState::Running, "d1")), "d1", &ended),
+        DomainAction::Finished(Some("anthropic 401 Invalid Anthropic API Key".into()))
+    );
+    let some = BuildState { done: 5, ..ended };
+    assert_eq!(
+        domain_action(Some(&step(StepState::Running, "d1")), "d1", &some),
+        DomainAction::Finished(None)
+    );
+}
+
+#[test]
 fn a_build_somebody_runs_is_waited_for_not_doubled() {
     let running = BuildState {
         running: true,

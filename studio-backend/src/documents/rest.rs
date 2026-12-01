@@ -3005,7 +3005,11 @@ pub struct SpecModelBuildDto {
     pub candidates: u32,
     pub judged: u32,
     pub current: Option<String>,
-    /// Why it stopped, when it did not finish (no model key, most often).
+    /// Documents it read but could not read whole (`failed` in
+    /// `GET /coverage`).
+    pub failed: u32,
+    /// Why it stopped, when it did not finish (no model key, most often);
+    /// when it finished with `failed` documents, the first one's reason.
     pub error: Option<String>,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
@@ -3028,6 +3032,7 @@ impl From<super::spec_model::build::BuildState> for SpecModelBuildDto {
                     .ok()
             })
         };
+        let error = s.reported_error();
         Self {
             running: s.running,
             documents: u32::try_from(s.documents).unwrap_or(u32::MAX),
@@ -3035,7 +3040,8 @@ impl From<super::spec_model::build::BuildState> for SpecModelBuildDto {
             candidates: u32::try_from(s.candidates).unwrap_or(u32::MAX),
             judged: u32::try_from(s.judged).unwrap_or(u32::MAX),
             current: s.current,
-            error: s.error,
+            failed: u32::try_from(s.failed).unwrap_or(u32::MAX),
+            error,
             started_at: at(s.started_at),
             finished_at: at(s.finished_at),
             estimated_seconds: s.estimated_seconds,
