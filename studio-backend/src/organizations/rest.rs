@@ -1314,7 +1314,9 @@ pub struct ProjectStatusDto {
     /// "Blocked", "At risk", "On track".
     pub label: String,
     /// The main reason: the worst signal's phrase, or on track the next step
-    /// ("next: compose the product") or "path complete".
+    /// ("next: compose the product") or "path complete"; "nothing needs
+    /// attention" where no running kit draws a path (then `path` and
+    /// `stages` are empty).
     pub reason: String,
     /// How many more blocking or at-risk signals there are.
     pub more: u32,
