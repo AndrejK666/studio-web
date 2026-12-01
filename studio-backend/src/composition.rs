@@ -315,6 +315,7 @@ pub fn kits_of(gear: &str) -> Vec<&'static str> {
     kits
 }
 
+#[cfg(test)]
 /// A kit gear `gear` belongs to, when it is a kit's: the first by slug when
 /// several kits bring it ([`kits_of`]).
 pub fn kit_of(gear: &str) -> Option<&'static str> {
