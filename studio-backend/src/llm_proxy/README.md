@@ -83,8 +83,14 @@ provider:
 
 Claude Code asks for its own model names (its default and a small, fast one).
 A gateway that names models otherwise, or an allow-list without them, needs
-the session to set `ANTHROPIC_MODEL` / `ANTHROPIC_SMALL_FAST_MODEL`; Studio
-does not set them yet.
+the session to set `ANTHROPIC_MODEL` / `ANTHROPIC_SMALL_FAST_MODEL`. A launch
+does, from the allow-list of the gateway the launcher's calls resolve to
+(`gateway::session_model_env`, called by studio-session): the first model is
+the default, the first named `haiku`/`mini`/`nano`/`small`/`lite`/`flash` the
+small one, and Claude Code's `opus`/`sonnet`/`haiku` aliases go to the first
+model of that family. A gateway speaking OpenAI's API sets
+`STUDIO_CODEX_MODEL` (Codex's `config.toml`) to the first. No allow-list, no
+names.
 
 If the gateway speaks only OpenAI's API, Claude Code needs a translator in
 front of it: a LiteLLM proxy (the gateway gears-matcher talks to,

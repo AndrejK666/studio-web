@@ -18,6 +18,35 @@ In short:
 - the operator makes it once as an organization connection of the platform's
   root, and every organization uses it unless it connects its own.
 
+## Model names in the session
+
+Claude Code and Codex in an IDE session ask for their own default model names
+(`claude-sonnet-…`, `gpt-…-codex`), which Token Factory may name otherwise or
+the connection's allow-list refuses. So when a session is launched, Studio
+resolves whose key its model calls go out on, in the proxy's own order, as the
+person launching it, on the session's workspace. When that key is a gateway
+connection's with an allow-list (`models`), the session's environment gets the
+gateway's names; only names, never a key:
+
+| Flavour | Variable | Value |
+|---|---|---|
+| `anthropic` | `ANTHROPIC_MODEL` | the allow-list's first model |
+| | `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` | the first whose name has `haiku`, `mini`, `nano`, `small`, `lite` or `flash`; else the first |
+| | `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL` | the first with `sonnet` / `opus` in its name; else the first |
+| `openai` | `STUDIO_CODEX_MODEL` | the first; the entrypoint writes it into Codex's `config.toml` unless the person set a model there |
+
+So the operator orders the allow-list default first: `models =
+tf-claude-sonnet-4-5, tf-claude-haiku-4-5` gives Claude Code
+`tf-claude-sonnet-4-5` and `tf-claude-haiku-4-5` for its quick calls. An empty
+allow-list sets nothing (every name passes). A provider reached directly (a
+person's own key, an Anthropic connection) sets nothing either.
+
+The names are decided once per launch, for the launcher: the session is
+shared, but a gateway is set for an organization or the whole installation, so
+it is the same for everyone in it. Changing the allow-list takes effect at the
+next session launch. Code: `llm_proxy/gateway.rs` `session_model_env`,
+`studio_session/service.rs` `agent_model_env`.
+
 ## What we need from the Token Factory team
 
 | # | Question | Why we need it | Where it goes |

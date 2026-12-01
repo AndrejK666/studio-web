@@ -528,10 +528,14 @@ if [ -n "${OPENAI_API_KEY:-}" ]; then
   else
     echo "[entrypoint] codex: 'login --with-api-key' failed (codex version/flag?) — codex may 401"
   fi
-  # codex-cli's built-in default model (gpt-5-codex) is retired on the API and
-  # returns "Model not found". Pin a current codex model, overridable per
-  # deployment via STUDIO_CODEX_MODEL. Only sets it when config.toml doesn't
-  # already specify a model, so a user override wins.
+fi
+# codex-cli's built-in default model (gpt-5-codex) is retired on the API and
+# returns "Model not found". Pin a current codex model, overridable per
+# deployment via STUDIO_CODEX_MODEL -- which studio-session also sets from a
+# model gateway's allow-list (Token Factory) when the session's OpenAI calls go
+# out on one, with or without a key in this container. Only sets it when
+# config.toml doesn't already specify a model, so a user override wins.
+if [ -n "${OPENAI_API_KEY:-}" ] || [ -n "${STUDIO_CODEX_MODEL:-}" ]; then
   CODEX_CFG="${HOME:-/root}/.codex/config.toml"
   mkdir -p "$(dirname "$CODEX_CFG")"
   if ! grep -qE '^[[:space:]]*model[[:space:]]*=' "$CODEX_CFG" 2>/dev/null; then
