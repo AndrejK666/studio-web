@@ -147,6 +147,41 @@ async fn repository_of(
         .map(|s| s.full_path)
 }
 
+/// The scope to propose for the project's source `source` (its name in the
+/// Git proxy; the first source when `None`): read off the CyPilot registry
+/// in the server's checkout of it (`scope`), else the default. Best effort:
+/// a source never synced, or a config the caller does not read, proposes
+/// the default.
+async fn proposed_scope(
+    st: &State,
+    ctx: &SecurityContext,
+    project_id: Uuid,
+    source: Option<&str>,
+) -> String {
+    let Ok(checkouts) = st
+        .hub
+        .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
+    else {
+        return super::scope::DEFAULT_SCOPE.to_owned();
+    };
+    let all = checkouts.project_checkouts(ctx, project_id).await;
+    let found = match source {
+        Some(name) => all.into_iter().find(|(s, _)| s.dir == name),
+        None => all.into_iter().next(),
+    };
+    if let Some((_, Some(checkout))) = found {
+        for manifest in super::scope::MANIFESTS {
+            if let Ok(Some(text)) = checkout.read_file(manifest).await {
+                if let Some(p) = super::scope::propose(&text) {
+                    return p.scope();
+                }
+                break;
+            }
+        }
+    }
+    super::scope::DEFAULT_SCOPE.to_owned()
+}
+
 fn caller(headers: &HeaderMap) -> Option<HeaderValue> {
     headers.get(axum::http::header::AUTHORIZATION).cloned()
 }
@@ -226,7 +261,9 @@ pub struct SpecGraphProjectRequest {
     pub source: Option<String>,
     /// The branch to read; the source's own when absent.
     pub branch: Option<String>,
-    pub scope: String,
+    /// The documents; when absent or blank, the scope the repository's
+    /// CyPilot registry proposes (`proposed_scope`), else `docs`.
+    pub scope: Option<String>,
 }
 
 /// The project as the spec-graph service holds it.
@@ -242,6 +279,12 @@ pub struct SpecGraphProjectDto {
     /// from the project's source; null when the source is no longer among the
     /// project's. A pull request of another repository is not this graph's.
     pub repository: Option<String>,
+    /// The scope a setup with none proposes, for the source the graph reads
+    /// (the first source before setup): the docs root and system the
+    /// repository's CyPilot registry names
+    /// (`--docs-root documentation/architecture --name learn .`), else
+    /// `--docs-root docs --name docs .`.
+    pub proposed_scope: String,
     /// The service's `/v1/info`: its version and capabilities.
     pub service: Value,
 }
@@ -383,11 +426,13 @@ async fn get_project(
         Err(e) => return Err(upstream(e)),
     };
     let repository = repository_of(&st, &ctx, project_id, &project).await;
+    let proposed_scope = proposed_scope(&st, &ctx, project_id, source_name(&project)).await;
     Ok(Json(SpecGraphProjectDto {
         project_id: project_id.to_string(),
         registered: !project.is_null(),
         project,
         repository,
+        proposed_scope,
         service,
     }))
 }
@@ -400,12 +445,6 @@ async fn upsert_project(
     Json(req): Json<SpecGraphProjectRequest>,
 ) -> ApiResult<JsonBody<SpecGraphProjectDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
-    if req.scope.trim().is_empty() {
-        return Err(invalid(
-            "scope",
-            "the documents to read: `gears/a gears/b`, or `--docs-root docs --name LABEL .`",
-        ));
-    }
     if st.git_url.is_empty() {
         return Err(unavailable(
             "set STUDIO_SPEC_GRAPH_GIT_URL: how the spec-graph service reaches this backend's gateway",
@@ -456,11 +495,17 @@ async fn upsert_project(
                 .map(str::to_owned)
         })
         .unwrap_or_else(|| "main".to_owned());
+    // No scope named: the one the repository's registry proposes.
+    let proposed_scope = proposed_scope(&st, &ctx, project_id, Some(name)).await;
+    let scope = match req.scope.as_deref().map(str::trim) {
+        Some(s) if !s.is_empty() => s.to_owned(),
+        _ => proposed_scope.clone(),
+    };
     let body = json!({
         "tenant": project_id.to_string(),
         "name": name,
         "repository": {"url": format!("{}{clone_path}", st.git_url), "ref": branch},
-        "scope": req.scope.trim(),
+        "scope": scope,
     });
     let project = st
         .client
@@ -484,6 +529,7 @@ async fn upsert_project(
         registered: true,
         project,
         repository,
+        proposed_scope,
         service,
     }))
 }
@@ -871,7 +917,9 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
     .description(
         "The project as the spec-graph service holds it (`registered`, and its repository, branch \
          and scope), the repository it reads as the provider names it (`repository`, \
-         `owner/name`), and the service's version and capabilities.",
+         `owner/name`), the scope a setup with none proposes (`proposed_scope`: the docs root \
+         and system the repository's CyPilot registry names, else `docs`), and the service's \
+         version and capabilities.",
     )
     .tag("StudioSpecGraph")
     .authenticated()
@@ -892,7 +940,8 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         "Registers the project with the spec-graph service: one of the project's Git sources (the \
          first when `source` is absent), cloned through this backend's Git proxy with the \
          caller's token, at `branch` (the source's own when absent), reading the documents \
-         `scope` names (`gears/a gears/b`, or `--docs-root docs --name LABEL .`). The graph lives \
+         `scope` names (`gears/a gears/b`, or `--docs-root docs --name LABEL .`; when absent, \
+         the scope the repository's CyPilot registry proposes, else `docs`). The graph lives \
          in the project's tenant. Again replaces it.",
     )
     .tag("StudioSpecGraph")

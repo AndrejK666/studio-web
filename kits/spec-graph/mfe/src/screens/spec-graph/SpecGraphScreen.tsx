@@ -168,7 +168,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
     return error ? <p className={styles.error}>{error}</p> : <Skeleton className={styles.skeleton} />;
   }
   if (!setup.registered) {
-    return <SetupForm projectId={projectId} t={t} onDone={setSetup} />;
+    return <SetupForm projectId={projectId} t={t} proposed={setup.proposed_scope} onDone={setSetup} />;
   }
 
   const shown = docs ? documentsInOrder(docs) : [];
@@ -319,13 +319,18 @@ const FindingRow: React.FC<{
   );
 };
 
-const SetupForm: React.FC<{ projectId: string; t: Text; onDone: (p: SpecGraphProject) => void }> = ({
-  projectId,
-  t,
-  onDone,
-}) => {
+/** The scope when the backend proposes none (an older backend). */
+const DEFAULT_SCOPE = '--docs-root docs --name docs .';
+
+const SetupForm: React.FC<{
+  projectId: string;
+  t: Text;
+  /** The scope the repository's CyPilot registry proposes, else the backend's default. */
+  proposed?: string;
+  onDone: (p: SpecGraphProject) => void;
+}> = ({ projectId, t, proposed, onDone }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
-  const [scope, setScope] = useState('--docs-root docs --name docs .');
+  const [scope, setScope] = useState(proposed?.trim() || DEFAULT_SCOPE);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = async (e: React.FormEvent) => {
