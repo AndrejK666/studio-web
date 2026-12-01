@@ -423,5 +423,17 @@ export {
 } from './components/componentType';
 
 export { onFrameMessage } from './frames/frameMessages';
+// Which key an LLM-backed action runs on (issue #1130): the caller's keys and the picker.
+export {
+  LLM_API_BASE_URL,
+  ModelKeysApiService,
+  keyInUse,
+  keyToSend,
+  useModelKeys,
+  type ModelKey,
+  type ModelKeyList,
+  type ModelKeyScope,
+} from './llm/modelKeys';
+export { ModelKeyPicker, type ModelKeyPickerProps } from './llm/ModelKeyPicker';
 // A list on the kit's DataGrid (#1076) has its own entry, `@constructor-studio/mfe-shared/grid`
 // (`grid.ts`), so importing this one does not load the kit's DataGrid.

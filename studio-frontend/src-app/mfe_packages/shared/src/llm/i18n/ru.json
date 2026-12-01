@@ -1,0 +1,13 @@
+{
+  "label": "Ключ",
+  "title": "На каком ключе идёт сборка. Используется первый, если не выбрать другой.",
+  "default": "по умолчанию",
+  "none": "Нет ключа модели: добавьте его в профиле или в «Подключениях»",
+  "scope_profile": "ваш профиль",
+  "scope_personal": "личный",
+  "scope_workspace": "рабочее пространство",
+  "scope_organization": "организация",
+  "scope_platform": "шлюз платформы",
+  "option": "{provider} · {scope} · {label}",
+  "option_model": "{provider} · {scope} · {label} ({model})"
+}

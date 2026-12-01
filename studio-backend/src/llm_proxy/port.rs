@@ -40,11 +40,40 @@ pub struct Completion {
     pub text: String,
 }
 
+/// One key a caller may have a model call go out on -- never its secret.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyOption {
+    /// What a caller names it by when choosing it: the AI connection's id,
+    /// or `profile:<provider>` for the caller's profile key.
+    pub id: String,
+    /// The provider whose API the call speaks (`anthropic`, `openai`).
+    pub provider: String,
+    /// `profile` | `personal` | `workspace` | `organization` | `platform`.
+    pub scope: String,
+    /// The connection's label; for a profile key, where it is kept.
+    pub label: String,
+    /// The AI connection it is read from; `None` for a profile key.
+    pub connection_id: Option<uuid::Uuid>,
+    /// The model a completion on it asks for.
+    pub model: Option<String>,
+}
+
+/// The id a caller names their profile key for `provider` by.
+pub fn profile_key_id(provider: &str) -> String {
+    format!("{PROFILE_KEY_PREFIX}{provider}")
+}
+
+/// What a profile key's id starts with.
+pub const PROFILE_KEY_PREFIX: &str = "profile:";
+
 /// Why there is no answer.
 #[derive(Debug)]
 pub enum CompletionError {
     /// The caller has no key for any provider with a chat model: the words
     /// to show them.
+    ///
+    /// Also a chosen key that is not one of the caller's
+    /// ([`ModelProviders::complete_on`]): there is no key to answer on.
     NoKey(String),
     /// The provider was asked and failed, or answered nothing readable.
     Failed(anyhow::Error),
@@ -110,5 +139,93 @@ pub trait ModelProviders: Send + Sync {
         Err(CompletionError::Failed(anyhow::anyhow!(
             "this model client answers no completions"
         )))
+    }
+
+    /// The keys `ctx` may have a completion go out on, in the order
+    /// [`Self::complete`] tries them: per provider with a chat model, in
+    /// configuration order, the profile key, then the personal, workspace and
+    /// organization AI connections, then the platform's model gateway. The
+    /// first is the one used when none is chosen.
+    async fn available_keys(&self, ctx: &SecurityContext) -> Vec<KeyOption> {
+        let _ = ctx;
+        Vec::new()
+    }
+
+    /// [`Self::complete`] on the key `key` names ([`KeyOption::id`]), which
+    /// must be one of [`Self::available_keys`] -- else
+    /// [`CompletionError::NoKey`]. `None` is [`Self::complete`].
+    async fn complete_on(
+        &self,
+        ctx: &SecurityContext,
+        request: &CompletionRequest,
+        key: Option<&str>,
+    ) -> Result<Completion, CompletionError> {
+        match key {
+            None => self.complete(ctx, request).await,
+            Some(key) => Err(CompletionError::NoKey(not_offered(key))),
+        }
+    }
+}
+
+/// What a caller choosing a key that is not theirs is told.
+pub fn not_offered(key: &str) -> String {
+    format!(
+        "The key {key:?} is not one you can use for model calls; pick one of the keys \
+         listed under GET /studio-llm/v1/keys."
+    )
+}
+
+/// A model client that sends every completion on one chosen key: what a
+/// build the person chose a key for hands its readers, which only ask
+/// [`ModelProviders::complete`].
+pub struct OnKey {
+    pub inner: std::sync::Arc<dyn ModelProviders>,
+    pub key: String,
+}
+
+#[async_trait]
+impl ModelProviders for OnKey {
+    async fn list_models(
+        &self,
+        provider: &str,
+        base_url: Option<&str>,
+        key: &str,
+    ) -> anyhow::Result<Vec<ModelInfo>> {
+        self.inner.list_models(provider, base_url, key).await
+    }
+
+    async fn list_models_at(
+        &self,
+        provider: &str,
+        base_url: Option<&str>,
+        key: &str,
+        key_header: Option<&KeyHeader>,
+    ) -> anyhow::Result<Vec<ModelInfo>> {
+        self.inner
+            .list_models_at(provider, base_url, key, key_header)
+            .await
+    }
+
+    async fn complete(
+        &self,
+        ctx: &SecurityContext,
+        request: &CompletionRequest,
+    ) -> Result<Completion, CompletionError> {
+        self.inner.complete_on(ctx, request, Some(&self.key)).await
+    }
+
+    async fn available_keys(&self, ctx: &SecurityContext) -> Vec<KeyOption> {
+        self.inner.available_keys(ctx).await
+    }
+
+    async fn complete_on(
+        &self,
+        ctx: &SecurityContext,
+        request: &CompletionRequest,
+        key: Option<&str>,
+    ) -> Result<Completion, CompletionError> {
+        self.inner
+            .complete_on(ctx, request, Some(key.unwrap_or(&self.key)))
+            .await
     }
 }

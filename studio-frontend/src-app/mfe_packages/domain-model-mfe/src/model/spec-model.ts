@@ -142,7 +142,11 @@ export interface SpecModelBuild {
   path?: string | null;
   /** Every document this build reads again, when some were named (`path`,
    *  `paths`, `glob`); absent from an older server. */
-  paths?: string[];
+  paths?: string[];  /** The key the person chose for the build (`GET /studio-llm/v1/keys`), when one was. */
+  key?: string | null;
+  /** The provider and model that answered, once one did; absent from an older server. */
+  provider?: string | null;
+  model?: string | null;
 }
 
 export interface SpecModel {

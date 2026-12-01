@@ -84,6 +84,11 @@ export interface SpecModelBuild {
   estimated_seconds?: number | null;
   /** The one document this build reads again, when it was asked for one. */
   path?: string | null;
+  /** The key the person chose for the build (`GET /studio-llm/v1/keys`), when one was. */
+  key?: string | null;
+  /** The provider and model that answered, once one did; absent from an older server. */
+  provider?: string | null;
+  model?: string | null;
 }
 
 export interface SpecModel {

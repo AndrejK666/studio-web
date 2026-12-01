@@ -35,7 +35,8 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::gateway;
-use super::providers::{KeySource, ProviderConfig, ProviderKey};
+use super::port::profile_key_id;
+use super::providers::{KeySource, OfferedKey, ProviderConfig, ProviderKey, scope_of_payer};
 use crate::connectors::sdk::{Connectors, ModelKey, ModelKeyQuery};
 use crate::usage::port::Payer;
 
@@ -63,6 +64,30 @@ pub trait ConnectionKeys: Send + Sync {
         workspace: Option<Uuid>,
         provider: &str,
     ) -> Option<ProviderKey>;
+
+    /// Every key [`Self::connection_key`] could answer with, in its order:
+    /// its answer first. A source that knows one key offers just that one.
+    async fn connection_keys(
+        &self,
+        ctx: &SecurityContext,
+        workspace: Option<Uuid>,
+        provider: &str,
+    ) -> Vec<OfferedKey> {
+        self.connection_key(ctx, workspace, provider)
+            .await
+            .map(|key| {
+                let scope = scope_of_payer(key.payer);
+                OfferedKey {
+                    id: format!("{scope}:{provider}"),
+                    scope: scope.to_owned(),
+                    label: provider.to_owned(),
+                    connection_id: None,
+                    key,
+                }
+            })
+            .into_iter()
+            .collect()
+    }
 }
 
 /// A profile secret's value, when it is the caller's own.
@@ -122,7 +147,47 @@ impl ConnectionKeys for ConnectorKeys {
         let key = self.0.get()?.model_key_for(ctx, workspace, &wanted).await?;
         Some(key_of(key))
     }
+
+    async fn connection_keys(
+        &self,
+        ctx: &SecurityContext,
+        workspace: Option<Uuid>,
+        provider: &str,
+    ) -> Vec<OfferedKey> {
+        let accepts = |connection: &str, options: &BTreeMap<String, String>| {
+            gateway::accepts(provider, connection, options)
+        };
+        let wanted = ModelKeyQuery {
+            accepts: &accepts,
+            platform_providers: &[gateway::PROVIDER],
+        };
+        let Some(connectors) = self.0.get() else {
+            return Vec::new();
+        };
+        connectors
+            .model_keys_for(ctx, workspace, &wanted)
+            .await
+            .into_iter()
+            .map(offered_of)
+            .collect()
+    }
 }
+
+/// A connection's key as a person picks it: named by its connection's id,
+/// with that connection's scope and label.
+pub fn offered_of(key: ModelKey) -> OfferedKey {
+    let (id, scope, label) = (key.connection_id, key.scope.clone(), key.label.clone());
+    OfferedKey {
+        id: id.to_string(),
+        scope,
+        label,
+        connection_id: Some(id),
+        key: key_of(key),
+    }
+}
+
+/// The scope and label a profile key is shown with.
+pub const PROFILE_SCOPE: &str = "profile";
 
 /// A connection's key as a call goes out on it: to the provider's own
 /// address, or, from a model gateway, along the gateway's route.
@@ -182,6 +247,39 @@ impl KeySource for PeopleKeys {
             .connections
             .connection_key(ctx, workspace, &provider.name)
             .await)
+    }
+
+    async fn keys_for(
+        &self,
+        ctx: &SecurityContext,
+        provider: &ProviderConfig,
+        workspace: Option<Uuid>,
+    ) -> anyhow::Result<Vec<OfferedKey>> {
+        let mut out = Vec::new();
+        if let Some(profile) = &self.profile {
+            match profile.own_key(ctx, &provider.secret_ref).await {
+                Ok(Some(key)) => out.push(OfferedKey {
+                    id: profile_key_id(&provider.name),
+                    scope: PROFILE_SCOPE.to_owned(),
+                    // Where it is kept: the profile secret's reference.
+                    label: provider.secret_ref.clone(),
+                    connection_id: None,
+                    key: ProviderKey::direct(key, Payer::Personal),
+                }),
+                Ok(None) => {}
+                Err(error) => tracing::warn!(
+                    provider = %provider.name,
+                    %error,
+                    "studio-llm-proxy: the caller's profile key could not be read"
+                ),
+            }
+        }
+        out.extend(
+            self.connections
+                .connection_keys(ctx, workspace, &provider.name)
+                .await,
+        );
+        Ok(out)
     }
 }
 
@@ -259,6 +357,8 @@ mod tests {
         ModelKey {
             token: "sk-tf".into(),
             scope: scope.into(),
+            connection_id: Uuid::from_u128(0xC0),
+            label: "tf".into(),
             provider: provider.into(),
             base_url: "https://tf.example.com/v1".into(),
             options: options
@@ -287,6 +387,79 @@ mod tests {
         let route = tf.route.expect("a gateway's route");
         assert_eq!(route.base_url, "https://tf.example.com");
         assert_eq!(route.models, ["claude-a"]);
+    }
+
+    /// Every key is offered in resolution order: the profile key first, then
+    /// the connections in theirs. A connection is named by its id, with its
+    /// scope and label; the platform's gateway keeps the `platform` scope.
+    #[tokio::test]
+    async fn the_keys_offered_are_in_resolution_order() {
+        struct Several;
+        #[async_trait]
+        impl ConnectionKeys for Several {
+            async fn connection_key(
+                &self,
+                _: &SecurityContext,
+                _: Option<Uuid>,
+                _: &str,
+            ) -> Option<ProviderKey> {
+                None
+            }
+            async fn connection_keys(
+                &self,
+                _: &SecurityContext,
+                _: Option<Uuid>,
+                _: &str,
+            ) -> Vec<OfferedKey> {
+                ["personal", "organization", "platform"]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, scope)| {
+                        offered_of(ModelKey {
+                            connection_id: Uuid::from_u128(i as u128 + 1),
+                            label: format!("{scope} key"),
+                            ..model_key("anthropic", scope, &[])
+                        })
+                    })
+                    .collect()
+            }
+        }
+        let anthropic = &default_providers()[0];
+        let keys = PeopleKeys {
+            profile: Some(Arc::new(Profile::Key("sk-own"))),
+            connections: Arc::new(Several),
+        };
+        let offered = keys.keys_for(&person(), anthropic, None).await.unwrap();
+        let seen: Vec<(&str, &str, &str)> = offered
+            .iter()
+            .map(|k| (k.id.as_str(), k.scope.as_str(), k.label.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("profile:anthropic", "profile", "anthropic-key"),
+                (
+                    "00000000-0000-0000-0000-000000000001",
+                    "personal",
+                    "personal key"
+                ),
+                (
+                    "00000000-0000-0000-0000-000000000002",
+                    "organization",
+                    "organization key"
+                ),
+                (
+                    "00000000-0000-0000-0000-000000000003",
+                    "platform",
+                    "platform key"
+                ),
+            ]
+        );
+        assert_eq!(offered[0].key.value, "sk-own");
+        assert_eq!(offered[0].connection_id, None);
+        assert_eq!(offered[1].connection_id, Some(Uuid::from_u128(1)));
+        assert_eq!(offered[1].key.payer, Payer::Personal);
+        assert_eq!(offered[3].key.payer, Payer::Organization);
     }
 
     /// The profile key wins; a connection answers only when there is none (or

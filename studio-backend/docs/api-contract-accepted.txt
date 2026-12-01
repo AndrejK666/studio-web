@@ -494,6 +494,7 @@ request	POST /studio-documents/v1/organizations/{}/types	sections.min_words	i64	
 request	POST /studio-documents/v1/organizations/{}/types	sections.required	bool	required
 request	POST /studio-documents/v1/organizations/{}/types	sections.title	String	required
 request	POST /studio-documents/v1/project-domain-model/builds	glob	String	optional
+request	POST /studio-documents/v1/project-domain-model/builds	key	String	optional
 request	POST /studio-documents/v1/project-domain-model/builds	path	String	optional
 request	POST /studio-documents/v1/project-domain-model/builds	paths	Vec<String>	optional
 request	POST /studio-documents/v1/project-domain-model/builds	project_id	String	required
@@ -576,6 +577,7 @@ request	POST /studio-documents/v1/review-requests/{}/approvals	security	bool	opt
 request	POST /studio-documents/v1/review-requests/{}/approvals	verdict	String	required
 request	POST /studio-documents/v1/review-requests/{}/cancel	project_id	String	required
 request	POST /studio-documents/v1/spec-model/builds	glob	String	optional
+request	POST /studio-documents/v1/spec-model/builds	key	String	optional
 request	POST /studio-documents/v1/spec-model/builds	path	String	optional
 request	POST /studio-documents/v1/spec-model/builds	paths	Vec<String>	optional
 request	POST /studio-documents/v1/spec-model/builds	project_id	String	required
@@ -2588,8 +2590,11 @@ response	GET /studio-documents/v1/project-domain-model	build.error	String	option
 response	GET /studio-documents/v1/project-domain-model	build.estimated_seconds	u64	optional
 response	GET /studio-documents/v1/project-domain-model	build.finished_at	String	optional
 response	GET /studio-documents/v1/project-domain-model	build.judged	u32	always
+response	GET /studio-documents/v1/project-domain-model	build.key	String	optional
+response	GET /studio-documents/v1/project-domain-model	build.model	String	optional
 response	GET /studio-documents/v1/project-domain-model	build.path	String	optional
 response	GET /studio-documents/v1/project-domain-model	build.paths	Vec<String>	always
+response	GET /studio-documents/v1/project-domain-model	build.provider	String	optional
 response	GET /studio-documents/v1/project-domain-model	build.running	bool	always
 response	GET /studio-documents/v1/project-domain-model	build.started_at	String	optional
 response	GET /studio-documents/v1/project-domain-model	documents	Vec<{}>	always
@@ -2631,8 +2636,11 @@ response	GET /studio-documents/v1/project-domain-model/build	error	String	option
 response	GET /studio-documents/v1/project-domain-model/build	estimated_seconds	u64	optional
 response	GET /studio-documents/v1/project-domain-model/build	finished_at	String	optional
 response	GET /studio-documents/v1/project-domain-model/build	judged	u32	always
+response	GET /studio-documents/v1/project-domain-model/build	key	String	optional
+response	GET /studio-documents/v1/project-domain-model/build	model	String	optional
 response	GET /studio-documents/v1/project-domain-model/build	path	String	optional
 response	GET /studio-documents/v1/project-domain-model/build	paths	Vec<String>	always
+response	GET /studio-documents/v1/project-domain-model/build	provider	String	optional
 response	GET /studio-documents/v1/project-domain-model/build	running	bool	always
 response	GET /studio-documents/v1/project-domain-model/build	started_at	String	optional
 response	GET /studio-documents/v1/project-domain-model/build-estimate	characters	u64	always
@@ -2664,8 +2672,11 @@ response	GET /studio-documents/v1/project-domain-model/coverage	build.error	Stri
 response	GET /studio-documents/v1/project-domain-model/coverage	build.estimated_seconds	u64	optional
 response	GET /studio-documents/v1/project-domain-model/coverage	build.finished_at	String	optional
 response	GET /studio-documents/v1/project-domain-model/coverage	build.judged	u32	always
+response	GET /studio-documents/v1/project-domain-model/coverage	build.key	String	optional
+response	GET /studio-documents/v1/project-domain-model/coverage	build.model	String	optional
 response	GET /studio-documents/v1/project-domain-model/coverage	build.path	String	optional
 response	GET /studio-documents/v1/project-domain-model/coverage	build.paths	Vec<String>	always
+response	GET /studio-documents/v1/project-domain-model/coverage	build.provider	String	optional
 response	GET /studio-documents/v1/project-domain-model/coverage	build.running	bool	always
 response	GET /studio-documents/v1/project-domain-model/coverage	build.started_at	String	optional
 response	GET /studio-documents/v1/project-domain-model/coverage	by_state	BTreeMap<String,u32>	always
@@ -3089,8 +3100,11 @@ response	GET /studio-documents/v1/spec-model	build.error	String	optional
 response	GET /studio-documents/v1/spec-model	build.estimated_seconds	u64	optional
 response	GET /studio-documents/v1/spec-model	build.finished_at	String	optional
 response	GET /studio-documents/v1/spec-model	build.judged	u32	always
+response	GET /studio-documents/v1/spec-model	build.key	String	optional
+response	GET /studio-documents/v1/spec-model	build.model	String	optional
 response	GET /studio-documents/v1/spec-model	build.path	String	optional
 response	GET /studio-documents/v1/spec-model	build.paths	Vec<String>	always
+response	GET /studio-documents/v1/spec-model	build.provider	String	optional
 response	GET /studio-documents/v1/spec-model	build.running	bool	always
 response	GET /studio-documents/v1/spec-model	build.started_at	String	optional
 response	GET /studio-documents/v1/spec-model	documents	Vec<{}>	always
@@ -5187,6 +5201,14 @@ response	GET /studio-llm/v1/client-config	developer_message_settings	String	alwa
 response	GET /studio-llm/v1/client-config	model	String	optional
 response	GET /studio-llm/v1/client-config	provider	String	optional
 response	GET /studio-llm/v1/client-config	reason	String	optional
+response	GET /studio-llm/v1/keys	items	Vec<{}>	always
+response	GET /studio-llm/v1/keys	items.connection_id	String	optional
+response	GET /studio-llm/v1/keys	items.id	String	always
+response	GET /studio-llm/v1/keys	items.label	String	always
+response	GET /studio-llm/v1/keys	items.model	String	optional
+response	GET /studio-llm/v1/keys	items.provider	String	always
+response	GET /studio-llm/v1/keys	items.scope	String	always
+response	GET /studio-llm/v1/keys	total	u32	always
 response	GET /studio-llm/v1/workspaces/{}/client-config	developer_message_settings	String	always
 response	GET /studio-llm/v1/workspaces/{}/client-config	model	String	optional
 response	GET /studio-llm/v1/workspaces/{}/client-config	provider	String	optional
@@ -7315,8 +7337,11 @@ response	POST /studio-documents/v1/project-domain-model/builds	error	String	opti
 response	POST /studio-documents/v1/project-domain-model/builds	estimated_seconds	u64	optional
 response	POST /studio-documents/v1/project-domain-model/builds	finished_at	String	optional
 response	POST /studio-documents/v1/project-domain-model/builds	judged	u32	always
+response	POST /studio-documents/v1/project-domain-model/builds	key	String	optional
+response	POST /studio-documents/v1/project-domain-model/builds	model	String	optional
 response	POST /studio-documents/v1/project-domain-model/builds	path	String	optional
 response	POST /studio-documents/v1/project-domain-model/builds	paths	Vec<String>	always
+response	POST /studio-documents/v1/project-domain-model/builds	provider	String	optional
 response	POST /studio-documents/v1/project-domain-model/builds	running	bool	always
 response	POST /studio-documents/v1/project-domain-model/builds	started_at	String	optional
 response	POST /studio-documents/v1/project-domain-model/entities	branch	String	always
@@ -7532,8 +7557,11 @@ response	POST /studio-documents/v1/spec-model/builds	error	String	optional
 response	POST /studio-documents/v1/spec-model/builds	estimated_seconds	u64	optional
 response	POST /studio-documents/v1/spec-model/builds	finished_at	String	optional
 response	POST /studio-documents/v1/spec-model/builds	judged	u32	always
+response	POST /studio-documents/v1/spec-model/builds	key	String	optional
+response	POST /studio-documents/v1/spec-model/builds	model	String	optional
 response	POST /studio-documents/v1/spec-model/builds	path	String	optional
 response	POST /studio-documents/v1/spec-model/builds	paths	Vec<String>	always
+response	POST /studio-documents/v1/spec-model/builds	provider	String	optional
 response	POST /studio-documents/v1/spec-model/builds	running	bool	always
 response	POST /studio-documents/v1/spec-model/builds	started_at	String	optional
 response	POST /studio-documents/v1/spec-model/entities	branch	String	always
@@ -10121,6 +10149,7 @@ route	GET /studio-kits/v1/project-phases
 route	GET /studio-kits/v1/projects/{}/installations
 route	GET /studio-kits/v1/projects/{}/repositories
 route	GET /studio-llm/v1/client-config
+route	GET /studio-llm/v1/keys
 route	GET /studio-llm/v1/models
 route	GET /studio-llm/v1/providers/{}/{}
 route	GET /studio-llm/v1/workspaces/{}/client-config

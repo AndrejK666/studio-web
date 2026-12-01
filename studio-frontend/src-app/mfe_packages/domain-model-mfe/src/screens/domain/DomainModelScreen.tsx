@@ -17,7 +17,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@gears-frontx/ui-kit';
-import { kitAbsent, openScreen, usePollWhileVisible } from '@constructor-studio/mfe-shared';
+import {
+  keyToSend,
+  kitAbsent,
+  ModelKeyPicker,
+  openScreen,
+  useModelKeys,
+  usePollWhileVisible,
+} from '@constructor-studio/mfe-shared';
 import { dmApi, type Candidate } from '../../api/client';
 import { estimateLabel, etaLabel, readFraction, tokensLabel, type SpecModelBuildEstimate } from '../../model/build-eta';
 import type { Obligation } from '../../model/behaviour';
@@ -96,6 +103,9 @@ export function DomainModelScreen() {
   /** The requirement followed in the Requirements view. */
   const [traced, setTraced] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  /** The keys a build may run on, and the one the person picked (`null`: the first). */
+  const modelKeys = useModelKeys();
+  const [chosenKey, setChosenKey] = useState<string | null>(null);
   const [product, setProduct] = useState<ProductRead | null>(null);
   const [glossary, setGlossary] = useState<GlossaryEntry[]>([]);
   const [work, setWork] = useState<WorkLinks | { error: string } | null>(null);
@@ -260,7 +270,8 @@ export function DomainModelScreen() {
   const startBuild = async (path?: string) => {
     setStarting(true);
     try {
-      await dmApi.startSpecModelBuild(projectId, path);
+      const key = modelKeys ? keyToSend(modelKeys, chosenKey) : undefined;
+      await (key ? dmApi.startSpecModelBuild(projectId, path, key) : dmApi.startSpecModelBuild(projectId, path));
       await load();
     } catch (e) {
       setError(errText(e));
@@ -514,24 +525,27 @@ export function DomainModelScreen() {
           </>
         }
         actions={
-          <Button
-            type="button"
-            disabled={running || starting || model?.documents.length === 0}
-            onClick={() => void startBuild()}
-            title={
-              t('build_title') +
-              (estimate && estimate.documents > 0
-                ? ` (${tokensLabel(estimate.input_tokens)}; ${estimate.measured ? t('timed_earlier') : t('first_guess')})`
-                : '')
-            }
-            data-build-button
-          >
-            {running
-              ? t('building')
-              : estimate && estimate.documents > 0
-                ? t('build_estimate', { estimate: estimateLabel(estimate) })
-                : t('build')}
-          </Button>
+          <>
+            <ModelKeyPicker keys={modelKeys} value={chosenKey} onChange={setChosenKey} disabled={running || starting} />
+            <Button
+              type="button"
+              disabled={running || starting || model?.documents.length === 0}
+              onClick={() => void startBuild()}
+              title={
+                t('build_title') +
+                (estimate && estimate.documents > 0
+                  ? ` (${tokensLabel(estimate.input_tokens)}; ${estimate.measured ? t('timed_earlier') : t('first_guess')})`
+                  : '')
+              }
+              data-build-button
+            >
+              {running
+                ? t('building')
+                : estimate && estimate.documents > 0
+                  ? t('build_estimate', { estimate: estimateLabel(estimate) })
+                  : t('build')}
+            </Button>
+          </>
         }
       >
         <Segmented

@@ -22,7 +22,14 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from '@gears-frontx/ui-kit';
-import { AccountsApiService, openScreen, screenView, useOrganization, type Me } from '@constructor-studio/mfe-shared';
+import {
+  AccountsApiService,
+  openScreen,
+  screenView,
+  useOrganization,
+  type Me,
+  type ModelKey,
+} from '@constructor-studio/mfe-shared';
 import { AdminApiService } from '../../api/AdminApiService';
 import type { AliasWrite, ConnectorProvider, MyMembership, PersonAlias, PersonEmail, PersonLogin, StudioProfile } from '../../api/types';
 import { initials } from '../../model/members';
@@ -480,6 +487,7 @@ function MyConnections({ memberships }: { memberships: MyMembership[] | null }) 
       <CardContent className={styles.cardBody}>
         <h3 className={styles.subtitle}>{t('prof_connections')}</h3>
         <p className={styles.muted}>{t('prof_connections_about')}</p>
+        <ProfileKeys />
         {memberships === null ? (
           <p className={styles.muted}>{t('reading')}</p>
         ) : orgs.length === 0 ? (
@@ -489,6 +497,72 @@ function MyConnections({ memberships }: { memberships: MyMembership[] | null }) 
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * The model keys kept in the person's profile (credstore `anthropic-key`,
+ * `openai-key`), which every call of theirs uses before any connection: the
+ * provider and that it is saved, never the value, and a way to remove it
+ * (issue #1130). A stale one used to shadow a fresh connection unseen.
+ */
+function ProfileKeys() {
+  const { t } = useAdmin();
+  const api = apiRegistry.getService(AdminApiService);
+  const [keys, setKeys] = useState<ModelKey[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const read = useCallback(
+    () =>
+      Promise.resolve()
+        .then(() => api.myModelKeys.fetch({ staleTime: 0 }))
+        .then((list) => setKeys((list?.items ?? []).filter((k) => k.scope === 'profile')))
+        // A backend without the list: nothing to show here.
+        .catch(() => setKeys([])),
+    [api]
+  );
+  useEffect(() => {
+    void read();
+  }, [read]);
+
+  const remove = async (key: ModelKey) => {
+    setBusy(key.id);
+    setError(null);
+    try {
+      // The label of a profile key is its credstore reference.
+      await api.deleteSecret(key.label).fetch(undefined);
+      await read();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (!keys || keys.length === 0) return null;
+  return (
+    <div data-profile-keys>
+      <ul className={styles.rows}>
+        {keys.map((k) => (
+          <li key={k.id} data-profile-key={k.provider}>
+            <span className={styles.name}>{k.provider}</span>
+            <span className={styles.sub}>{t('prof_key_saved')}</span>
+            <code className={styles.mono}>{k.label}</code>
+            <Button
+              size="sm"
+              variant="ghost"
+              title={t('prof_key_remove_hint')}
+              disabled={busy !== null}
+              onClick={() => void remove(k)}
+            >
+              {t('remove')}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {error && <ErrorLine>{error}</ErrorLine>}
+    </div>
   );
 }
 

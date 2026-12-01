@@ -60,6 +60,12 @@ pub struct BuildState {
     pub path: Option<String>,
     /// Every document this build reads again, when some were named.
     pub paths: Vec<String>,
+    /// The key the person chose for this build (`GET /studio-llm/v1/keys`,
+    /// issue #1130); `None` is the first they have.
+    pub key: Option<String>,
+    /// The provider and model that answered, once one did.
+    pub provider: Option<String>,
+    pub model: Option<String>,
 }
 
 /// Most documents read at once. Each is a model call on the caller's key, so
@@ -247,9 +253,15 @@ where
         let read =
             read_document(models, ctx, &doc.path, doc.doc_type.as_deref(), &doc.text).await?;
         let failure = read.error.as_deref().map(failure_reason);
+        let answered =
+            (!read.provider.is_empty()).then(|| (read.provider.clone(), read.model.clone()));
         keep(doc, read).await;
         update(project_id, |s| {
             s.done += 1;
+            if let Some((provider, model)) = answered {
+                s.provider = Some(provider);
+                s.model = Some(model);
+            }
             if let Some(reason) = failure {
                 s.failed += 1;
                 if s.failure.is_none() {
@@ -523,6 +535,63 @@ mod tests {
         let kept = kept.into_inner().unwrap();
         assert_eq!(kept.len(), 10);
         assert!(kept.iter().all(|(_, n)| *n == 1));
+    }
+
+    /// Answers on the key it is asked to, recording every key asked for.
+    struct Keyed(Mutex<Vec<Option<String>>>);
+
+    #[async_trait]
+    impl ModelProviders for Keyed {
+        async fn list_models(
+            &self,
+            _: &str,
+            _: Option<&str>,
+            _: &str,
+        ) -> anyhow::Result<Vec<ModelInfo>> {
+            Ok(Vec::new())
+        }
+
+        async fn complete_on(
+            &self,
+            _: &SecurityContext,
+            _: &CompletionRequest,
+            key: Option<&str>,
+        ) -> Result<Completion, CompletionError> {
+            self.0.lock().unwrap().push(key.map(str::to_owned));
+            Ok(Completion {
+                provider: "openai".into(),
+                model: "gpt-x".into(),
+                text: GOOD.into(),
+            })
+        }
+    }
+
+    /// A build the person chose a key for asks every call on that key, and
+    /// keeps the provider and model that answered (issue #1130).
+    #[tokio::test]
+    async fn a_build_reads_on_the_chosen_key_and_keeps_who_answered() {
+        let project = Uuid::new_v4();
+        let keyed = std::sync::Arc::new(Keyed(Mutex::new(Vec::new())));
+        let models = crate::llm_proxy::port::OnKey {
+            inner: keyed.clone(),
+            key: "conn-1".into(),
+        };
+        assert!(begin(project, 2));
+        let result = read_all(
+            project,
+            &models,
+            &ctx(),
+            vec![doc("a.md"), doc("b.md")],
+            |_, _| async {},
+        )
+        .await;
+        assert!(result.is_ok());
+        let asked = keyed.0.lock().unwrap().clone();
+        assert_eq!(asked.len(), 2);
+        assert!(asked.iter().all(|k| k.as_deref() == Some("conn-1")));
+        let s = state(project);
+        assert_eq!(s.provider.as_deref(), Some("openai"));
+        assert_eq!(s.model.as_deref(), Some("gpt-x"));
     }
 
     #[tokio::test]

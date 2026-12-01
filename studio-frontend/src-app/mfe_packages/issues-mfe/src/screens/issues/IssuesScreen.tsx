@@ -25,11 +25,14 @@ import {
 } from '@gears-frontx/react';
 import { Badge, Button } from '@gears-frontx/ui-kit';
 import {
+  keyToSend,
   kitAbsent,
+  ModelKeyPicker,
   sendToHost,
   STUDIO_ACTION_ARTIFACT_OPEN,
   STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
+  useModelKeys,
   useOrganization,
   usePollWhileVisible,
   type KitAbsence,
@@ -145,6 +148,9 @@ function ProjectIssues({
   const [saved, setSaved] = useState<SavedEdit[]>([]);
   const [estimate, setEstimate] = useState<SpecModelBuildEstimate | null>(null);
   const [starting, setStarting] = useState(false);
+  /** The keys a build may run on, and the one the person picked (`null`: the first). */
+  const modelKeys = useModelKeys();
+  const [chosenKey, setChosenKey] = useState<string | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   /** When the screen last read: the build's ETA is counted from it, never from render. */
   const [now, setNow] = useState(0);
@@ -218,7 +224,8 @@ function ProjectIssues({
   const startBuild = async () => {
     setStarting(true);
     try {
-      await api.startBuild.fetch({ project_id: projectId });
+      const key = modelKeys ? keyToSend(modelKeys, chosenKey) : undefined;
+      await api.startBuild.fetch(key ? { project_id: projectId, key } : { project_id: projectId });
       await load();
     } catch (e) {
       setError(message(e));
@@ -308,22 +315,25 @@ function ProjectIssues({
         </div>
       }
       actions={
-        <Button
-          disabled={running || starting || model?.documents.length === 0}
-          onClick={() => void startBuild()}
-          title={
-            t('build_title') +
-            (estimate && estimate.documents > 0
-              ? ` (${tokensLabel(estimate.input_tokens)}; ${estimate.measured ? t('build_timed') : t('build_guess')})`
-              : '')
-          }
-        >
-          {running
-            ? t('building')
-            : estimate && estimate.documents > 0
-              ? t('build_on_key_estimate', { estimate: estimateLabel(estimate) })
-              : t('build_on_key')}
-        </Button>
+        <>
+          <ModelKeyPicker keys={modelKeys} value={chosenKey} onChange={setChosenKey} disabled={running || starting} />
+          <Button
+            disabled={running || starting || model?.documents.length === 0}
+            onClick={() => void startBuild()}
+            title={
+              t('build_title') +
+              (estimate && estimate.documents > 0
+                ? ` (${tokensLabel(estimate.input_tokens)}; ${estimate.measured ? t('build_timed') : t('build_guess')})`
+                : '')
+            }
+          >
+            {running
+              ? t('building')
+              : estimate && estimate.documents > 0
+                ? t('build_on_key_estimate', { estimate: estimateLabel(estimate) })
+                : t('build_on_key')}
+          </Button>
+        </>
       }
     >
       {error &&
