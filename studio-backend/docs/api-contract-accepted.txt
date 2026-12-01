@@ -1315,6 +1315,7 @@ request	PUT /studio-environments/v1/project-build	chart	String	optional
 request	PUT /studio-environments/v1/project-build	images	Vec<{}>	optional
 request	PUT /studio-environments/v1/project-build	images.app	String	optional
 request	PUT /studio-environments/v1/project-build	images.build_args	BTreeMap<String,String>	optional
+request	PUT /studio-environments/v1/project-build	images.build_secrets	BTreeMap<String,String>	optional
 request	PUT /studio-environments/v1/project-build	images.context	String	optional
 request	PUT /studio-environments/v1/project-build	images.dockerfile	String	optional
 request	PUT /studio-environments/v1/project-build	images.image_path	String	optional
@@ -1323,6 +1324,7 @@ request	PUT /studio-environments/v1/project-build	images.repository_path	String	
 request	PUT /studio-environments/v1/project-build	images.secret_keys_path	String	optional
 request	PUT /studio-environments/v1/project-build	images.secret_name_path	String	optional
 request	PUT /studio-environments/v1/project-build	images.tag_path	String	optional
+request	PUT /studio-environments/v1/project-build	images.target	String	optional
 request	PUT /studio-environments/v1/project-build	kind	String	required
 request	PUT /studio-environments/v1/project-environments/{}	allow_broad_registry_token	bool	optional
 request	PUT /studio-environments/v1/project-environments/{}	build_namespace	String	optional
@@ -4198,6 +4200,7 @@ response	GET /studio-environments/v1/project-build	chart	String	optional
 response	GET /studio-environments/v1/project-build	images	Vec<{}>	always
 response	GET /studio-environments/v1/project-build	images.app	String	always
 response	GET /studio-environments/v1/project-build	images.build_args	BTreeMap<String,String>	always
+response	GET /studio-environments/v1/project-build	images.build_secrets	BTreeMap<String,String>	always
 response	GET /studio-environments/v1/project-build	images.context	String	optional
 response	GET /studio-environments/v1/project-build	images.dockerfile	String	always
 response	GET /studio-environments/v1/project-build	images.image_path	String	optional
@@ -4206,6 +4209,7 @@ response	GET /studio-environments/v1/project-build	images.repository_path	String
 response	GET /studio-environments/v1/project-build	images.secret_keys_path	String	optional
 response	GET /studio-environments/v1/project-build	images.secret_name_path	String	optional
 response	GET /studio-environments/v1/project-build	images.tag_path	String	optional
+response	GET /studio-environments/v1/project-build	images.target	String	optional
 response	GET /studio-environments/v1/project-build	kind	String	always
 response	GET /studio-environments/v1/project-environments	items	Vec<{}>	always
 response	GET /studio-environments/v1/project-environments	items.allow_broad_registry_token	bool	always
@@ -9340,6 +9344,7 @@ response	PUT /studio-environments/v1/project-build	chart	String	optional
 response	PUT /studio-environments/v1/project-build	images	Vec<{}>	always
 response	PUT /studio-environments/v1/project-build	images.app	String	always
 response	PUT /studio-environments/v1/project-build	images.build_args	BTreeMap<String,String>	always
+response	PUT /studio-environments/v1/project-build	images.build_secrets	BTreeMap<String,String>	always
 response	PUT /studio-environments/v1/project-build	images.context	String	optional
 response	PUT /studio-environments/v1/project-build	images.dockerfile	String	always
 response	PUT /studio-environments/v1/project-build	images.image_path	String	optional
@@ -9348,6 +9353,7 @@ response	PUT /studio-environments/v1/project-build	images.repository_path	String
 response	PUT /studio-environments/v1/project-build	images.secret_keys_path	String	optional
 response	PUT /studio-environments/v1/project-build	images.secret_name_path	String	optional
 response	PUT /studio-environments/v1/project-build	images.tag_path	String	optional
+response	PUT /studio-environments/v1/project-build	images.target	String	optional
 response	PUT /studio-environments/v1/project-build	kind	String	always
 response	PUT /studio-environments/v1/project-environments/{}	allow_broad_registry_token	bool	always
 response	PUT /studio-environments/v1/project-environments/{}	build_namespace	String	optional
