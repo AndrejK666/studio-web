@@ -1055,6 +1055,13 @@ gears:
       # on the HOST, so 127.0.0.1 would be the backend itself. Reach siblings
       # via the host gateway (Docker Desktop provides this name automatically).
       control_reach_host: "host.docker.internal"
+      # Opt-in extras for every session container, all empty unless
+      # docker-compose.glasshouse.yml sets them (comma-separated; see
+      # studio_session/config.rs). The Glasshouse override binds the HOST
+      # DOCKER SOCKET into sessions: root on the host, demo host only.
+      docker_extra_binds: "${STUDIO_SESSION_EXTRA_BINDS:-}"
+      docker_extra_env: "${STUDIO_SESSION_EXTRA_ENV:-}"
+      docker_extra_groups: "${STUDIO_SESSION_DOCKER_GROUPS:-}"
 
   # ── studio-llm-proxy: the agents' and the IDE chat's way to their providers ──
   # Every call goes out on the CALLER's key: their profile key, else an AI

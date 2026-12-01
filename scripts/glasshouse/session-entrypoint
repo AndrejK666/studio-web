@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Entrypoint of cf-studio-theia-rust: seed CARGO_HOME, then the session's own.
+#
+# The image carries gears-rust's dependencies, fetched at build time, in
+# /opt/cargo-seed (theia/Dockerfile, target `rust`). A workspace whose
+# CARGO_HOME has no registry yet (a fresh volume on compose, a fresh claim on
+# Kubernetes) gets a copy, so the first build works with CARGO_NET_OFFLINE=true
+# and does not download ~800 crates on a demo network. An existing registry is
+# never touched: it is newer than the seed.
+set -u
+seed=/opt/cargo-seed
+home=${CARGO_HOME:-/workspace/.cargo}
+if [ -d "$seed/registry" ] && [ ! -d "$home/registry" ]; then
+    if mkdir -p "$home" 2>/dev/null && cp -a "$seed/." "$home/" 2>/dev/null; then
+        echo "[glasshouse] seeded $home from $seed"
+    else
+        echo "[glasshouse] WARNING: could not seed $home from $seed (not writable?) — builds will download crates" >&2
+    fi
+fi
+exec /bin/bash /entrypoint.sh "$@"

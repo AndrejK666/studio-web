@@ -250,6 +250,26 @@ pub struct StudioSessionConfig {
     /// browser and proves nothing about the device.
     #[serde(default)]
     pub require_construct_browser: bool,
+    /*
+     * Docker driver only, and opt-in: what a session container gets beyond
+     * its workspace. Empty everywhere except an installation that asks —
+     * docker-compose.glasshouse.yml, where the people in the IDE build gears
+     * and run them on the host (docs/glasshouse/demo-a.md).
+     *
+     * Comma-separated, each item verbatim as Docker takes it:
+     *   docker_extra_binds   `source:target[:mode]` (a host path or a volume name)
+     *   docker_extra_env     `KEY=value` (values cannot contain a comma)
+     *   docker_extra_groups  supplementary groups, names or GIDs (`group_add`)
+     *
+     * A bind of /var/run/docker.sock hands every session root on the host.
+     * That is the point on a single-host demo and unacceptable anywhere else.
+     */
+    #[serde(default)]
+    pub docker_extra_binds: String,
+    #[serde(default)]
+    pub docker_extra_env: String,
+    #[serde(default)]
+    pub docker_extra_groups: String,
 }
 
 impl Default for StudioSessionConfig {
@@ -292,8 +312,20 @@ impl Default for StudioSessionConfig {
             ide_control_enabled: false,
             control_reach_host: default_control_reach_host(),
             require_construct_browser: false,
+            docker_extra_binds: String::new(),
+            docker_extra_env: String::new(),
+            docker_extra_groups: String::new(),
         }
     }
+}
+
+/// One of the comma-separated `docker_extra_*` lists, blanks dropped.
+pub(super) fn comma_list(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn default_enabled() -> bool {
@@ -432,7 +464,33 @@ impl StudioSessionConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::StudioSessionConfig;
+    use super::{StudioSessionConfig, comma_list};
+
+    /// The Docker extras are off unless configured, and an unset compose
+    /// variable (`"${X:-}"` -> "") is the same as not configuring them.
+    #[test]
+    fn docker_extras_are_empty_unless_listed() {
+        let cfg: StudioSessionConfig = serde_json::from_value(serde_json::json!({
+            "docker_extra_binds": "",
+            "docker_extra_env": " STUDIO_EDITION=glasshouse , GEAR_DEMO_PORT=80,",
+        }))
+        .unwrap();
+        assert!(comma_list(&cfg.docker_extra_binds).is_empty());
+        assert!(comma_list(&cfg.docker_extra_groups).is_empty());
+        assert_eq!(
+            comma_list(&cfg.docker_extra_env),
+            ["STUDIO_EDITION=glasshouse", "GEAR_DEMO_PORT=80"]
+        );
+        assert_eq!(
+            comma_list(
+                "/var/run/docker.sock:/var/run/docker.sock,studio-glasshouse-target:/workspace/.target"
+            ),
+            [
+                "/var/run/docker.sock:/var/run/docker.sock",
+                "studio-glasshouse-target:/workspace/.target"
+            ]
+        );
+    }
 
     /// The bridge switch kept its old name for the configs that spell it so
     /// (ADR-0080: the old keys are read for one release).

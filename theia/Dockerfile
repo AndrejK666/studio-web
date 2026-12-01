@@ -6,6 +6,9 @@
 #
 # Built once, launched per workspace by the studio-session gear:
 #   docker build -t cf-studio-theia:latest .
+# A Rust-capable variant (gears-rust builds in the IDE) is the `rust` target at
+# the end of this file:
+#   docker build --target rust --build-context glasshouse=../scripts/glasshouse -t cf-studio-theia-rust:local .
 #
 # The container serves one Theia session for one workspace mounted at
 # /workspace. It has NO authentication of its own (single-user PoC) — the
@@ -234,7 +237,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && gearbox --version
 
 # ── Runtime ──
-FROM node:22.23.1-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5ca4403205b2966bd488f6b3
+FROM node:22.23.1-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5ca4403205b2966bd488f6b3 AS session
 # procps: Theia's process-tree termination shells out to `ps`; without it a
 # plugin-host teardown (e.g. after a ws ping timeout) throws an uncaught
 # ENOENT that kills the whole backend — the container exits mid-session.
@@ -438,3 +441,172 @@ EXPOSE 3003
 
 # bash-wrapped: survives a lost exec bit on Windows checkouts
 ENTRYPOINT ["/bin/bash", "/entrypoint.sh"]
+
+# ── Rust variant: cf-studio-theia-rust (opt-in, Glasshouse) ──────────────────
+# The session image plus what building constructorfabric/gears-rust needs, for
+# an installation where the people in the IDE build, test and run gears
+# (docs/glasshouse/demo-a.md). The default image stays lean: this stage is
+# built only when asked for by name, and the stage after it puts the default
+# target back on the plain session image.
+#
+#   docker build --target rust --build-context glasshouse=scripts/glasshouse -t cf-studio-theia-rust:local theia
+#   docker compose -f docker-compose.yml -f docker-compose.glasshouse.yml build session-image
+#
+# What is in it, read off gears-rust itself (its rust-toolchain.toml, the apt
+# line of its Linux setup page, .gears-dna/gears.mk's tool minimums):
+#   * Rust via rustup (minimal profile + rustfmt, clippy, rust-src). A later
+#     gears-rust that pins a newer toolchain still works: rustup is owned by
+#     the session user and installs it on first use.
+#   * build-essential, cmake, protobuf-compiler (tonic-prost-build), pkg-config,
+#     libssl-dev, clang, and mold as the linker (the link of a ~90-crate debug
+#     binary is the part of an incremental build a person waits for).
+#   * cargo-nextest, cargo-deny (prebuilt) and cargo-gears (built here: it has
+#     no binary releases). `make test GEAR=x` installs whichever is missing,
+#     which would turn the first test run into a ten-minute compile.
+#   * docker CLI (gear-demo-deploy, through the host socket the compose
+#     override mounts), crane and helm (the Kubernetes variant pushes and
+#     installs from the session).
+#
+# Caches live under /workspace by default (CARGO_HOME, CARGO_TARGET_DIR), so on
+# Kubernetes they persist with the workspace claim; compose mounts volumes at
+# the same paths. Both are plain ENV, overridable per installation.
+# CARGO_BUILD_JOBS is deliberately unset: it belongs to the host's memory.
+FROM session AS rust
+USER root
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential cmake protobuf-compiler pkg-config libssl-dev \
+      clang mold curl make \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG GLASSHOUSE_DOCKER_CLI_VERSION=29.10.1
+ARG GLASSHOUSE_DOCKER_CLI_SHA256_AMD64=061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962
+ARG GLASSHOUSE_DOCKER_CLI_SHA256_ARM64=a38c8a9ef6d17bce07499bfd3a3688542274769dc3b4f75c06ea2705fe65053e
+ARG GLASSHOUSE_NEXTEST_VERSION=0.9.152
+ARG GLASSHOUSE_NEXTEST_SHA256_AMD64=d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a
+ARG GLASSHOUSE_NEXTEST_SHA256_ARM64=ca1f81a5b86533eb45ab97e0064aa88e925e53aab9a698ca6331a7cad1f85f07
+ARG GLASSHOUSE_DENY_VERSION=0.22.2
+ARG GLASSHOUSE_DENY_SHA256_AMD64=9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+ARG GLASSHOUSE_DENY_SHA256_ARM64=e35a08517fd126a360361b316af76fbbbb55e608ce765010a9b5a537851b80fd
+ARG GLASSHOUSE_CRANE_VERSION=0.22.1
+ARG GLASSHOUSE_CRANE_SHA256_AMD64=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+ARG GLASSHOUSE_CRANE_SHA256_ARM64=898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110
+# The same Helm as studio-backend/Dockerfile.
+ARG GLASSHOUSE_HELM_VERSION=v3.18.4
+ARG GLASSHOUSE_HELM_SHA256_AMD64=f8180838c23d7c7d797b208861fecb591d9ce1690d8704ed1e4cb8e2add966c1
+ARG GLASSHOUSE_HELM_SHA256_ARM64=c0a45e67eef0c7416a8a8c9e9d5d2d30d70e4f4d3f7bea5de28241fffa8f3b89
+RUN set -eux; \
+    arch="${TARGETARCH:-amd64}"; \
+    case "$arch" in \
+      amd64) uarch=x86_64; crarch=x86_64; \
+             docker_sha="$GLASSHOUSE_DOCKER_CLI_SHA256_AMD64"; nextest_sha="$GLASSHOUSE_NEXTEST_SHA256_AMD64"; \
+             deny_sha="$GLASSHOUSE_DENY_SHA256_AMD64"; crane_sha="$GLASSHOUSE_CRANE_SHA256_AMD64"; \
+             helm_sha="$GLASSHOUSE_HELM_SHA256_AMD64" ;; \
+      arm64) uarch=aarch64; crarch=arm64; \
+             docker_sha="$GLASSHOUSE_DOCKER_CLI_SHA256_ARM64"; nextest_sha="$GLASSHOUSE_NEXTEST_SHA256_ARM64"; \
+             deny_sha="$GLASSHOUSE_DENY_SHA256_ARM64"; crane_sha="$GLASSHOUSE_CRANE_SHA256_ARM64"; \
+             helm_sha="$GLASSHOUSE_HELM_SHA256_ARM64" ;; \
+      *) echo "rust variant: no pinned tools for $arch"; exit 1 ;; \
+    esac; \
+    fetch() { curl -fsSL --retry 3 -o "$2" "$1"; echo "$3  $2" | sha256sum -c -; }; \
+    cd /tmp; \
+    fetch "https://download.docker.com/linux/static/stable/${uarch}/docker-${GLASSHOUSE_DOCKER_CLI_VERSION}.tgz" docker.tgz "$docker_sha"; \
+    tar -xzf docker.tgz docker/docker; install -m 0755 docker/docker /usr/local/bin/docker; \
+    fetch "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${GLASSHOUSE_NEXTEST_VERSION}/cargo-nextest-${GLASSHOUSE_NEXTEST_VERSION}-${uarch}-unknown-linux-gnu.tar.gz" nextest.tgz "$nextest_sha"; \
+    tar -xzf nextest.tgz cargo-nextest; install -m 0755 cargo-nextest /usr/local/bin/cargo-nextest; \
+    deny="cargo-deny-${GLASSHOUSE_DENY_VERSION}-${uarch}-unknown-linux-musl"; \
+    fetch "https://github.com/EmbarkStudios/cargo-deny/releases/download/${GLASSHOUSE_DENY_VERSION}/${deny}.tar.gz" deny.tgz "$deny_sha"; \
+    tar -xzf deny.tgz "${deny}/cargo-deny"; install -m 0755 "${deny}/cargo-deny" /usr/local/bin/cargo-deny; \
+    fetch "https://github.com/google/go-containerregistry/releases/download/v${GLASSHOUSE_CRANE_VERSION}/go-containerregistry_Linux_${crarch}.tar.gz" crane.tgz "$crane_sha"; \
+    tar -xzf crane.tgz crane; install -m 0755 crane /usr/local/bin/crane; \
+    fetch "https://get.helm.sh/helm-${GLASSHOUSE_HELM_VERSION}-linux-${arch}.tar.gz" helm.tgz "$helm_sha"; \
+    tar -xzf helm.tgz "linux-${arch}/helm"; install -m 0755 "linux-${arch}/helm" /usr/local/bin/helm; \
+    rm -rf /tmp/*; \
+    docker --version; cargo-nextest --version; cargo-deny --version; crane version; helm version --short
+
+# rustup and the toolchain belong to the session user, so a gears-rust that
+# bumps rust-toolchain.toml installs its toolchain without root. Installed AS
+# that user rather than chown'd afterwards: a recursive chown copies the whole
+# toolchain into a second layer.
+ARG GLASSHOUSE_RUSTUP_VERSION=1.29.3
+ARG GLASSHOUSE_RUSTUP_SHA256_AMD64=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
+ARG GLASSHOUSE_RUSTUP_SHA256_ARM64=9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282
+# gears-rust's rust-toolchain.toml channel.
+ARG GLASSHOUSE_RUST_TOOLCHAIN=1.98.1
+# .gears-dna/gears.mk asks for >= 0.0.8; this is the newest published.
+ARG GLASSHOUSE_CARGO_GEARS_VERSION=0.0.10
+ENV RUSTUP_HOME=/usr/local/rustup \
+    PATH=/usr/local/cargo/bin:$PATH
+RUN mkdir -p /usr/local/rustup /usr/local/cargo \
+    && chown node:node /usr/local/rustup /usr/local/cargo
+USER node
+RUN set -eux; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) uarch=x86_64; sha="$GLASSHOUSE_RUSTUP_SHA256_AMD64" ;; \
+      arm64) uarch=aarch64; sha="$GLASSHOUSE_RUSTUP_SHA256_ARM64" ;; \
+      *) echo "rust variant: no rustup pin for $TARGETARCH"; exit 1 ;; \
+    esac; \
+    curl -fsSL --retry 3 -o /tmp/rustup-init \
+      "https://static.rust-lang.org/rustup/archive/${GLASSHOUSE_RUSTUP_VERSION}/${uarch}-unknown-linux-gnu/rustup-init"; \
+    echo "$sha  /tmp/rustup-init" | sha256sum -c -; \
+    chmod +x /tmp/rustup-init; \
+    export CARGO_HOME=/usr/local/cargo; \
+    /tmp/rustup-init -y --no-modify-path --profile minimal \
+      --default-toolchain "$GLASSHOUSE_RUST_TOOLCHAIN" -c rustfmt -c clippy -c rust-src; \
+    rm /tmp/rustup-init; \
+    cargo install --locked --root /usr/local/cargo "cargo-gears@${GLASSHOUSE_CARGO_GEARS_VERSION}"; \
+    rm -rf /usr/local/cargo/registry /usr/local/cargo/git /usr/local/cargo/.crates.toml /usr/local/cargo/.crates2.json; \
+    rustc --version; cargo --version; cargo nextest --version; cargo gears --help >/dev/null
+
+# Offline seed: gears-rust's dependencies, fetched here, copied into an empty
+# CARGO_HOME when a session starts (session-entrypoint), so a fresh workspace
+# builds with CARGO_NET_OFFLINE=true. Only what cargo needs offline is kept:
+# the index, the .crate archives and the git databases; it unpacks sources and
+# checks out git deps from those on demand. Pin the commit the demo works on:
+# a crate its Cargo.lock adds after this commit is not in the seed.
+ARG GLASSHOUSE_SEED_REPO=https://github.com/constructorfabric/gears-rust.git
+ARG GLASSHOUSE_SEED_REF=2f66aafbf270f30d7c6d355d02eb9fd55208c19b
+USER root
+RUN mkdir -p /opt/cargo-seed && chown node:node /opt/cargo-seed
+USER node
+RUN set -eux; \
+    git init -q /tmp/seed; cd /tmp/seed; \
+    git fetch -q --depth 1 "$GLASSHOUSE_SEED_REPO" "$GLASSHOUSE_SEED_REF"; \
+    git checkout -q FETCH_HEAD; \
+    CARGO_HOME=/opt/cargo-seed cargo fetch --locked; \
+    rm -rf /opt/cargo-seed/registry/src /opt/cargo-seed/git/checkouts /tmp/seed; \
+    du -sh /opt/cargo-seed
+
+# Named build context `glasshouse` = scripts/glasshouse (compose passes it as
+# an additional context; by hand, see the commands above).
+# gear-demo-deploy runs a gear on the host's Docker (option A);
+# gear-demo-deploy-k8s and its chart do the same in a cluster (option B).
+USER root
+COPY --from=glasshouse --chmod=0755 gear-demo-deploy /usr/local/bin/gear-demo-deploy
+COPY --from=glasshouse --chmod=0755 gear-demo-deploy-k8s /usr/local/bin/gear-demo-deploy-k8s
+COPY --from=glasshouse gear-demo-chart/ /usr/local/share/glasshouse/gear-demo-chart/
+COPY --from=glasshouse --chmod=0755 session-entrypoint /usr/local/bin/glasshouse-session-entrypoint
+USER node
+
+# CARGO_HOME holds the registry and git caches only; the tools above stay on
+# PATH from /usr/local/cargo/bin, which cargo does not need CARGO_HOME to find.
+# mold through gcc (`-fuse-ld=mold` needs gcc >= 12.1; bookworm has 12.2).
+# gears-rust's .cargo/config.toml sets no rustflags, so nothing is overridden.
+# GEARS_NO_HOOKS: the first `make` would otherwise install push hooks that run
+# clippy and the architecture lints on every push from the IDE.
+# GEAR_DEMO_RUNTIME_IMAGE: what gear-demo-deploy runs the binary in -- this
+# image, which the host already has, so a deploy pulls nothing.
+ENV CARGO_HOME=/workspace/.cargo \
+    CARGO_TARGET_DIR=/workspace/.target \
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=mold" \
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=mold" \
+    GEARS_NO_HOOKS=1 \
+    GEAR_DEMO_RUNTIME_IMAGE=cf-studio-theia-rust:local
+
+# Seeds CARGO_HOME, then execs the session's own /entrypoint.sh unchanged.
+ENTRYPOINT ["/bin/bash", "/usr/local/bin/glasshouse-session-entrypoint"]
+
+# ── Default target: the plain session image ──
+# Keep this the LAST stage: `docker build` without --target builds the last
+# stage, and the plain session image is what every other installation runs.
+FROM session
