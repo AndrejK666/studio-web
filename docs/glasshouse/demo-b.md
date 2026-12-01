@@ -1,5 +1,8 @@
 # Glasshouse demo B: a gear changed in the browser, built and deployed by Studio
 
+How to run it, locally (compose stand + kind) or in the cluster, step by
+step: [run.md](run.md). This page is the design and the cluster's details.
+
 Demo B runs in our cluster (kube context `webstudio`). The flow:
 
 1. Sign in to the Glasshouse portal (a Studio installation of edition

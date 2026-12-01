@@ -29,6 +29,15 @@
 //! the backend may reach. HTTPS is still required, and a provider pinned to
 //! its own hosts ([`HostRule::OneOf`]) stays pinned.
 //!
+//! ## A stand's own registry over plain http
+//!
+//! A local stand (`scripts/glasshouse/local-cluster.sh`) runs an anonymous
+//! registry with no TLS beside a local cluster. Only a registry address
+//! ([`HostRule::Registry`]) may name it over `http://`, and only when the
+//! stand's environment lists its exact `host:port` in
+//! `STUDIO_PLAIN_HTTP_REGISTRIES`. Empty or unset everywhere else, so an
+//! installation never takes plain http from a tenant.
+//!
 //! ## What it is not
 //!
 //! This is a host check, not a network policy. A public name that resolves to a
@@ -45,6 +54,29 @@ use reqwest::Url;
 
 /// The private hosts the operator allows ([`allow_private_hosts`]).
 static PRIVATE_HOSTS: RwLock<Vec<String>> = RwLock::new(Vec::new());
+
+/// `STUDIO_PLAIN_HTTP_REGISTRIES`: the `host:port` of a local stand's
+/// registry, which serves plain http. Read once; unset is none.
+fn plain_http_registries() -> &'static [String] {
+    static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| {
+        std::env::var("STUDIO_PLAIN_HTTP_REGISTRIES")
+            .map(|v| parse_plain_http_registries(&v))
+            .unwrap_or_default()
+    })
+}
+
+/// A comma- or space-separated list of `host:port`, compared lower case.
+/// An entry without a port is dropped: the allowance is for one listener.
+fn parse_plain_http_registries(raw: &str) -> Vec<String> {
+    raw.split(|c: char| c == ',' || c.is_whitespace())
+        .map(|h| h.trim().to_ascii_lowercase())
+        .filter(|h| {
+            h.rsplit_once(':')
+                .is_some_and(|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok())
+        })
+        .collect()
+}
 
 /// A host as the allow-list compares it: lower case, no brackets around an
 /// IPv6 literal, no trailing dot.
@@ -78,6 +110,10 @@ pub(crate) enum HostRule {
     /// Any public host: the provider can be self-hosted, so the deployment's
     /// own installation is the normal case.
     AnyPublic,
+    /// A container registry: [`HostRule::AnyPublic`], and over `http://`
+    /// exactly the `host:port` a local stand lists in
+    /// `STUDIO_PLAIN_HTTP_REGISTRIES` (its anonymous registry, no TLS).
+    Registry,
 }
 
 /// Validate a URL that arrived as configuration, and return it parsed.
@@ -89,7 +125,7 @@ pub(crate) fn check_url(raw: &str, what: &str, rule: HostRule) -> anyhow::Result
         .read()
         .map(|list| list.clone())
         .unwrap_or_default();
-    check_url_with(raw, what, rule, &allowed)
+    check_url_with(raw, what, rule, &allowed, plain_http_registries())
 }
 
 /// [`check_url`] against an explicit allow-list of private hosts.
@@ -98,11 +134,22 @@ fn check_url_with(
     what: &str,
     rule: HostRule,
     private_hosts: &[String],
+    plain_http: &[String],
 ) -> anyhow::Result<Url> {
     let raw = raw.trim();
     let url = Url::parse(raw).with_context(|| format!("{what} is not a URL"))?;
 
-    if url.scheme() != "https" {
+    // A stand's own registry: the exact listener the stand named, and
+    // nothing else of the guard is skipped for it.
+    let stand_registry = matches!(rule, HostRule::Registry)
+        && url.scheme() == "http"
+        && url.port().is_some()
+        && plain_http.contains(&format!(
+            "{}:{}",
+            url.host_str().unwrap_or_default().to_ascii_lowercase(),
+            url.port().unwrap_or_default()
+        ));
+    if url.scheme() != "https" && !stand_registry {
         return Err(anyhow!(
             "{what} must be an https:// URL — a token or webhook secret must not \
              travel over {}",
@@ -242,7 +289,7 @@ mod tests {
             "https://10.20.0.5:8443/gitlab",
         ] {
             assert!(
-                check_url_with(good, "Server URL", HostRule::AnyPublic, &allowed).is_ok(),
+                check_url_with(good, "Server URL", HostRule::AnyPublic, &allowed, &[]).is_ok(),
                 "{good} is on the operator's list"
             );
         }
@@ -254,7 +301,7 @@ mod tests {
             "https://169.254.169.254/latest/meta-data",
         ] {
             assert!(
-                check_url_with(bad, "Server URL", HostRule::AnyPublic, &allowed).is_err(),
+                check_url_with(bad, "Server URL", HostRule::AnyPublic, &allowed, &[]).is_err(),
                 "{bad} should have been refused"
             );
         }
@@ -264,7 +311,8 @@ mod tests {
                 "https://gitlab.corp.internal",
                 "URL",
                 HostRule::OneOf(&["slack.com"]),
-                &allowed
+                &allowed,
+                &[]
             )
             .is_err()
         );
@@ -295,5 +343,38 @@ mod tests {
                 "{bad} should have been refused"
             );
         }
+    }
+
+    /// A stand's registry over plain http: only a registry address, only the
+    /// exact `host:port` listed, and the rest of the guard still applies.
+    #[test]
+    fn a_stand_registry_is_reached_over_plain_http_and_nothing_else_is() {
+        let plain = parse_plain_http_registries("Kind-Registry:5000, nope ,:80");
+        assert_eq!(plain, vec!["kind-registry:5000".to_owned()]);
+        let check = |raw: &str, rule: HostRule| check_url_with(raw, "URL", rule, &[], &plain);
+        assert!(check("http://kind-registry:5000", HostRule::Registry).is_ok());
+        assert!(check("https://kind-registry:5000", HostRule::Registry).is_ok());
+        assert!(check("https://ghcr.io", HostRule::Registry).is_ok());
+        for bad in [
+            "http://kind-registry:5001",
+            "http://kind-registry",
+            "http://other-registry:5000",
+            "http://ghcr.io",
+        ] {
+            assert!(check(bad, HostRule::Registry).is_err(), "{bad}");
+        }
+        // Another kind of connection never takes plain http.
+        assert!(check("http://kind-registry:5000", HostRule::AnyPublic).is_err());
+        // Nothing listed: nothing over plain http.
+        assert!(
+            check_url_with(
+                "http://kind-registry:5000",
+                "URL",
+                HostRule::Registry,
+                &[],
+                &[]
+            )
+            .is_err()
+        );
     }
 }
