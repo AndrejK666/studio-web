@@ -43,7 +43,6 @@ import { WorkInbox } from '../WorkInbox';
 import { PinsMenu } from '../PinsMenu';
 import { useInboxEntry } from '../useInboxEntry';
 import { useSearchEntry } from '../useSearchEntry';
-import { useDecidesRequests } from '../OrganizationRequests';
 import { chooseTab, type LevelTabsModel } from '../useLevelTabs';
 import { ContextSwitcher } from './ContextSwitcher';
 import { useRecentProjects, type RecentProject } from './recentProjects';
@@ -221,7 +220,6 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
   const search = useSearchEntry();
   const recent = useRecentProjects();
   const { pins, toggle: togglePin } = usePins();
-  const platformAdmin = useDecidesRequests();
   const { isOpen, toggle } = useGroups(level);
   const mounted = models.organization.mounted;
   const root = useRef<HTMLElement | null>(null);
@@ -256,7 +254,9 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
   };
   const others = recent.filter((entry) => entry.project.id !== project?.id && entry.org.id === org?.id);
 
-  const showPlatform = platformAdmin || level === 'platform';
+  // The platform is administration: reached from the product menu ("Constructor
+  // Studio ▾"), named here only while it is the level on screen (2026-12-01).
+  const showPlatform = level === 'platform';
 
   return (
     <nav ref={root} className={cn(styles.sidebar, rail && styles.rail)} aria-label={t('sidebar')} data-sidebar={rail ? 'rail' : 'open'}>

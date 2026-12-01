@@ -302,6 +302,18 @@ pub fn gear_on(gear: &str) -> bool {
     kit_of(gear).is_none_or(kit_on)
 }
 
+/// The kits' gears this deployment does not run, by name, sorted.
+pub fn gears_off() -> Vec<&'static str> {
+    let mut off: Vec<&'static str> = inventory::iter::<KitGear>
+        .into_iter()
+        .filter(|g| !kit_on(g.kit))
+        .map(|g| g.gear)
+        .collect();
+    off.sort_unstable();
+    off.dedup();
+    off
+}
+
 /// What a kit's gear asks first at `init`: `true`, and said in the log, when
 /// its kit is switched off and the gear starts nothing.
 pub fn stands_down(gear: &str) -> bool {

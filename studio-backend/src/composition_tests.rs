@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use super::{
     Composition, EDITION_GLASSHOUSE, EDITION_STUDIO, EDITIONS, KitGear, edition_from_vendor,
-    edition_kits, from_vendor, gear_on, kit_available, kit_editions, kit_of, kit_on, known_kits,
-    with,
+    edition_kits, from_vendor, gear_on, gears_off, kit_available, kit_editions, kit_of, kit_on,
+    known_kits, with,
 };
 
 /// Each kit gear and the kit it belongs to (ADR-0079 §7).
@@ -451,4 +451,17 @@ fn only_a_linked_kit_switched_off_is_unavailable() {
         assert!(known_kits().iter().all(|k| !kit_available(k)));
         assert!(kit_available("someone-elses-kit"));
     });
+}
+
+/// The gears a portal is told run nowhere here (`GET .../types` `gears_off`):
+/// every kit gear with no kit, only the stopped kit's with one off, none with
+/// every kit on.
+#[test]
+fn gears_off_names_the_stopped_kits_gears() {
+    let none = with(no_kits(), gears_off);
+    assert!(none.contains(&"studio-artifact-ingest"), "{none:?}");
+    assert!(none.contains(&"studio-spec-mapping"), "{none:?}");
+    let one = with(all_but(&["spec-mapping"]), gears_off);
+    assert_eq!(one, ["studio-spec-mapping"]);
+    assert!(with(all_but(&[]), gears_off).is_empty());
 }
