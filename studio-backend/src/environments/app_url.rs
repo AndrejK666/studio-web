@@ -47,7 +47,10 @@ pub fn of_ingresses(ingresses: &[Ingress]) -> Option<String> {
             .filter_map(|i| i.spec.as_ref())
             .flat_map(|s| s.rules.iter().flatten())
             .find_map(|r| {
-                let host = r.host.as_deref().filter(|h| !h.is_empty() && !h.contains('*'))?;
+                let host = r
+                    .host
+                    .as_deref()
+                    .filter(|h| !h.is_empty() && !h.contains('*'))?;
                 let path = r
                     .http
                     .as_ref()
@@ -77,7 +80,10 @@ pub async fn read(client: &kube::Client, namespace: &str, release: &str) -> Opti
     let api: kube::Api<Ingress> = kube::Api::namespaced(client.clone(), namespace);
     let selector = format!("app.kubernetes.io/instance={release}");
     let list = async {
-        let mut items = api.list(&ListParams::default().labels(&selector)).await?.items;
+        let mut items = api
+            .list(&ListParams::default().labels(&selector))
+            .await?
+            .items;
         if items.is_empty() {
             items = api.list(&ListParams::default()).await?.items;
         }
@@ -90,7 +96,10 @@ pub async fn read(client: &kube::Client, namespace: &str, release: &str) -> Opti
             None
         }
         Err(_) => {
-            warn!(namespace, "studio-environments: the cluster did not list the Ingresses in 15 s");
+            warn!(
+                namespace,
+                "studio-environments: the cluster did not list the Ingresses in 15 s"
+            );
             None
         }
     }
@@ -104,7 +113,12 @@ mod tests {
     };
     use kube::api::ObjectMeta;
 
-    fn ingress(name: &str, annotation: Option<&str>, host: Option<&str>, path: Option<&str>) -> Ingress {
+    fn ingress(
+        name: &str,
+        annotation: Option<&str>,
+        host: Option<&str>,
+        path: Option<&str>,
+    ) -> Ingress {
         Ingress {
             metadata: ObjectMeta {
                 name: Some(name.into()),
@@ -132,9 +146,17 @@ mod tests {
     fn the_annotation_names_the_address_before_any_host() {
         let both = [
             ingress("api", None, Some("api.shop.example"), Some("/api")),
-            ingress("web", Some(" https://shop.example/learn/ "), Some("shop.example"), Some("/")),
+            ingress(
+                "web",
+                Some(" https://shop.example/learn/ "),
+                Some("shop.example"),
+                Some("/"),
+            ),
         ];
-        assert_eq!(of_ingresses(&both).as_deref(), Some("https://shop.example/learn/"));
+        assert_eq!(
+            of_ingresses(&both).as_deref(),
+            Some("https://shop.example/learn/")
+        );
     }
 
     #[test]
@@ -143,25 +165,47 @@ mod tests {
             ingress("internal", None, None, Some("/")),
             ingress("web", None, Some("shop.example"), Some("/learn")),
         ];
-        assert_eq!(of_ingresses(&plain).as_deref(), Some("https://shop.example/learn"));
+        assert_eq!(
+            of_ingresses(&plain).as_deref(),
+            Some("https://shop.example/learn")
+        );
         let no_path = [ingress("web", None, Some("shop.example"), None)];
-        assert_eq!(of_ingresses(&no_path).as_deref(), Some("https://shop.example/"));
+        assert_eq!(
+            of_ingresses(&no_path).as_deref(),
+            Some("https://shop.example/")
+        );
     }
 
     #[test]
     fn a_bad_annotation_a_wildcard_or_no_ingress_says_nothing() {
         assert_eq!(of_ingresses(&[]), None);
-        assert_eq!(of_ingresses(&[ingress("w", None, Some("*.shop.example"), None)]), None);
+        assert_eq!(
+            of_ingresses(&[ingress("w", None, Some("*.shop.example"), None)]),
+            None
+        );
         // Not an address: the host is used instead.
-        let odd = [ingress("w", Some("shop.example"), Some("shop.example"), Some("/"))];
+        let odd = [ingress(
+            "w",
+            Some("shop.example"),
+            Some("shop.example"),
+            Some("/"),
+        )];
         assert_eq!(of_ingresses(&odd).as_deref(), Some("https://shop.example/"));
     }
 
     #[test]
     fn the_outcome_gives_the_address_back() {
-        let outcome = format!("shop installed into shop-dev{MARK}https://shop.example/learn; warning: x http://y");
-        assert_eq!(in_outcome(&outcome).as_deref(), Some("https://shop.example/learn"));
-        assert_eq!(in_outcome("shop installed into shop-dev; warning: see https://docs"), None);
+        let outcome = format!(
+            "shop installed into shop-dev{MARK}https://shop.example/learn; warning: x http://y"
+        );
+        assert_eq!(
+            in_outcome(&outcome).as_deref(),
+            Some("https://shop.example/learn")
+        );
+        assert_eq!(
+            in_outcome("shop installed into shop-dev; warning: see https://docs"),
+            None
+        );
         // The first address in the text is the product's too (path.rs reads it so).
         assert_eq!(
             crate::environments::failure::public_url(&outcome).as_deref(),

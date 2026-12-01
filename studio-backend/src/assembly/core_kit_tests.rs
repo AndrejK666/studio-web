@@ -52,6 +52,7 @@ const KIT_GEARS: &[&str] = &[
     "spec_quality",
     "studio_theia",
     "usage",
+    "vendor_code",
 ];
 
 const ALLOWLIST: &str = include_str!("core_kit_allowlist.txt");

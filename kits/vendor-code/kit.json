@@ -88,5 +88,18 @@
         "done_when": "build"
       }
     ]
-  }
+  },
+  "permissions": {
+    "writes": [
+      "POST /studio-vendor-code/v1/snapshots"
+    ]
+  },
+  "gears": [
+    {
+      "gear": "studio-vendor-code",
+      "routes": [
+        "POST /studio-vendor-code/v1/snapshots"
+      ]
+    }
+  ]
 }
