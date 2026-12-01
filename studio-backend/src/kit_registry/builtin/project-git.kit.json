@@ -20,6 +20,13 @@
       "label": "Activity",
       "route": "/projects/activity",
       "mfe": "activity-mfe"
+    },
+    {
+      "kind": "tab",
+      "level": "project",
+      "label": "Artifacts",
+      "route": "/projects/artifacts",
+      "mfe": "projects-mfe"
     }
   ],
   "model": {

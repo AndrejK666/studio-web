@@ -15,7 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@gears-frontx/ui-kit/dropdown-menu';
-import { Check, ChevronDown, LayoutGrid, Shield } from 'lucide-react';
+import { Check, ChevronDown, LayoutGrid, Server, Shield } from 'lucide-react';
 import { useShellText } from '@/app/i18n/shellTranslations';
 import { useMountedExtensions } from '@/app/mfe/domainOccupancy';
 import { placementOf, resolveLevelMenu, type StudioScreenExtension } from '@/app/mfe/screenLevels';
@@ -48,6 +48,7 @@ export const ProductMenu: React.FC<ProductMenuProps> = ({ trigger = 'wordmark' }
   const mounted = useMountedExtensions(FRONTX_SCREEN_DOMAIN)[0] as StudioScreenExtension | undefined;
   const products = productScreens(screens, installed);
   const hasAdmin = resolveLevelMenu(screens, 'admin').length > 0;
+  const hasPlatform = resolveLevelMenu(screens, 'platform').length > 0;
   const inStudio = !mounted || placementOf(mounted) !== 'product';
 
   return (
@@ -97,14 +98,23 @@ export const ProductMenu: React.FC<ProductMenuProps> = ({ trigger = 'wordmark' }
             </DropdownMenuItem>
           );
         })}
+        {(hasAdmin || hasPlatform) && <DropdownMenuSeparator />}
+        {hasPlatform && (
+          // The platform's level, once in the top bar's path: it is
+          // administration, not a place everyone works in (2026-12-01).
+          <DropdownMenuItem
+            onClick={() => eventBus.emit('app/context/level/requested', { level: 'platform' })}
+            data-product-menu-platform
+          >
+            <Server aria-hidden="true" />
+            {t('level_platform')}
+          </DropdownMenuItem>
+        )}
         {hasAdmin && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => eventBus.emit('app/context/level/requested', { level: 'admin' })}>
-              <Shield aria-hidden="true" />
-              {t('user_menu_admin')}
-            </DropdownMenuItem>
-          </>
+          <DropdownMenuItem onClick={() => eventBus.emit('app/context/level/requested', { level: 'admin' })}>
+            <Shield aria-hidden="true" />
+            {t('user_menu_admin')}
+          </DropdownMenuItem>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
