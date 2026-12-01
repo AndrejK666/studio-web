@@ -613,16 +613,119 @@ pub(super) async fn prepare_namespace(
     namespace: &str,
     project: Uuid,
 ) -> anyhow::Result<()> {
-    make_namespace(client, namespace, project, None).await
+    make_namespace(client, namespace, project, None, false).await
 }
 
-/// [`prepare_namespace`], for a preview when `expires_at` is given: the
-/// namespace is labelled as one and says when it expires (ADR-0055).
+/// The pod security level a namespace is held to (Pod Security Admission).
+pub const POD_SECURITY_ENFORCE: &str = "pod-security.kubernetes.io/enforce";
+/// What a namespace Studio made is for: `build` for a project's build
+/// namespace (ADR-0062 §7), the only one Studio labels `privileged`.
+pub const NAMESPACE_ROLE_LABEL: &str = "studio.constructor.tech/namespace-role";
+
+/// The labels Studio gives a namespace it makes. A build namespace is
+/// `privileged`: rootless BuildKit runs with seccomp and AppArmor
+/// `Unconfined`, which `baseline` refuses. A runtime namespace gets no pod
+/// security label: the cluster's default holds.
+pub fn namespace_labels(
+    project: Uuid,
+    preview: bool,
+    build: bool,
+) -> std::collections::BTreeMap<String, String> {
+    let mut labels: std::collections::BTreeMap<String, String> = [
+        (
+            "app.kubernetes.io/managed-by".to_owned(),
+            "constructor-studio".to_owned(),
+        ),
+        (
+            "studio.constructor.tech/project".to_owned(),
+            project.to_string(),
+        ),
+    ]
+    .into();
+    if preview {
+        labels.insert(super::preview::PREVIEW_LABEL.to_owned(), "true".to_owned());
+    }
+    if build {
+        labels.extend(build_namespace_labels());
+    }
+    labels
+}
+
+/// What makes a namespace a build namespace that rootless BuildKit runs in.
+fn build_namespace_labels() -> [(String, String); 2] {
+    [
+        (NAMESPACE_ROLE_LABEL.to_owned(), "build".to_owned()),
+        (POD_SECURITY_ENFORCE.to_owned(), "privileged".to_owned()),
+    ]
+}
+
+/// The labels a build namespace Studio finds still lacks, when Studio made
+/// it (`managed-by`); `None` when it has them, or when it was assigned by
+/// hand, whose labels are its administrator's.
+pub fn missing_build_labels(
+    labels: Option<&std::collections::BTreeMap<String, String>>,
+) -> Option<serde_json::Value> {
+    let labels = labels?;
+    if labels
+        .get("app.kubernetes.io/managed-by")
+        .map(String::as_str)
+        != Some(FIELD_MANAGER)
+    {
+        return None;
+    }
+    let missing: serde_json::Map<String, serde_json::Value> = build_namespace_labels()
+        .into_iter()
+        .filter(|(k, v)| labels.get(k) != Some(v))
+        .map(|(k, v)| (k, v.into()))
+        .collect();
+    (!missing.is_empty()).then(|| serde_json::json!({ "metadata": { "labels": missing } }))
+}
+
+/// [`prepare_namespace`] for a project's build namespace: made with the
+/// build labels, or, made by Studio before it gave them, labelled now. A
+/// namespace that cannot be labelled (a bootstrap older than version 3 has
+/// no right to) is still built in -- the cluster's default may allow
+/// BuildKit -- and the note says why a build there may be refused.
+pub(super) async fn prepare_build_namespace(
+    client: &kube::Client,
+    namespace: &str,
+    project: Uuid,
+) -> anyhow::Result<Option<String>> {
+    make_namespace(client, namespace, project, None, true).await?;
+    let namespaces: kube::Api<Namespace> = kube::Api::all(client.clone());
+    let Some(found) = namespaces.get_opt(namespace).await.ok().flatten() else {
+        return Ok(None);
+    };
+    let Some(patch) = missing_build_labels(found.metadata.labels.as_ref()) else {
+        return Ok(None);
+    };
+    match namespaces
+        .patch(namespace, &PatchParams::default(), &Patch::Merge(&patch))
+        .await
+    {
+        Ok(_) => Ok(None),
+        Err(e) => {
+            let note = format!(
+                "build namespace {namespace} could not be labelled {POD_SECURITY_ENFORCE}=privileged \
+                 ({e}); rootless BuildKit needs it unless the cluster's default allows it: apply \
+                 the current {}, or label the namespace",
+                crate::environments::cluster_driver::BOOTSTRAP_FILE
+            );
+            warn!(%namespace, "studio-environments: {note}");
+            Ok(Some(note))
+        }
+    }
+}
+
+/// [`prepare_namespace`], for a preview when `expires_at` is given (the
+/// namespace is labelled as one and says when it expires, ADR-0055), and for
+/// a build namespace when `build` is (its labels, [`namespace_labels`]).
 async fn make_namespace(
     client: &kube::Client,
     namespace: &str,
     project: Uuid,
     expires_at: Option<&str>,
+    build: bool,
 ) -> anyhow::Result<()> {
     let namespaces: kube::Api<Namespace> = kube::Api::all(client.clone());
     match namespaces.get_opt(namespace).await {
@@ -642,20 +745,9 @@ async fn make_namespace(
             }
         }
         Ok(None) => {
-            let mut labels: std::collections::BTreeMap<String, String> = [
-                (
-                    "app.kubernetes.io/managed-by".to_owned(),
-                    "constructor-studio".to_owned(),
-                ),
-                (
-                    "studio.constructor.tech/project".to_owned(),
-                    project.to_string(),
-                ),
-            ]
-            .into();
+            let labels = namespace_labels(project, expires_at.is_some(), build);
             let mut annotations = std::collections::BTreeMap::new();
             if let Some(at) = expires_at {
-                labels.insert(super::preview::PREVIEW_LABEL.to_owned(), "true".to_owned());
                 annotations.insert(super::preview::EXPIRES_ANNOTATION.to_owned(), at.to_owned());
             }
             let ns = Namespace {
@@ -772,7 +864,14 @@ async fn ensure_namespace(client: &kube::Client, p: &DeployPayload) -> anyhow::R
     match &p.preview {
         None => prepare_namespace(client, &p.namespace, p.project_id).await,
         Some(route) => {
-            make_namespace(client, &p.namespace, p.project_id, Some(&route.expires_at)).await
+            make_namespace(
+                client,
+                &p.namespace,
+                p.project_id,
+                Some(&route.expires_at),
+                false,
+            )
+            .await
         }
     }
 }
@@ -1573,6 +1672,65 @@ pub async fn rollout(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_build_namespace_is_made_privileged_for_rootless_buildkit() {
+        let project = Uuid::from_u128(7);
+        let runtime = namespace_labels(project, false, false);
+        assert_eq!(
+            runtime["app.kubernetes.io/managed-by"],
+            "constructor-studio"
+        );
+        assert!(!runtime.keys().any(|k| k.starts_with("pod-security.")));
+        assert!(!runtime.contains_key(NAMESPACE_ROLE_LABEL));
+        let preview = namespace_labels(project, true, false);
+        assert!(!preview.contains_key(POD_SECURITY_ENFORCE));
+        let build = namespace_labels(project, false, true);
+        assert_eq!(build[POD_SECURITY_ENFORCE], "privileged");
+        assert_eq!(build[NAMESPACE_ROLE_LABEL], "build");
+        assert_eq!(
+            build["studio.constructor.tech/project"],
+            project.to_string()
+        );
+
+        // A build namespace Studio made before gets what it lacks.
+        let made_before = namespace_labels(project, false, false);
+        assert_eq!(
+            missing_build_labels(Some(&made_before)),
+            Some(serde_json::json!({ "metadata": { "labels": {
+                POD_SECURITY_ENFORCE: "privileged",
+                NAMESPACE_ROLE_LABEL: "build",
+            } } }))
+        );
+        let mut baseline = build.clone();
+        baseline.insert(POD_SECURITY_ENFORCE.into(), "baseline".into());
+        assert_eq!(
+            missing_build_labels(Some(&baseline)),
+            Some(serde_json::json!({ "metadata": { "labels": {
+                POD_SECURITY_ENFORCE: "privileged",
+            } } }))
+        );
+        assert_eq!(missing_build_labels(Some(&build)), None);
+        // One assigned by hand is its administrator's.
+        let by_hand: std::collections::BTreeMap<String, String> =
+            [("team".to_owned(), "a".to_owned())].into();
+        assert_eq!(missing_build_labels(Some(&by_hand)), None);
+        assert_eq!(missing_build_labels(None), None);
+    }
+
+    #[test]
+    fn the_bootstrap_lets_studio_label_only_its_own_build_namespaces_privileged() {
+        let text = include_str!("../../../deploy/k8s/studio-environments/bootstrap.yaml");
+        assert!(text.contains(r#"verbs: ["get", "list", "create", "patch", "delete"]"#));
+        assert!(text.contains(r#"bootstrap-version: "3""#));
+        assert!(text.contains("Studio changes only the namespaces it made"));
+        assert!(text.contains(&format!(
+            "object.metadata.labels['{POD_SECURITY_ENFORCE}'] != 'privileged'"
+        )));
+        assert!(text.contains(&format!(
+            "object.metadata.labels['{NAMESPACE_ROLE_LABEL}'] == 'build'"
+        )));
+    }
 
     #[test]
     fn a_service_account_binds_as_itself_and_anybody_else_as_a_user() {

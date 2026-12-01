@@ -363,6 +363,17 @@ pub struct OwnImageDto {
     /// `--opt build-arg:K=V`: names `[A-Z0-9_]`, values on one line.
     #[serde(default)]
     pub build_args: std::collections::BTreeMap<String, String>,
+    /// The stage of a multi-stage Dockerfile to build (`--opt target=`);
+    /// the last stage when absent.
+    #[serde(default)]
+    pub target: Option<String>,
+    /// Secrets the Dockerfile reads while it builds (`RUN
+    /// --mount=type=secret,id=npmrc`): id -> the key of a configuration
+    /// secret of the project in the environment built in (`npmrc: NPMRC`).
+    /// Only the key is named here; the value stays in credstore and reaches
+    /// BuildKit alone, as `--secret id=<id>,src=<file>`.
+    #[serde(default)]
+    pub build_secrets: std::collections::BTreeMap<String, String>,
 }
 
 fn build_dto(b: Option<super::model::OwnBuild>) -> ProjectBuildDto {
@@ -389,6 +400,8 @@ fn build_dto(b: Option<super::model::OwnBuild>) -> ProjectBuildDto {
                     secret_name_path: i.values.secret_name,
                     secret_keys_path: i.values.secret_keys,
                     build_args: i.build_args,
+                    target: i.target,
+                    build_secrets: i.build_secrets,
                 })
                 .collect(),
             chart: Some(b.chart),
@@ -420,6 +433,8 @@ fn own_build(r: ProjectBuildDto) -> Result<Option<super::model::OwnBuild>, Canon
                         secret_keys: i.secret_keys_path,
                     },
                     build_args: i.build_args,
+                    target: i.target,
+                    build_secrets: i.build_secrets,
                 })
                 .collect(),
             chart: r.chart.unwrap_or_default(),

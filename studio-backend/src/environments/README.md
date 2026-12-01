@@ -195,8 +195,22 @@ reason, should the cluster change between the check and the run.
 `GET`/`PUT /project-build?project_id=` (`kind: own`, ADR-0054 §7): one image
 per Dockerfile and the repository's chart; such a build needs no saved
 product. Each image may carry `build_args` (names `[A-Z0-9_]`, one-line
-values), passed to BuildKit as `--opt build-arg:K=V` through the `build`
-step's `STUDIO_BUILD_ARGS`, so they need no newer builder image. `cache`
+values), passed to BuildKit as `--opt build-arg:K=V`, and a `target` (the
+stage of a multi-stage Dockerfile, `--opt target=<stage>`), both through the
+`build` step's `STUDIO_BUILD_OPTS`, so they need no newer builder image.
+`build_secrets` (id -> configuration secret key, `npmrc: NPMRC`) give a
+Dockerfile what it reads while it builds (`RUN --mount=type=secret,id=npmrc`:
+a private npm, NuGet or Maven feed's token): ids `[A-Za-z0-9._-]`, keys of the
+project's configuration secrets in the environment built in. A build whose
+environment does not set one is refused before it is queued
+(`BUILD_SECRET_NOT_SET`). The run reads the values from credstore as the
+service when it starts the Job, into a Secret of the build's own in the build
+namespace (`<job>-secrets`, one file `<app>.<id>` each), mounted read-only
+into the `build` container alone and passed as `--secret
+id=<id>,src=<file>`; the Job's spec, the queued payload, the log and the
+API name ids and keys, never a value, and the Secret is removed with the
+repository and push tokens when the build is recorded (or fails to start).
+`cache`
 (`size` `10Gi`..`500Gi`, optional `storage_class`) keeps BuildKit's state on
 the claim `studio-buildkit-cache` in the build namespace, made at the first
 such build: layers and every `RUN --mount=type=cache` survive, a
@@ -207,6 +221,18 @@ Without `cache` a build starts cold, as before. The `build` container's
 size is the installation's: `STUDIO_BUILD_{CPU,MEMORY}_{REQUEST,LIMIT}`
 (Helm `backend.builds.resources`), default 2 CPU / 4Gi asked, 6 / 10Gi at
 most.
+
+Rootless BuildKit runs with seccomp and AppArmor `Unconfined`, which pod
+security `baseline` refuses, so Studio makes a project's build namespace with
+`pod-security.kubernetes.io/enforce=privileged` and
+`studio.constructor.tech/namespace-role=build`, and labels a build namespace
+it made before so at the next build (`deploy::prepare_build_namespace`). The
+runtime namespace gets no pod-security label. Labelling one made before
+takes `patch` on namespaces, which `deploy/k8s/studio-environments/bootstrap.yaml`
+gives from version 3, its admission policy holding it to namespaces Studio
+made and the `privileged` level to build namespaces; on a cluster at version
+2 the build goes on and its progress says the namespace could not be
+labelled.
 
 ## A Studio build's record
 

@@ -898,6 +898,88 @@ pub struct OwnImage {
     /// on one line.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub build_args: std::collections::BTreeMap<String, String>,
+    /// The stage of a multi-stage Dockerfile to build, passed as
+    /// `--opt target=<stage>` (one Dockerfile, a service per stage); the
+    /// last stage when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// Secrets the Dockerfile reads while it builds (`RUN
+    /// --mount=type=secret,id=npmrc`): the secret's id -> the key of one of
+    /// the project's configuration secrets in the environment the build
+    /// runs in (`npmrc: NPMRC`). The value goes from credstore into a
+    /// Secret in the build namespace for the Job's lifetime and reaches
+    /// BuildKit as `--secret id=<id>,src=<file>`; never the image, the Job's
+    /// spec, a log or this record.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub build_secrets: std::collections::BTreeMap<String, String>,
+}
+
+/// How many build secrets one image takes.
+const MAX_BUILD_SECRETS: usize = 16;
+
+/// A BuildKit secret's id as Studio takes it: `[A-Za-z0-9._-]`, starting
+/// with a letter or digit, at most 64 -- also a key of the Kubernetes
+/// Secret the Job mounts, and a file name.
+pub fn is_build_secret_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// A Dockerfile stage name (`FROM ... AS <stage>`): a letter, then letters,
+/// digits, `-`, `_` and `.`; at most 128.
+fn is_stage_name(s: &str) -> bool {
+    s.len() <= 128
+        && s.starts_with(|c: char| c.is_ascii_alphabetic())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// An image's build secrets, trimmed: each id [`is_build_secret_id`], each
+/// configuration secret's key [`is_secret_key`].
+fn checked_build_secrets(
+    app: &str,
+    secrets: std::collections::BTreeMap<String, String>,
+) -> Result<std::collections::BTreeMap<String, String>, Invalid> {
+    if secrets.len() > MAX_BUILD_SECRETS {
+        return Err(invalid(
+            "build_secrets",
+            format!("{app}: at most {MAX_BUILD_SECRETS} build secrets"),
+        ));
+    }
+    let mut out = std::collections::BTreeMap::new();
+    for (id, key) in secrets {
+        let id = id.trim().to_owned();
+        if !is_build_secret_id(&id) {
+            return Err(invalid(
+                "build_secrets",
+                format!(
+                    "{app}: '{id}' is not a build secret id: letters, digits, '.', '_' and '-', \
+                     e.g. npmrc"
+                ),
+            ));
+        }
+        let key = key.trim().to_owned();
+        if !is_secret_key(&key) {
+            return Err(invalid(
+                "build_secrets",
+                format!(
+                    "{app}: build secret {id} names '{key}', which is not a configuration \
+                     secret's key: capitals, digits and _ (NPMRC)"
+                ),
+            ));
+        }
+        if out.insert(id.clone(), key).is_some() {
+            return Err(invalid(
+                "build_secrets",
+                format!("{app}: build secret {id} is named twice"),
+            ));
+        }
+    }
+    Ok(out)
 }
 
 /// How many build args one image takes, and how long a value may be.
@@ -1151,6 +1233,24 @@ pub fn checked_own_build(mut b: OwnBuild) -> Result<OwnBuild, Invalid> {
         }
         i.values = std::mem::take(&mut i.values).checked(&i.app)?;
         i.build_args = checked_build_args(&i.app, std::mem::take(&mut i.build_args))?;
+        i.target = i
+            .target
+            .take()
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty());
+        if let Some(t) = &i.target
+            && !is_stage_name(t)
+        {
+            return Err(invalid(
+                "target",
+                format!(
+                    "{}: '{t}' is not a Dockerfile stage: a letter, then letters, digits, \
+                     '-', '_' and '.'",
+                    i.app
+                ),
+            ));
+        }
+        i.build_secrets = checked_build_secrets(&i.app, std::mem::take(&mut i.build_secrets))?;
     }
     if let Some(c) = &mut b.cache {
         c.size = c.size.trim().to_owned();
@@ -2530,6 +2630,8 @@ mod tests {
             context: ".".into(),
             values,
             build_args: Default::default(),
+            target: None,
+            build_secrets: Default::default(),
         }
     }
 
@@ -2927,6 +3029,8 @@ mod tests {
             context: context.into(),
             values: ValuesPaths::default(),
             build_args: Default::default(),
+            target: None,
+            build_secrets: Default::default(),
         };
         let ok = checked_own_build(OwnBuild {
             images: vec![image("api", "./api/Dockerfile", "./")],
@@ -3021,6 +3125,83 @@ mod tests {
                 .unwrap();
         assert!(old.build_args.is_empty());
         assert!(!serde_json::to_string(&old).unwrap().contains("build_args"));
+    }
+
+    #[test]
+    fn an_own_images_build_secrets_name_configuration_secrets_by_id() {
+        let build = |secrets: &[(&str, &str)]| OwnBuild {
+            images: vec![OwnImage {
+                build_secrets: secrets
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect(),
+                ..own_image("web", ValuesPaths::default())
+            }],
+            chart: "chart".into(),
+            cache: None,
+        };
+        let ok = checked_own_build(build(&[
+            (" npmrc ", " NPMRC "),
+            ("nuget.config", "NUGET_CONFIG"),
+            ("Feed_Token-2", "FEED_TOKEN"),
+        ]))
+        .unwrap();
+        assert_eq!(ok.images[0].build_secrets["npmrc"], "NPMRC");
+        assert_eq!(ok.images[0].build_secrets["nuget.config"], "NUGET_CONFIG");
+        for bad in [
+            &[("", "NPMRC")][..],
+            &[(".npmrc", "NPMRC")],
+            &[("../npmrc", "NPMRC")],
+            &[("npm rc", "NPMRC")],
+            &[("npmrc,src=/etc/shadow", "NPMRC")],
+            &[("npmrc", "npmrc")],
+            &[("npmrc", "1NPMRC")],
+            &[("npmrc", "")],
+            &[("npmrc", "A"), (" npmrc", "B")],
+        ] {
+            let e = checked_own_build(build(bad)).unwrap_err();
+            assert_eq!(e.field, "build_secrets", "{bad:?}");
+        }
+        let long = "x".repeat(65);
+        assert!(checked_own_build(build(&[(&long, "NPMRC")])).is_err());
+        let many: Vec<(String, String)> = (0..=MAX_BUILD_SECRETS)
+            .map(|n| (format!("s{n}"), "NPMRC".to_owned()))
+            .collect();
+        let many: Vec<(&str, &str)> = many.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        assert!(checked_own_build(build(&many)).is_err());
+        // Read from a row written before build secrets were.
+        let old: OwnImage =
+            serde_json::from_str(r#"{"app":"api","name":"shop-api","dockerfile":"Dockerfile"}"#)
+                .unwrap();
+        assert!(old.build_secrets.is_empty() && old.target.is_none());
+        let text = serde_json::to_string(&old).unwrap();
+        assert!(!text.contains("build_secrets") && !text.contains("target"));
+    }
+
+    #[test]
+    fn an_own_images_target_is_a_dockerfile_stage() {
+        let build = |target: Option<&str>| OwnBuild {
+            images: vec![OwnImage {
+                target: target.map(str::to_owned),
+                ..own_image("api", ValuesPaths::default())
+            }],
+            chart: "chart".into(),
+            cache: None,
+        };
+        let target = |t| checked_own_build(build(Some(t))).map(|b| b.images[0].target.clone());
+        assert_eq!(target(" learn-api ").unwrap().as_deref(), Some("learn-api"));
+        assert_eq!(
+            target("Runtime_2.x").unwrap().as_deref(),
+            Some("Runtime_2.x")
+        );
+        assert_eq!(target("  ").unwrap(), None);
+        for bad in ["2nd", "-x", "a b", "a;b", "a\nb", "a=b"] {
+            assert_eq!(
+                checked_own_build(build(Some(bad))).unwrap_err().field,
+                "target",
+                "{bad}"
+            );
+        }
     }
 
     #[test]

@@ -283,7 +283,7 @@ built image (`gear.image.repository/tag`) and the binding's values
 
 | Piece | Where |
 |---|---|
-| `build_args` per image, checked (`[A-Z0-9_]` names, one-line values), passed as `--opt build-arg:K=V` | `environments/model.rs` (`OwnImage`, `checked_build_args`), `build.rs` (`build_args_env`, `BUILD_SCRIPT`) |
+| `build_args` per image, checked (`[A-Z0-9_]` names, one-line values), passed as `--opt build-arg:K=V` | `environments/model.rs` (`OwnImage`, `checked_build_args`), `build.rs` (`build_options_env`, `BUILD_SCRIPT`) |
 | `cache` per own build: BuildKit's state on the claim `studio-buildkit-cache`, `cache-owner` init, GC at ¾ of the claim, one build at a time (`flock`) | `model.rs` (`BuildCache`), `build.rs` (`cache_claim_manifest`, `ensure_cache_claim`, `job_manifest`) |
 | The `build` container's size from the installation | `build.rs` (`BuildResources`), env `STUDIO_BUILD_{CPU,MEMORY}_{REQUEST,LIMIT}`, Helm `backend.builds.resources` |
 | An own build needs no saved product | `service.rs` (`OWN_BUILD_PRODUCT_FILE`) |
@@ -428,3 +428,53 @@ on the first run: rootless BuildKit's snapshotter on an ext4 claim, `flock`
 in the `moby/buildkit` rootless image (without it, two concurrent builds of
 one project fail instead of waiting), and how long the cold and warm builds
 take.
+
+### Private feeds, stages and pod security
+
+Added after the first pass, for any repository (Learn's .NET and Node
+services as much as gears-rust):
+
+- **Build secrets.** A Dockerfile that restores from a private feed reads
+  the feed's credentials as a BuildKit secret, never an `ARG` (an `ARG`
+  stays in the image's history):
+
+  ```dockerfile
+  RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci
+  RUN --mount=type=secret,id=nuget.config,target=/src/nuget.config dotnet restore
+  ```
+
+  The image names each id and the configuration secret it is read from,
+  `"build_secrets": {"npmrc": "NPMRC", "nuget.config": "NUGET_CONFIG"}` in
+  `project-build.json`, and the environment sets the value once like any
+  configuration secret (`PUT /studio-environments/v1/config-secrets/NPMRC
+  ?project_id=&environment_id=`, `{"value": "<the whole .npmrc>"}`). A build
+  in an environment that does not set it is refused before it is queued
+  (`BUILD_SECRET_NOT_SET`). The value goes from credstore into a Secret of
+  that build alone in the build namespace, mounted only into the `build`
+  container and passed as `--secret id=npmrc,src=…`; it is removed when the
+  build is recorded, and no spec, log, payload or API answer holds it.
+- **Target.** `"target": "learn-api"` builds one stage of a multi-stage
+  Dockerfile (`--opt target=learn-api`): one Dockerfile, an image per
+  service, each image its own entry with its own `target`.
+- **Pod security.** Studio now makes the build namespace
+  `pod-security.kubernetes.io/enforce=privileged` (with
+  `studio.constructor.tech/namespace-role=build`); the runtime namespace
+  stays unlabelled. A build namespace made before is labelled at the next
+  build, which takes `patch` on namespaces: bootstrap version 3. **The
+  cluster administrator re-applies `deploy/k8s/studio-environments/bootstrap.yaml`**
+  (its policy now also refuses changes to namespaces Studio did not make and
+  `privileged` on any but a build namespace). At version 2 the build goes on
+  and its progress says the namespace could not be labelled; `webstudio`'s
+  default level lets it run either way.
+
+| Piece | Where |
+|---|---|
+| `target`, `build_secrets` per image, checked (stage names; ids `[A-Za-z0-9._-]`, keys `[A-Z0-9_]`) | `model.rs` (`OwnImage`, `checked_build_secrets`, `is_stage_name`) |
+| One `STUDIO_BUILD_OPTS` (`<app> arg|target|secret <value>`) read by `BUILD_SCRIPT` | `build.rs` (`build_options_env`, `BUILD_SCRIPT`) |
+| The build-secrets Secret, its mount, its cleanup (also when the start fails) | `build.rs` (`build_secrets_name`, `build_secret_values`, `remove_build_secrets`) |
+| `BUILD_SECRET_NOT_SET` before a build is queued | `service.rs` |
+| Build namespace labels | `deploy.rs` (`namespace_labels`, `prepare_build_namespace`), `bootstrap.yaml` v3 |
+| `target` and `build_secrets` over REST | `rest.rs` (`OwnImageDto`) |
+
+Not run on a cluster either: a secret mount in rootless BuildKit, and the
+version-3 policy's CEL on a live API server.

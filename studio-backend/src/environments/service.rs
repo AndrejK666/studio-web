@@ -2675,12 +2675,32 @@ impl EnvironmentService {
         }
         // How the project builds (ADR-0054 §7): on gears, or the
         // repository's own Dockerfiles and chart.
-        let own = self
+        let bindings = self
             .store
             .read::<BindingList>(ctx, project, BINDINGS_METADATA_TYPE)
             .await?
-            .0
-            .build;
+            .0;
+        let own = bindings.build.clone();
+        // The configuration secrets the Dockerfiles read while they build,
+        // which this environment does not set: the build would fail at its
+        // start.
+        let unset_build_secrets: Vec<String> = own
+            .as_ref()
+            .map(|o| {
+                build::build_secret_files(o)
+                    .into_iter()
+                    .map(|(_, key)| key)
+                    .filter(|key| {
+                        !bindings
+                            .secrets
+                            .iter()
+                            .any(|s| s.environment_id == env.id && s.key == *key)
+                    })
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect()
+            })
+            .unwrap_or_default();
         // A build of the repository's own Dockerfiles reads no description:
         // a project that never saved a product builds all the same.
         let product_file = match (product_file, &own) {
@@ -2871,6 +2891,18 @@ impl EnvironmentService {
                 None
             }
         };
+        if !unset_build_secrets.is_empty() {
+            refuse(Refusal::Precondition(
+                "BUILD_SECRET_NOT_SET",
+                format!(
+                    "the Dockerfiles read build secrets from configuration secrets that \
+                     environment '{}' does not set ({}): set each as a configuration secret of \
+                     the project there",
+                    env.name,
+                    unset_build_secrets.join(", ")
+                ),
+            ));
+        }
         // The product signs its people in with an IdP of its own (ADR-0062 §9).
         if let Some(d) = &description
             && let Some((code, why)) = super::preflight::platform_idp_refusal(

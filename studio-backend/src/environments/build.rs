@@ -306,22 +306,52 @@ async fn ensure_cache_claim(
     }
 }
 
-/// The build args of every image, one `<app> <NAME>=<value>` a line, as the
-/// `build` step reads them (`STUDIO_BUILD_ARGS`). Values are one line
-/// (`model::checked_own_build`); a line break that got through anyway ends
-/// the value there rather than start another argument.
-pub fn build_args_env(own: &super::model::OwnBuild) -> String {
+/// What each image's BuildKit build takes beyond its Dockerfile, one
+/// `<app> <kind> <value>` a line, as the `build` step reads them
+/// (`STUDIO_BUILD_OPTS`): `arg NAME=value` (`--opt build-arg:`),
+/// `target <stage>` (`--opt target=`) and `secret <id>` (`--secret`, from
+/// the file `<app>.<id>` of [`BUILD_SECRETS_DIR`]). Only a secret's id is
+/// here, never its value. Values are one line (`model::checked_own_build`);
+/// a line break that got through anyway ends the value there rather than
+/// start another option.
+pub fn build_options_env(own: &super::model::OwnBuild) -> String {
+    let line = |v: &str| v.lines().next().unwrap_or_default().to_owned();
     own.images
         .iter()
         .flat_map(|i| {
-            i.build_args.iter().map(move |(k, v)| {
-                let v = v.lines().next().unwrap_or_default();
-                format!("{} {k}={v}", i.app)
-            })
+            let args = i
+                .build_args
+                .iter()
+                .map(move |(k, v)| format!("{} arg {k}={}", i.app, line(v)));
+            let target = i
+                .target
+                .iter()
+                .map(move |t| format!("{} target {}", i.app, line(t)));
+            let secrets = i
+                .build_secrets
+                .keys()
+                .map(move |id| format!("{} secret {}", i.app, line(id)));
+            args.chain(target).chain(secrets)
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+/// The build secrets of every image: `(<app>.<id>, configuration secret
+/// key)`, the file BuildKit reads each from and the value it is.
+pub fn build_secret_files(own: &super::model::OwnBuild) -> Vec<(String, String)> {
+    own.images
+        .iter()
+        .flat_map(|i| {
+            i.build_secrets
+                .iter()
+                .map(move |(id, key)| (format!("{}.{id}", i.app), key.clone()))
+        })
+        .collect()
+}
+
+/// Where the `build` container finds its build secrets, a file each.
+pub const BUILD_SECRETS_DIR: &str = "/home/user/.studio-build-secrets";
 
 /// How `prepare` takes the description's sources beyond the repository it
 /// clones (ADR-0060 §3, §5).
@@ -478,6 +508,26 @@ pub fn builder_secret_name(build_id: &str) -> String {
         .chars()
         .take(63)
         .collect()
+}
+
+/// The build-secrets Secret of an own build whose images read secrets while
+/// they build: one file per `<app>.<id>`, for the Job's lifetime.
+pub fn build_secrets_name(build_id: &str) -> String {
+    format!("{}-secrets", job_name(build_id))
+        .chars()
+        .take(63)
+        .collect()
+}
+
+/// Every Secret a build leaves in its build namespace, removed when the
+/// build is recorded.
+pub fn build_secret_names(build_id: &str) -> [String; 4] {
+    [
+        git_secret_name(build_id),
+        push_secret_name(build_id),
+        builder_secret_name(build_id),
+        build_secrets_name(build_id),
+    ]
 }
 
 /// The image BuildKit runs in: `STUDIO_BUILDKIT_IMAGE`, else [`BUILDKIT_IMAGE`].
@@ -674,16 +724,26 @@ for kv in ${STUDIO_LABELS:-} ${REV:+org.opencontainers.image.revision=$REV}; do
 done
 while read -r app name dockerfile context filename; do
   echo "building $app as $PREFIX/$name:$TAG"
-  # This application's build args, each one argument however it is spelled.
+  # This application's build args, stage and secrets, each one argument
+  # however it is spelled. A secret is a file BuildKit reads; only its id is
+  # said.
   set --
-  while read -r owner kv; do
-    if [ "$owner" = "$app" ] && [ -n "$kv" ]; then
-      set -- "$@" --opt "build-arg:$kv"
-      echo "  build arg ${kv%%=*}"
-    fi
-  done <<ARGS
-${STUDIO_BUILD_ARGS:-}
-ARGS
+  while read -r owner kind v; do
+    if [ "$owner" != "$app" ] || [ -z "$v" ]; then continue; fi
+    case "$kind" in
+      arg)
+        set -- "$@" --opt "build-arg:$v"
+        echo "  build arg ${v%%=*}" ;;
+      target)
+        set -- "$@" --opt "target=$v"
+        echo "  target $v" ;;
+      secret)
+        set -- "$@" --secret "id=$v,src=$STUDIO_BUILD_SECRETS/$app.$v"
+        echo "  build secret $v" ;;
+    esac
+  done <<OPTS
+${STUDIO_BUILD_OPTS:-}
+OPTS
   # shellcheck disable=SC2086 # the labels are meant to split
   buildctl-daemonless.sh build --frontend dockerfile.v0 \
     --local context="$context" --local dockerfile="$dockerfile" --opt filename="${filename:-Dockerfile}" \
@@ -806,8 +866,24 @@ pub fn job_manifest(p: &BuildPayload, git_secret: bool) -> serde_json::Value {
         serde_json::json!({ "name": "DOCKER_CONFIG", "value": "/home/user/.studio-registry" }),
         serde_json::json!({ "name": "STUDIO_LABELS", "value": labels_env }),
     ];
-    if let Some(args) = p.own.as_ref().map(build_args_env).filter(|a| !a.is_empty()) {
-        build_env.push(serde_json::json!({ "name": "STUDIO_BUILD_ARGS", "value": args }));
+    if let Some(opts) = p
+        .own
+        .as_ref()
+        .map(build_options_env)
+        .filter(|a| !a.is_empty())
+    {
+        build_env.push(serde_json::json!({ "name": "STUDIO_BUILD_OPTS", "value": opts }));
+    }
+    // The build secrets: a Secret of the build's own, mounted for BuildKit
+    // alone; the Job's spec names the files, never a value.
+    let build_secrets = p
+        .own
+        .as_ref()
+        .is_some_and(|o| !build_secret_files(o).is_empty());
+    if build_secrets {
+        build_env.push(
+            serde_json::json!({ "name": "STUDIO_BUILD_SECRETS", "value": BUILD_SECRETS_DIR }),
+        );
     }
     if let Some(c) = cache {
         // BuildKit's own GC keeps a tenth of the disk by default, which
@@ -836,6 +912,16 @@ pub fn job_manifest(p: &BuildPayload, git_secret: bool) -> serde_json::Value {
         None => serde_json::json!({ "name": "buildkit", "emptyDir": { "sizeLimit": "40Gi" } }),
     };
     let r = &p.build_resources;
+    let mut build_mounts = vec![
+        serde_json::json!({ "name": "work", "mountPath": "/work" }),
+        serde_json::json!({ "name": "buildkit", "mountPath": BUILDKIT_STATE }),
+        serde_json::json!({ "name": "registry", "mountPath": "/home/user/.studio-registry", "readOnly": true }),
+    ];
+    if build_secrets {
+        build_mounts.push(serde_json::json!({
+            "name": "build-secrets", "mountPath": BUILD_SECRETS_DIR, "readOnly": true,
+        }));
+    }
     let build = serde_json::json!({
         "name": "build",
         "image": p.buildkit_image,
@@ -854,11 +940,7 @@ pub fn job_manifest(p: &BuildPayload, git_secret: bool) -> serde_json::Value {
             "requests": { "cpu": r.cpu_request, "memory": r.memory_request },
             "limits": { "cpu": r.cpu_limit, "memory": r.memory_limit },
         },
-        "volumeMounts": [
-            { "name": "work", "mountPath": "/work" },
-            { "name": "buildkit", "mountPath": BUILDKIT_STATE },
-            { "name": "registry", "mountPath": "/home/user/.studio-registry", "readOnly": true },
-        ],
+        "volumeMounts": build_mounts,
     });
     let prepare = serde_json::json!({
         "name": "prepare",
@@ -898,6 +980,24 @@ pub fn job_manifest(p: &BuildPayload, git_secret: bool) -> serde_json::Value {
         }));
     }
     init.push(build);
+    let mut volumes = vec![
+        serde_json::json!({ "name": "work", "emptyDir": { "sizeLimit": "20Gi" } }),
+        buildkit_volume,
+        // The push token, scoped to the images the build pushes under the
+        // project's path: the only registry credential the Job holds.
+        // Mounted whole, so the token written after `prepare` reaches the
+        // pod.
+        serde_json::json!({ "name": "registry", "secret": {
+            "secretName": push_secret_name(&p.build_id),
+        } }),
+    ];
+    if build_secrets {
+        // Readable by BuildKit's group (fsGroup) alone.
+        volumes.push(serde_json::json!({ "name": "build-secrets", "secret": {
+            "secretName": build_secrets_name(&p.build_id),
+            "defaultMode": 0o440,
+        } }));
+    }
     serde_json::json!({
         "apiVersion": "batch/v1",
         "kind": "Job",
@@ -930,17 +1030,7 @@ pub fn job_manifest(p: &BuildPayload, git_secret: bool) -> serde_json::Value {
                             { "name": "registry", "mountPath": "/registry", "readOnly": true },
                         ],
                     }],
-                    "volumes": [
-                        { "name": "work", "emptyDir": { "sizeLimit": "20Gi" } },
-                        buildkit_volume,
-                        // The push token, scoped to the images the build
-                        // pushes under the project's path: the only registry
-                        // credential the Job holds. Mounted whole, so the
-                        // token written after `prepare` reaches the pod.
-                        { "name": "registry", "secret": {
-                            "secretName": push_secret_name(&p.build_id),
-                        } },
-                    ],
+                    "volumes": volumes,
                 },
             },
         },
@@ -1123,11 +1213,38 @@ impl BuildTask {
         let client = access.client().await?;
         let build_ns = p.job_namespace().to_owned();
         // The runtime namespace gets the pull identity alone; the build
-        // namespace holds the Job and its tokens (ADR-0062 §7).
+        // namespace holds the Job and its tokens (ADR-0062 §7), and lets
+        // rootless BuildKit run (pod security `privileged`).
         deploy::prepare_namespace(&client, &p.namespace, p.project_id).await?;
-        if build_ns != p.namespace {
-            deploy::prepare_namespace(&client, &build_ns, p.project_id).await?;
+        if build_ns != p.namespace
+            && let Some(note) =
+                deploy::prepare_build_namespace(&client, &build_ns, p.project_id).await?
+        {
+            ctx.progress(note).await;
         }
+        let started = self
+            .start_in(ctx, p, &client, &reader, from, &build_ns)
+            .await;
+        if started.is_err() {
+            // A build that did not start is recorded as failed: what it was
+            // given goes with it.
+            remove_build_secrets(&client, &build_ns, &p.build_id).await;
+        }
+        started
+    }
+
+    /// [`Self::start`] once the namespaces are there: the build's Secrets,
+    /// its Job, and the watch that follows it.
+    async fn start_in(
+        &self,
+        ctx: &TaskContext,
+        p: &BuildPayload,
+        client: &kube::Client,
+        reader: &toolkit_security::SecurityContext,
+        from: Uuid,
+        build_ns: &str,
+    ) -> anyhow::Result<String> {
+        let (client, reader, build_ns) = (client.clone(), reader.clone(), build_ns.to_owned());
         if let Some(environment) = p.environment_id {
             super::placement::record(
                 &self.hub,
@@ -1198,6 +1315,24 @@ impl BuildTask {
         // An own build that keeps BuildKit's state: its claim, made once.
         if let Some(cache) = p.own.as_ref().and_then(|o| o.cache.as_ref()) {
             ensure_cache_claim(&client, &build_ns, cache, p.project_id).await?;
+        }
+
+        // The secrets the Dockerfiles read while they build: the project's
+        // configuration secrets in this environment, read from credstore as
+        // the service now, into a Secret of this build's alone.
+        let files = p.own.as_ref().map(build_secret_files).unwrap_or_default();
+        if !files.is_empty() {
+            ctx.progress("giving the build its build secrets").await;
+            let data = self.build_secret_values(ctx, p, &files).await?;
+            let name = build_secrets_name(&p.build_id);
+            secrets
+                .patch(
+                    &name,
+                    &PatchParams::apply("constructor-studio").force(),
+                    &Patch::Apply(&managed(&name, "Opaque", data)),
+                )
+                .await
+                .map_err(|e| anyhow!("the build secrets could not be given to the build: {e}"))?;
         }
 
         ctx.progress("reading the repository's access").await;
@@ -1291,6 +1426,45 @@ impl BuildTask {
         )
         .await?;
         Ok(job)
+    }
+
+    /// Each build secret file's value, `{<app>.<id>: value}`: the
+    /// configuration secret it names, in the environment the build runs in,
+    /// read from credstore as the run's service. A failure names the key,
+    /// never a value.
+    async fn build_secret_values(
+        &self,
+        ctx: &TaskContext,
+        p: &BuildPayload,
+        files: &[(String, String)],
+    ) -> anyhow::Result<serde_json::Value> {
+        let environment = p.environment_id.ok_or_else(|| {
+            anyhow!("this build names no environment, so its build secrets cannot be read")
+        })?;
+        let credstore = self
+            .hub
+            .get::<dyn credstore_sdk::CredStoreClientV1>()
+            .map_err(|_| anyhow!("credstore is not available in this deployment"))?;
+        let mut data = serde_json::Map::new();
+        for (file, key) in files {
+            let reference = super::model::config_secret_ref(p.project_id, environment, key);
+            let sref = credstore_sdk::SecretRef::new(&reference)
+                .map_err(|e| anyhow!("bad secret reference {reference}: {e}"))?;
+            let value = credstore
+                .get(&ctx.security, &sref)
+                .await
+                .map_err(|e| anyhow!("credstore: {e}"))?
+                .ok_or_else(|| {
+                    anyhow!(
+                        "configuration secret {key}, a build secret, has no value in this \
+                         environment: set it"
+                    )
+                })?;
+            let text = String::from_utf8(value.value.as_bytes().to_vec())
+                .map_err(|_| anyhow!("configuration secret {key} is not text"))?;
+            data.insert(file.clone(), text.into());
+        }
+        Ok(serde_json::Value::Object(data))
     }
 }
 
@@ -1860,20 +2034,23 @@ impl WatchTask {
             record_of,
         )
         .await?;
-        // The repository's and the registry's tokens go with the build.
-        let secrets: kube::Api<Secret> = kube::Api::namespaced(client.clone(), &p.namespace);
-        for name in [
-            git_secret_name(&p.build_id),
-            push_secret_name(&p.build_id),
-            builder_secret_name(&p.build_id),
-        ] {
-            if let Err(e) = secrets.delete(&name, &DeleteParams::default()).await
-                && !matches!(&e, kube::Error::Api(s) if s.code == 404)
-            {
-                warn!(build = %p.build_id, "studio-environments: the build's secret {name} could not be removed ({e})");
-            }
-        }
+        // The repository's and the registry's tokens, and the build
+        // secrets, go with the build.
+        remove_build_secrets(client, &p.namespace, &p.build_id).await;
         Ok(())
+    }
+}
+
+/// Remove every Secret [`build_secret_names`] names from `namespace`; one
+/// that is not there is fine, one that cannot be removed is warned of.
+async fn remove_build_secrets(client: &kube::Client, namespace: &str, build_id: &str) {
+    let secrets: kube::Api<Secret> = kube::Api::namespaced(client.clone(), namespace);
+    for name in build_secret_names(build_id) {
+        if let Err(e) = secrets.delete(&name, &DeleteParams::default()).await
+            && !matches!(&e, kube::Error::Api(s) if s.code == 404)
+        {
+            warn!(build = %build_id, "studio-environments: the build's secret {name} could not be removed ({e})");
+        }
     }
 }
 
@@ -3595,6 +3772,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                 context: ".".into(),
                 values: Default::default(),
                 build_args: Default::default(),
+                target: None,
+                build_secrets: Default::default(),
             }],
             chart: "chart/csharp-hello".into(),
             cache: None,
@@ -3666,6 +3845,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                         ("NOTE".to_owned(), "two words".to_owned()),
                     ]
                     .into(),
+                    target: None,
+                    build_secrets: Default::default(),
                 },
                 super::super::model::OwnImage {
                     app: "plain".into(),
@@ -3674,6 +3855,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                     context: ".".into(),
                     values: Default::default(),
                     build_args: Default::default(),
+                    target: None,
+                    build_secrets: Default::default(),
                 },
             ],
             chart: "deploy/glasshouse/chart".into(),
@@ -3704,23 +3887,216 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
     fn an_own_images_build_args_reach_buildkit_as_build_arg_options() {
         let mut p = payload();
         assert_eq!(
-            env_of(&build_step(&job_manifest(&p, true)), "STUDIO_BUILD_ARGS"),
+            env_of(&build_step(&job_manifest(&p, true)), "STUDIO_BUILD_OPTS"),
             None
         );
         p.own = Some(own_build(None));
         let build = build_step(&job_manifest(&p, true));
         assert_eq!(
-            env_of(&build, "STUDIO_BUILD_ARGS").as_deref(),
-            Some("gear GEAR=simple-user-settings\ngear NOTE=two words")
+            env_of(&build, "STUDIO_BUILD_OPTS").as_deref(),
+            Some("gear arg GEAR=simple-user-settings\ngear arg NOTE=two words")
         );
         // Each arrives as one `--opt build-arg:K=V` of its own application.
-        assert!(BUILD_SCRIPT.contains(r#"set -- "$@" --opt "build-arg:$kv""#));
-        assert!(BUILD_SCRIPT.contains(r#"[ "$owner" = "$app" ]"#));
+        assert!(BUILD_SCRIPT.contains(r#"set -- "$@" --opt "build-arg:$v""#));
+        assert!(BUILD_SCRIPT.contains(r#"[ "$owner" != "$app" ]"#));
         assert!(BUILD_SCRIPT.contains(r#"$OPTS "$@" \"#));
         // A line break that slipped past the model's check ends the value.
         let mut sneaky = own_build(None);
-        sneaky.images[0].build_args = [("GEAR".to_owned(), "x\nplain EVIL=1".to_owned())].into();
-        assert_eq!(build_args_env(&sneaky), "gear GEAR=x");
+        sneaky.images[0].build_args =
+            [("GEAR".to_owned(), "x\nplain arg EVIL=1".to_owned())].into();
+        assert_eq!(build_options_env(&sneaky), "gear arg GEAR=x");
+    }
+
+    /// [`own_build`] with a stage and build secrets on its first image, and
+    /// a secret of the same id on its second.
+    fn own_build_with_secrets() -> super::super::model::OwnBuild {
+        let mut own = own_build(None);
+        own.images[0].target = Some("learn-api".into());
+        own.images[0].build_secrets = [
+            ("npmrc".to_owned(), "NPMRC".to_owned()),
+            ("nuget.config".to_owned(), "NUGET_CONFIG".to_owned()),
+        ]
+        .into();
+        own.images[1].build_secrets = [("npmrc".to_owned(), "OTHER_NPMRC".to_owned())].into();
+        own
+    }
+
+    /// The part of [`BUILD_SCRIPT`] that reads `STUDIO_BUILD_OPTS` into
+    /// BuildKit's arguments, run by `sh` for `app`: the arguments it ends
+    /// with, one a line. `None` where there is no `sh`.
+    fn build_arguments(app: &str, opts: &str) -> Option<Vec<String>> {
+        let from = BUILD_SCRIPT.find("  set --\n")?;
+        let to = BUILD_SCRIPT[from..].find("\nOPTS\n")? + from + "\nOPTS\n".len();
+        let script = format!(
+            "{}\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n",
+            &BUILD_SCRIPT[from..to]
+        );
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(script)
+            .env("app", app)
+            .env("STUDIO_BUILD_OPTS", opts)
+            .env("STUDIO_BUILD_SECRETS", BUILD_SECRETS_DIR)
+            .output()
+            .ok()?;
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Some(
+            String::from_utf8(out.stdout)
+                .unwrap()
+                .lines()
+                .filter(|l| !l.starts_with("  "))
+                .map(str::to_owned)
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn each_option_reaches_buildctl_as_one_argument_of_its_own_application() {
+        let opts = build_options_env(&own_build_with_secrets());
+        assert_eq!(
+            opts,
+            "gear arg GEAR=simple-user-settings\ngear arg NOTE=two words\ngear target learn-api\n\
+             gear secret npmrc\ngear secret nuget.config\nplain secret npmrc"
+        );
+        let Some(gear) = build_arguments("gear", &opts) else {
+            return;
+        };
+        assert_eq!(
+            gear,
+            [
+                "--opt",
+                "build-arg:GEAR=simple-user-settings",
+                "--opt",
+                "build-arg:NOTE=two words",
+                "--opt",
+                "target=learn-api",
+                "--secret",
+                "id=npmrc,src=/home/user/.studio-build-secrets/gear.npmrc",
+                "--secret",
+                "id=nuget.config,src=/home/user/.studio-build-secrets/gear.nuget.config",
+            ]
+        );
+        assert_eq!(
+            build_arguments("plain", &opts).unwrap(),
+            [
+                "--secret",
+                "id=npmrc,src=/home/user/.studio-build-secrets/plain.npmrc"
+            ]
+        );
+        // A value is never split, globbed or expanded.
+        let tricky = "gear arg NOTE=$(touch /tmp/x) * ; \"q\"\ngear target a b";
+        assert_eq!(
+            build_arguments("gear", tricky).unwrap(),
+            [
+                "--opt",
+                "build-arg:NOTE=$(touch /tmp/x) * ; \"q\"",
+                "--opt",
+                "target=a b"
+            ]
+        );
+        assert!(build_arguments("other", &opts).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_build_without_build_secrets_mounts_none() {
+        let mut p = payload();
+        p.own = Some(own_build(None));
+        let job = job_manifest(&p, true);
+        let text = job.to_string();
+        assert!(!text.contains("build-secrets"), "{text}");
+        assert!(!text.contains(&build_secrets_name(&p.build_id)));
+        assert_eq!(env_of(&build_step(&job), "STUDIO_BUILD_SECRETS"), None);
+        // Nor does a build on gears.
+        assert!(
+            !job_manifest(&payload(), true)
+                .to_string()
+                .contains("build-secrets")
+        );
+    }
+
+    #[test]
+    fn build_secrets_reach_buildkit_alone_as_files_never_as_values() {
+        let mut p = payload();
+        p.own = Some(own_build_with_secrets());
+        let job = job_manifest(&p, true);
+        let spec = &job["spec"]["template"]["spec"];
+        let volume = spec["volumes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == "build-secrets")
+            .unwrap();
+        assert_eq!(
+            volume["secret"]["secretName"],
+            "studio-build-0123456789ab-secrets"
+        );
+        assert_eq!(volume["secret"]["defaultMode"], 0o440);
+        let build = build_step(&job);
+        assert!(
+            build["volumeMounts"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!({
+                    "name": "build-secrets", "mountPath": BUILD_SECRETS_DIR, "readOnly": true,
+                }))
+        );
+        assert_eq!(
+            env_of(&build, "STUDIO_BUILD_SECRETS").as_deref(),
+            Some(BUILD_SECRETS_DIR)
+        );
+        // Only BuildKit's step sees them.
+        for c in spec["initContainers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(spec["containers"].as_array().unwrap())
+            .filter(|c| c["name"] != "build")
+        {
+            assert!(!c.to_string().contains("build-secrets"), "{}", c["name"]);
+        }
+        // The files, one per application and id, and the keys they are read
+        // from; the manifest names neither a key nor a value.
+        assert_eq!(
+            build_secret_files(p.own.as_ref().unwrap()),
+            [
+                ("gear.npmrc".to_owned(), "NPMRC".to_owned()),
+                ("gear.nuget.config".to_owned(), "NUGET_CONFIG".to_owned()),
+                ("plain.npmrc".to_owned(), "OTHER_NPMRC".to_owned()),
+            ]
+        );
+        let text = job.to_string();
+        let prepare_args = spec["initContainers"][0]["args"].to_string();
+        for key in ["NUGET_CONFIG", "OTHER_NPMRC"] {
+            // The record of the build (`--own`) names the keys for prepare;
+            // nothing else does.
+            assert_eq!(
+                text.matches(key).count(),
+                prepare_args.matches(key).count(),
+                "{key}"
+            );
+        }
+        assert!(super::super::model::is_dns_label(&build_secrets_name(
+            "studio-0123456789ab"
+        )));
+    }
+
+    #[test]
+    fn every_secret_a_build_was_given_is_removed_with_it() {
+        let names = build_secret_names("studio-0123456789ab");
+        for n in [
+            git_secret_name("studio-0123456789ab"),
+            push_secret_name("studio-0123456789ab"),
+            builder_secret_name("studio-0123456789ab"),
+            build_secrets_name("studio-0123456789ab"),
+        ] {
+            assert!(names.contains(&n), "{n}");
+        }
+        let distinct: std::collections::BTreeSet<_> = names.iter().collect();
+        assert_eq!(distinct.len(), names.len());
     }
 
     #[test]
