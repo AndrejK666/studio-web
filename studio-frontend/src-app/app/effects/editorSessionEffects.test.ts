@@ -78,9 +78,9 @@ const entry = (id: string, urlProperty = EDITOR_URL_PROPERTY): MfeEntryIframe =>
   urlProperty,
 });
 
-function refusal(status: number, detail?: string): Error {
+function refusal(status: number, detail?: string, reason?: string): Error {
   return Object.assign(new Error(`Request failed with status code ${status}`), {
-    response: { status, data: detail ? { detail } : {} },
+    response: { status, data: { ...(detail ? { detail } : {}), ...(reason ? { context: { reason } } : {}) } },
   });
 }
 
@@ -607,6 +607,9 @@ describe('createEditorSession', () => {
       { kind: 'refused', detail: 'IDE sessions are not available in this deployment' },
     ],
     ['the project is out of reach (404)', refusal(404), { kind: 'unavailable' }],
+    // Glasshouse: the deployment opens an IDE only in Construct Browser.
+    ['the browser is not Construct Browser (403)', refusal(403, 'Permission denied', 'DEVICE_NOT_TRUSTED'), { kind: 'device' }],
+    ['another 403 keeps its own words', refusal(403, 'Permission denied', 'SOMETHING_ELSE'), { kind: 'refused', detail: 'Permission denied' }],
     // The transport's own message is never shown.
     ['the launch fails with nothing said (500)', refusal(500), { kind: 'refused', detail: null }],
   ])('says why when %s', async (_case, error, failure) => {

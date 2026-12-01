@@ -1043,6 +1043,10 @@ gears:
       # Orca runtime: off, like the k8s profile — a portal session runs the
       # assistants without it, and Orca is Constructor Studio Desktop's.
       orca_enabled: false
+      # Open an IDE only from Construct Browser (studio_session/device.rs).
+      # Only the launch is checked here: a Docker session's port is opened by
+      # the browser directly, past the backend.
+      require_construct_browser: ${STUDIO_IDE_REQUIRES_CONSTRUCT:-false}
       # ADR-0022: mint the per-session S2S control token and inject
       # STUDIO_THEIA_S2S_TOKEN + STUDIO_GATEWAY_URL into the session container,
       # so the forwarder self-arms and the studio-theia gear can dial the node.

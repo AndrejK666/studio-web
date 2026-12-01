@@ -17,6 +17,11 @@ export type EditorSessionFailure =
   | { kind: 'refused'; detail: string | null }
   /** 404: the member no longer reaches the project. */
   | { kind: 'unavailable' }
+  /**
+   * 403 `DEVICE_NOT_TRUSTED`: this deployment opens an IDE only in Construct
+   * Browser (the backend reads `Construct/` in the User-Agent; demo-grade).
+   */
+  | { kind: 'device' }
   /** The readiness run failed or was cancelled. */
   | { kind: 'run'; error: string | null }
   | { kind: 'stopped' }

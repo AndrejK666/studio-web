@@ -723,6 +723,11 @@ impl SessionService {
         ]
     }
 
+    /// Whether an IDE opens only from Construct Browser (`device.rs`).
+    pub fn requires_construct_browser(&self) -> bool {
+        self.cfg.require_construct_browser
+    }
+
     /// The URL the portal opens for a session, from its driver address.
     /// Loopback (Docker): the published host port directly. Service
     /// (Kubernetes): the backend's authenticated proxy path — the browser

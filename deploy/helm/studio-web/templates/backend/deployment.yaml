@@ -340,6 +340,9 @@ spec:
               value: {{ .Values.backend.builds.buildkitImage | quote }}
             - name: STUDIO_SESSION_ENABLED
               value: {{ .Values.backend.sessions.enabled | quote }}
+            # IDE only from Construct Browser (backend.sessions.requireConstructBrowser).
+            - name: STUDIO_IDE_REQUIRES_CONSTRUCT
+              value: {{ .Values.backend.sessions.requireConstructBrowser | default false | quote }}
             - name: STUDIO_SESSION_IMAGE
               value: "{{ .Values.backend.sessions.image.repository }}:{{ default .Values.backend.image.tag .Values.backend.sessions.image.tag }}"
             - name: STUDIO_SESSION_GATEWAY_URL

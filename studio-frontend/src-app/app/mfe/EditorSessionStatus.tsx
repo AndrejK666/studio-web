@@ -23,6 +23,8 @@ function reason(failure: EditorSessionFailure, t: ScreenText): string {
       return failure.error ?? t('editor_session_reason_run');
     case 'unavailable':
       return t('editor_session_reason_unavailable');
+    case 'device':
+      return t('editor_session_reason_device');
     case 'stopped':
       return t('editor_session_reason_stopped');
     case 'ended':

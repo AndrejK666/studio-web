@@ -403,6 +403,12 @@ backend:
     buildkitImage: "moby/buildkit:v0.20.0-rootless"
   sessions:
     enabled: false
+    # Open an IDE only from Construct Browser, which adds `Construct/<version>`
+    # to its User-Agent: any other browser gets 403 DEVICE_NOT_TRUSTED on the
+    # launch and on every request through the IDE proxy. Off by default and
+    # NOT implied by `kits.edition: glasshouse`: turn it on for a Glasshouse
+    # demo. Demo-grade only, a User-Agent is spoofable (studio_session/device.rs).
+    requireConstructBrowser: false
     # One checkout, read by the IDE and by the analyses.
     #
     # A claim the backend mounts and every session Pod mounts too, each

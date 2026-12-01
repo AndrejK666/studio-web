@@ -253,6 +253,10 @@ services:
       STUDIO_EDITION: ${STUDIO_EDITION:-studio}
       STUDIO_KITS_ENABLED: ${STUDIO_KITS_ENABLED:-all}
       STUDIO_KITS_DISABLED: ${STUDIO_KITS_DISABLED:-}
+      # Open an IDE only from Construct Browser (`Construct/<version>` in the
+      # User-Agent); off by default, not implied by STUDIO_EDITION=glasshouse.
+      # Demo-grade: a User-Agent is spoofable (studio_session/device.rs).
+      STUDIO_IDE_REQUIRES_CONSTRUCT: ${STUDIO_IDE_REQUIRES_CONSTRUCT:-false}
       # Constructor Insight instance token (studio-insight gear). The gear has
       # base_url in config/docker.yaml and reads the TOKEN from this env var
       # (studio-insight.config.api_key_env); without it every Insight call
