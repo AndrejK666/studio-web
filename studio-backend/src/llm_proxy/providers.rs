@@ -42,6 +42,7 @@ use time::OffsetDateTime;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use super::gateway::Route;
 use super::port::{Completion, CompletionError, CompletionRequest, ModelInfo, ModelProviders};
 use super::usage_tap::{Reported, Tapped, UsageScan};
 use crate::studio_session::sdk::WorkspaceAccess;
@@ -157,6 +158,55 @@ pub trait KeySource: Send + Sync {
 pub struct ProviderKey {
     pub value: String,
     pub payer: Payer,
+    /// Where a key read from a model gateway's connection goes instead of the
+    /// provider's own address ([`super::gateway`]); `None` for every other key.
+    pub route: Option<Route>,
+}
+
+impl ProviderKey {
+    /// A key for the provider's own address.
+    pub fn direct(value: String, payer: Payer) -> Self {
+        Self {
+            value,
+            payer,
+            route: None,
+        }
+    }
+
+    /// The base a call on this key goes to.
+    pub fn base_url<'a>(&'a self, provider: &'a ProviderConfig) -> &'a str {
+        self.route
+            .as_ref()
+            .map_or(provider.base_url.as_str(), |r| r.base_url.as_str())
+    }
+
+    /// How a call on this key carries it, when it speaks `provider`'s API.
+    pub fn key_header<'a>(&'a self, provider: &'a ProviderConfig) -> &'a KeyHeader {
+        self.route
+            .as_ref()
+            .map_or(&provider.key_header, |r| &r.key_header)
+    }
+
+    /// How a call on this key carries it on the OpenAI-compatible chat: a
+    /// bearer, as the OpenAI protocol has it, unless a gateway says otherwise.
+    pub fn chat_key_header(&self) -> &KeyHeader {
+        self.route
+            .as_ref()
+            .map_or(&KeyHeader::Bearer, |r| &r.key_header)
+    }
+
+    /// The models a call on this key may ask for; empty is any.
+    pub fn models(&self) -> &[String] {
+        self.route
+            .as_ref()
+            .map(|r| r.models.as_slice())
+            .unwrap_or_default()
+    }
+
+    /// Whether a call on this key may ask for `model`.
+    pub fn allows(&self, model: &str) -> bool {
+        self.route.as_ref().is_none_or(|r| r.allows(model))
+    }
 }
 
 pub struct Providers {
@@ -362,6 +412,24 @@ pub fn no_key_message(provider: &str) -> String {
     )
 }
 
+/// The most of a request body read to check its model against an allow-list:
+/// a conversation with its attachments, well past any prompt a model takes.
+const MAX_CHECKED_BODY: usize = 64 << 20;
+
+/// The `model` a JSON request body asks for, when it names one.
+pub fn requested_model(body: &[u8]) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_slice(body).ok()?;
+    Some(value.get("model")?.as_str()?.to_owned())
+}
+
+/// What a caller asking for a model outside the allow-list is told.
+pub fn model_refused(model: &str, offered: &[String]) -> String {
+    format!(
+        "The model {model:?} is not offered here; ask for one of: {}.",
+        offered.join(", ")
+    )
+}
+
 /// An OpenAI-shaped error, which every client of these routes reads.
 fn refuse(status: StatusCode, message: String) -> Response {
     (
@@ -479,18 +547,39 @@ impl Providers {
         };
 
         let (parts, body) = request.into_parts();
-        let url = upstream_url(&config.base_url, rest, parts.uri.query());
+        let posted = parts.method == axum::http::Method::POST;
+        // A key with a model allow-list (a gateway's) is held to it: the body
+        // is read first, and a call for another model never leaves.
+        let body = if parts.method == axum::http::Method::GET
+            || parts.method == axum::http::Method::HEAD
+        {
+            None
+        } else if posted && !key.models().is_empty() {
+            let Ok(bytes) = axum::body::to_bytes(body, MAX_CHECKED_BODY).await else {
+                return refuse(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "The request is too large to be checked against the models offered here."
+                        .to_owned(),
+                );
+            };
+            if let Some(model) = requested_model(&bytes).filter(|m| !key.allows(m)) {
+                return refuse(StatusCode::FORBIDDEN, model_refused(&model, key.models()));
+            }
+            Some(reqwest::Body::from(bytes))
+        } else {
+            Some(reqwest::Body::wrap_stream(body.into_data_stream()))
+        };
+        let url = upstream_url(key.base_url(config), rest, parts.uri.query());
         let method = reqwest::Method::from_bytes(parts.method.as_str().as_bytes())
             .unwrap_or(reqwest::Method::POST);
         let mut upstream = self.client.request(method, url);
         // A read (a model list, a batch's state) costs nothing to meter.
-        let call = (parts.method == axum::http::Method::POST)
-            .then(|| Call::new(ctx, workspace, provider, &key, &self.usage));
-        for (name, value) in upstream_headers(&parts.headers, &config.key_header, &key.value) {
+        let call = posted.then(|| Call::new(ctx, workspace, provider, &key, &self.usage));
+        for (name, value) in upstream_headers(&parts.headers, key.key_header(config), &key.value) {
             upstream = upstream.header(name.as_str(), value);
         }
-        if parts.method != axum::http::Method::GET && parts.method != axum::http::Method::HEAD {
-            upstream = upstream.body(reqwest::Body::wrap_stream(body.into_data_stream()));
+        if let Some(body) = body {
+            upstream = upstream.body(body);
         }
         match upstream.send().await {
             Ok(answer) => stream_back(provider, answer, call),
@@ -532,9 +621,16 @@ impl Providers {
             };
             match self.keys.key_for(ctx, provider, workspace).await {
                 Ok(Some(key)) => {
+                    // A gateway that does not offer the provider's chat model
+                    // chats on the first model it does offer.
+                    let model = if key.allows(model) {
+                        model.to_owned()
+                    } else {
+                        key.models()[0].clone()
+                    };
                     return Some(ChatChoice {
                         provider,
-                        model: model.to_owned(),
+                        model,
                         key,
                     });
                 }
@@ -630,9 +726,15 @@ impl Providers {
         let provider = choice.provider.name.as_str();
         let mut call = Call::new(ctx, workspace, provider, &choice.key, &self.usage);
         call.model = Some(choice.model.clone());
-        let url = upstream_url(&choice.provider.base_url, &choice.provider.chat_path, None);
+        let url = upstream_url(
+            choice.key.base_url(choice.provider),
+            &choice.provider.chat_path,
+            None,
+        );
         let mut upstream = self.client.post(url);
-        for (name, value) in upstream_headers(incoming, &KeyHeader::Bearer, &choice.key.value) {
+        for (name, value) in
+            upstream_headers(incoming, choice.key.chat_key_header(), &choice.key.value)
+        {
             // The body is ours now (its model rewritten), so its type is too.
             if name != header::CONTENT_TYPE {
                 upstream = upstream.header(name.as_str(), value);
@@ -676,6 +778,16 @@ impl ModelProviders for Providers {
         base_url: Option<&str>,
         key: &str,
     ) -> anyhow::Result<Vec<ModelInfo>> {
+        self.list_models_at(provider, base_url, key, None).await
+    }
+
+    async fn list_models_at(
+        &self,
+        provider: &str,
+        base_url: Option<&str>,
+        key: &str,
+        key_header: Option<&KeyHeader>,
+    ) -> anyhow::Result<Vec<ModelInfo>> {
         let config = self
             .list
             .iter()
@@ -690,7 +802,8 @@ impl ModelProviders for Providers {
         for (name, value) in &config.request_headers {
             request = request.header(name.as_str(), value.as_str());
         }
-        for (name, value) in upstream_headers(&HeaderMap::new(), &config.key_header, key) {
+        let key_header = key_header.unwrap_or(&config.key_header);
+        for (name, value) in upstream_headers(&HeaderMap::new(), key_header, key) {
             request = request.header(name.as_str(), value);
         }
         let answer = request
@@ -729,12 +842,18 @@ impl ModelProviders for Providers {
         let provider = choice.provider.name.clone();
         let mut call = Call::new(ctx, None, &provider, &choice.key, &self.usage);
         call.model = Some(choice.model.clone());
-        let url = upstream_url(&choice.provider.base_url, &choice.provider.chat_path, None);
+        let url = upstream_url(
+            choice.key.base_url(choice.provider),
+            &choice.provider.chat_path,
+            None,
+        );
         let body = completion_body(&choice.model, request);
         let mut upstream = self.client.post(url);
-        for (name, value) in
-            upstream_headers(&HeaderMap::new(), &KeyHeader::Bearer, &choice.key.value)
-        {
+        for (name, value) in upstream_headers(
+            &HeaderMap::new(),
+            choice.key.chat_key_header(),
+            &choice.key.value,
+        ) {
             upstream = upstream.header(name.as_str(), value);
         }
         let answer = upstream
@@ -891,10 +1010,7 @@ mod tests {
             Ok(self
                 .keys
                 .get(&(ctx.subject_id(), provider.name.clone(), workspace))
-                .map(|value| ProviderKey {
-                    value: value.clone(),
-                    payer: Payer::Personal,
-                }))
+                .map(|value| ProviderKey::direct(value.clone(), Payer::Personal)))
         }
     }
 

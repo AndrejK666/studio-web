@@ -639,9 +639,7 @@ pub enum FieldKind {
     Secret,
     /// An address.
     Url,
-    /// One of [`FormField::choices`]. No driver offers a choice yet; the
-    /// kind is part of the form's vocabulary so a client draws one when it does.
-    #[allow(dead_code)]
+    /// One of [`FormField::choices`] (a model gateway's API flavour).
     Select,
 }
 
@@ -736,12 +734,17 @@ impl FormField {
         self
     }
 
-    #[allow(
-        dead_code,
-        reason = "part of the form-field builder; no driver sets one yet"
-    )]
     pub fn placeholder(mut self, placeholder: &str) -> Self {
         self.placeholder = placeholder.to_owned();
+        self
+    }
+
+    /// A [`FieldKind::Select`]'s choices: value, then label.
+    pub fn choices(mut self, choices: &[(&str, &str)]) -> Self {
+        self.choices = choices
+            .iter()
+            .map(|(value, label)| ((*value).to_owned(), (*label).to_owned()))
+            .collect();
         self
     }
 
