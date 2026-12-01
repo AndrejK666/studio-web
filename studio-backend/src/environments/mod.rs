@@ -49,6 +49,7 @@ pub(crate) mod images_sink; // a pipeline's published images, recorded (ADR-0062
 mod inbox; // deploys awaiting approval in the Inbox tool (the Inbox port, ADR-0079)
 pub(crate) mod infra; // a product's infra services, placed and installed with it (ADR-0064)
 mod mcp;
+mod mcp_ship; // build, follow and deploy a branch from an agent (docs/mcp.md)
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
     crate::mcp::sdk::ToolSet {

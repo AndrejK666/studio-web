@@ -201,7 +201,11 @@
         "deployment_decide",
         "deployment_status",
         "deployment_logs",
-        "project_path"
+        "project_path",
+        "project_build_start",
+        "project_build_status",
+        "project_deploy",
+        "project_deployment_status"
       ]
     },
     {

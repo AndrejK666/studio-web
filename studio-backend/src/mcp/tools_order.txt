@@ -107,6 +107,10 @@ studio-environments deployment_logs
 studio-environments project_path
 studio-environments research_projects
 studio-environments research_hardware
+studio-environments project_build_start
+studio-environments project_build_status
+studio-environments project_deploy
+studio-environments project_deployment_status
 studio-artifact-ingest build_list
 studio-tasks task_run
 studio-tasks task_retry
