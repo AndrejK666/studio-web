@@ -475,3 +475,106 @@
   color: var(--muted-foreground);
   font-style: italic;
 }
+
+/* A node's health above its map (Graph › Neighbours): its findings, then what its links say. */
+.health {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.healthList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.healthFinding {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.healthFinding:hover,
+.healthFinding:focus-visible,
+.healthFinding[aria-expanded='true'] {
+  border-color: var(--border);
+  background: var(--muted);
+}
+
+.familyDot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.signals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.signals li {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+/* A gap: the mark and a stronger frame, not a colour of its own. */
+.signals li[data-tone='warn'] {
+  border-color: var(--foreground);
+  font-weight: 600;
+}
+
+/* An edge that says what the node means (defines, realizes, addresses…): solid and stronger. */
+.graphMeaning {
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+
+.graphNode[data-meaning='yes'] text:first-of-type {
+  font-weight: 600;
+}
+
+/* The row that folds a document's sections: dashed, as a control rather than a node. */
+.graphNode[data-kind='fold'] rect {
+  fill: var(--background);
+  stroke-dasharray: 4 3;
+}
+
+/* A finding whose problem is in another passage: this node is only its evidence. */
+.cited {
+  color: var(--muted-foreground);
+}
+
+.healthAt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* A section chosen on the map, or one the finding in hand cites: a thick frame. */
+.graphNode[data-lit='yes'] rect {
+  stroke: var(--primary);
+  stroke-width: 2.5;
+}

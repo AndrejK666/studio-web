@@ -87,6 +87,30 @@ const graph: Record<string, { node: unknown; neighbors: unknown }> = {
   },
 };
 
+const DOC = 'doc:docs/ADR/0002.md';
+const docGraph = {
+  node: { key: DOC, name: 'ADR-0002: Read From persons', type: 'document', payload: { path: 'docs/ADR/0002.md' } },
+  neighbors: {
+    key: DOC,
+    in: { links_to: ['sec:docs/DESIGN.md#drivers'] },
+    out: {
+      defines: ['cpt-x-adr-0002'],
+      has_section: ['sec:docs/ADR/0002.md#context', 'sec:docs/ADR/0002.md#traceability', 'sec:docs/ADR/0002.md#outcome'],
+    },
+    judged: [],
+  },
+  near: {
+    nodes: [
+      { key: DOC, type: 'document', name: 'ADR-0002: Read From persons' },
+      { key: 'cpt-x-adr-0002', type: 'decision', name: 'Read From persons' },
+      { key: 'sec:docs/ADR/0002.md#context', type: 'section', name: 'Context and Problem', line: 5 },
+      { key: 'sec:docs/ADR/0002.md#traceability', type: 'section', name: 'Traceability', line: 120 },
+      { key: 'sec:docs/ADR/0002.md#outcome', type: 'section', name: 'Decision Outcome', line: 60 },
+    ],
+    edges: [],
+  },
+};
+
 describe('GraphView', () => {
   beforeEach(() => {
     for (const k of Object.keys(service)) delete service[k];
@@ -107,6 +131,96 @@ describe('GraphView', () => {
     expect(await screen.findByText('Chat service')).toBeTruthy();
     fireEvent.click(screen.getByText('graph_back'));
     expect(await screen.findByText('Streaming Cancellation')).toBeTruthy();
+  });
+
+  it("shows a document's findings and what its links say, folds its sections and puts what it defines first", async () => {
+    service.node = () => ({ fetch: () => Promise.resolve({ answer: docGraph.node }) });
+    service.neighbors = () => ({ fetch: () => Promise.resolve({ answer: docGraph.neighbors }) });
+    service.subgraph = ({ depth }: { depth: number }) => ({
+      fetch: () => Promise.resolve({ answer: depth === 1 ? docGraph.near : { nodes: [], edges: [] } }),
+    });
+    service.findings = () => ({
+      fetch: () =>
+        Promise.resolve({
+          items: [
+            {
+              path: 'docs/ADR/0002.md',
+              detector: 'specq',
+              findings: [
+                {
+                  id: 'fp1',
+                  rule: 'anchor.resolves',
+                  detector: 'specq',
+                  severity: 'high',
+                  gate: 'block',
+                  title: 'An anchor that resolves nowhere',
+                  message: 'The link points at a heading that is gone.',
+                  anchor: { section: 'traceability', line_start: 120, line_end: 120, quote: null },
+                  related: [],
+                  evidence: [],
+                },
+              ],
+            },
+            {
+              path: 'docs/ADR/0007.md',
+              detector: 'judge',
+              findings: [
+                {
+                  id: 'fp2',
+                  rule: 'stale.superseded',
+                  detector: 'judge',
+                  severity: 'medium',
+                  gate: 'advise',
+                  title: 'A passage states what a later decision replaced',
+                  message: '0007 still describes the old collation.',
+                  anchor: { section: 'context', line_start: 31, line_end: 32, quote: null },
+                  related: [{ path: 'docs/ADR/0002.md', anchor: { section: 'context', line_start: 39, line_end: 40, quote: null } }],
+                  evidence: [],
+                },
+              ],
+            },
+          ],
+        }),
+    });
+    render(<GraphView projectId="p1" start={DOC} t={t} />);
+    expect(await screen.findByText(/health_findings/)).toBeTruthy();
+    expect(screen.getByText('health_findings {"count":2,"block":1,"advise":1}')).toBeTruthy();
+    // the finding from 0007 cites this document: its problem is elsewhere
+    expect(screen.getByText('A passage states what a later decision replaced').closest('button')?.textContent).toContain(
+      'health_cited_here · health_problem_in 0007.md:31',
+    );
+    expect(screen.getByText('An anchor that resolves nowhere')).toBeTruthy();
+    expect(screen.getByText('0002.md:120')).toBeTruthy();
+    // linked from one place only: worth a look
+    expect(screen.getByText(/health_doc_linked \{"count":1\}/).closest('li')?.getAttribute('data-tone')).toBe('warn');
+    // the sections fold to one row; the one a finding cites stays, named by its heading
+    expect(screen.getAllByText('graph_sections_folded {"count":3}').length).toBeGreaterThan(0);
+    expect(screen.getByText('§ Traceability')).toBeTruthy();
+    expect(screen.getByText('§ Context and Problem')).toBeTruthy(); // kept: the 0007 finding cites it
+    expect(screen.queryByText('§ Decision Outcome')).toBeNull();
+    // what it defines comes first on the right, as a meaningful edge
+    const right = [...document.querySelectorAll('g[data-kind]')].map((g) => g.textContent ?? '');
+    expect(right.findIndex((x) => x.includes('Read From persons'))).toBeLessThan(right.findIndex((x) => x.includes('Traceability')));
+    fireEvent.click(screen.getAllByText('graph_sections_folded {"count":3}')[0]);
+    expect(await screen.findByText('§ Decision Outcome')).toBeTruthy();
+    expect(screen.getAllByText('graph_sections_open').length).toBeGreaterThan(0);
+    // shown all, the sections keep the document's order
+    const order = [...document.querySelectorAll('g[data-kind="section"]')]
+      .map((g) => g.querySelector('text')?.textContent)
+      .filter((x) => x !== '§ drivers'); // the left side's
+    expect(order).toEqual(['§ Context and Problem', '§ Decision Outcome', '§ Traceability']);
+    // a finding opens to its card and lights its section on the map
+    fireEvent.click(screen.getByText('An anchor that resolves nowhere'));
+    expect(await screen.findByText('The link points at a heading that is gone.')).toBeTruthy();
+    const box = (name: string) =>
+      [...document.querySelectorAll('g[data-kind="section"]')].find((g) => g.querySelector('text')?.textContent === name);
+    expect(box('§ Traceability')?.getAttribute('data-lit')).toBe('yes');
+    expect(box('§ Context and Problem')?.getAttribute('data-lit')).toBeNull();
+    // a section with findings, chosen on the map, keeps its findings in the list
+    fireEvent.click(box('§ Traceability') as Element);
+    expect(screen.getByText('health_at {"section":"§ Traceability","count":1}')).toBeTruthy();
+    fireEvent.click(screen.getByText('health_at_all'));
+    expect(screen.queryByText(/health_at \{/)).toBeNull();
   });
 
   it('finds a node by search and opens it', async () => {

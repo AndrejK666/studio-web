@@ -18,10 +18,12 @@ import React, { useEffect, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
-import type { GraphNode, Neighbors, Picture, SearchHit } from '../../api/types';
+import type { DocumentFindings, GraphNode, Neighbors, Picture, PictureNode, SearchHit } from '../../api/types';
 import { foldSections } from '../../model/collapse';
 import { documentOf, kindOf, label, side, type Side } from '../../model/graph';
+import { findingsOn, linksIntoSections, meaningful, signals } from '../../model/health';
 import { FindingsGraph } from './FindingsGraph';
+import { NodeHealth } from './NodeHealth';
 import { GraphCanvas, type Colouring } from './GraphCanvas';
 import { useSpecGraphTranslations } from '../../i18n';
 import styles from './SpecGraphScreen.module.css';
@@ -42,7 +44,20 @@ interface Centred {
   key: string;
   node: GraphNode | null;
   neighbors: Neighbors;
+  /** The node and its neighbours by key, with their names (headings) and types: one hop of the graph. */
+  names: Map<string, PictureNode>;
+  /** A document's: how many places outside it link to each of its sections. */
+  inbound: Map<string, number>;
 }
+
+/** An optional answer: null when the call fails or the gear lacks it. */
+const attempt = <T,>(call: () => Promise<T>): Promise<T | null> => {
+  try {
+    return call().catch(() => null);
+  } catch {
+    return Promise.resolve(null);
+  }
+};
 
 export type GraphMode = 'neighbours' | 'depth' | 'whole' | 'findings';
 export const DEPTH = { min: 2, max: 4, start: 2 };
@@ -69,6 +84,8 @@ export const GraphView: React.FC<{
   const [fold, setFold] = useState(true);
   const [colouring, setColouring] = useState<Colouring>('cluster');
   const [picture, setPicture] = useState<{ ask: string; picture: Picture | null; error?: string } | null>(null);
+  // the project's stored findings, for the findings on the centred node
+  const [stored, setStored] = useState<DocumentFindings[]>([]);
   const current = trail.length ? trail[trail.length - 1] : null;
   const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : null;
   const empty = total === 0;
@@ -95,6 +112,15 @@ export const GraphView: React.FC<{
   }, [api, projectId, ask, empty]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (mode !== 'neighbours' || empty) return undefined;
+    let live = true;
+    void attempt(() => api.findings({ projectId }).fetch({ staleTime: 0 })).then((r) => live && setStored(r?.items ?? []));
+    return () => {
+      live = false;
+    };
+  }, [api, projectId, mode, empty]);
+
+  useEffect(() => {
     if (!current || mode !== 'neighbours' || empty) return undefined;
     let live = true;
     Promise.all([
@@ -104,10 +130,20 @@ export const GraphView: React.FC<{
         .then((r) => r.answer)
         .catch(() => null),
       api.neighbors({ projectId, key: current }).fetch({ staleTime: 0 }),
+      // one hop with names: the neighbours' headings instead of their slugs
+      attempt(() => api.subgraph({ projectId, key: current, depth: 1, types: '' }).fetch({ staleTime: 0 })),
+      // a document's sections and who links to them from elsewhere
+      current.startsWith('doc:')
+        ? attempt(() =>
+            api.subgraph({ projectId, key: current, depth: 2, types: 'document,section' }).fetch({ staleTime: 0 }),
+          )
+        : Promise.resolve(null),
     ])
-      .then(([node, n]) => {
+      .then(([node, n, near, around]) => {
         if (!live) return;
-        setCentred({ key: current, node, neighbors: n.answer });
+        const names = new Map((near?.answer.nodes ?? []).map((x) => [x.key, x]));
+        const inbound = linksIntoSections(current, around?.answer ?? null);
+        setCentred({ key: current, node, neighbors: n.answer, names, inbound });
         setError(null);
       })
       .catch((e: unknown) => live && setError(missing(e) ? t('graph_not_in_graph') : message(e)));
@@ -216,7 +252,9 @@ export const GraphView: React.FC<{
           {error && <p className={styles.error}>{error}</p>}
           {!current && <p className={styles.muted}>{t('graph_hint')}</p>}
           {current && !shown && !error && <Skeleton className={styles.skeleton} />}
-          {shown && <GraphMap centred={shown} onOpen={open} t={t} />}
+          {shown && (
+            <GraphMap key={shown.key} projectId={projectId} centred={shown} stored={stored} onOpen={open} t={t} />
+          )}
         </>
       )}
       {mode === 'findings' && <FindingsGraph projectId={projectId} onOpen={openFromPicture} t={t} />}
@@ -240,10 +278,39 @@ export const GraphView: React.FC<{
   );
 };
 
-const GraphMap: React.FC<{ centred: Centred; onOpen: (key: string) => void; t: Text }> = ({ centred, onOpen, t }) => {
-  const { key, node, neighbors } = centred;
-  const left = side(neighbors.in ?? {}, neighbors.judged.filter((j) => j.from && j.from !== key), 'in');
-  const right = side(neighbors.out ?? {}, neighbors.judged.filter((j) => j.to && j.to !== key), 'out');
+/** The row that folds a document's sections into one, or shows them all. */
+const SECTIONS = '§sections';
+
+const GraphMap: React.FC<{
+  projectId: string;
+  centred: Centred;
+  stored: DocumentFindings[];
+  onOpen: (key: string) => void;
+  t: Text;
+}> = ({ projectId, centred, stored, onOpen, t }) => {
+  const { key, node, neighbors, names, inbound } = centred;
+  const [allSections, setAllSections] = useState(false);
+  // a section with findings chosen on the map (its findings listed), and the sections of the finding in hand
+  const [at, setAt] = useState<string | null>(null);
+  const [lit, setLit] = useState<string[] | null>(null);
+  const findings = findingsOn(key, neighbors, stored);
+  const type = names.get(key)?.type ?? node?.type ?? (key.startsWith('doc:') ? 'document' : key.startsWith('sec:') ? 'section' : null);
+  const said = signals(type, neighbors, [...inbound.values()].reduce((a, b) => a + b, 0));
+
+  // a section with something on it: the findings citing it, the links into it from elsewhere
+  const findingsAt = new Map<string, number>();
+  for (const p of findings) for (const k of p.sections) findingsAt.set(k, (findingsAt.get(k) ?? 0) + 1);
+  // a document's sections fold into one row; the ones with something on them stay
+  const sections = neighbors.out.has_section ?? [];
+  const fold = sections.length > 0;
+  const kept = sections.filter((k) => findingsAt.has(k) || inbound.has(k));
+  const out = fold && !allSections ? { ...neighbors.out, has_section: kept } : neighbors.out;
+  const lineOf = (k: string) => names.get(k)?.line;
+  const left = side(neighbors.in ?? {}, neighbors.judged.filter((j) => j.from && j.from !== key), 'in', 12, lineOf);
+  const right0 = side(out, neighbors.judged.filter((j) => j.to && j.to !== key), 'out', allSections ? 1000 : 12, lineOf);
+  const right = fold
+    ? { shown: [...right0.shown, { key: SECTIONS, edge: 'has_section', judged: false }], more: right0.more }
+    : right0;
   const rows = Math.max(left.shown.length + (left.more ? 1 : 0), right.shown.length + (right.more ? 1 : 0), 1);
   const height = rows * ROW + 40;
   const cy = height / 2;
@@ -253,33 +320,65 @@ const GraphMap: React.FC<{ centred: Centred; onOpen: (key: string) => void; t: T
   const file = p.path ?? documentOf(key);
   const where = file ? `${file}${p.line ? `:${p.line}` : ''}` : null;
 
+  /** A neighbour's name: a section's heading, an item's or a document's title; its key's label without one. */
+  const nameOf = (k: string) => {
+    const n = names.get(k)?.name;
+    if (!n) return label(k);
+    return k.startsWith('sec:') ? `§ ${n}` : n;
+  };
+  /** What the box says on its right: the edge, or for a kept section why it stayed. */
+  const noteOf = (s: Side) => {
+    if (s.key === SECTIONS) return '';
+    if (s.edge === 'has_section' && findingsAt.has(s.key)) return t('graph_section_findings', { count: findingsAt.get(s.key) ?? 0 });
+    if (s.edge === 'has_section' && inbound.has(s.key)) return t('graph_section_linked', { count: inbound.get(s.key) ?? 0 });
+    return s.edge;
+  };
+
   const row = (s: Side, i: number, n: number, x: number, anchorX: number) => {
     const y = yOf(i, n);
+    const fold = s.key === SECTIONS;
+    // a section with findings lists them above; any other box centres on its node
+    const pick = !fold && findingsAt.has(s.key);
+    const go = () => (fold ? setAllSections((a) => !a) : pick ? setAt((a) => (a === s.key ? null : s.key)) : onOpen(s.key));
+    const text = fold
+      ? allSections
+        ? t('graph_sections_open')
+        : t('graph_sections_folded', { count: sections.length })
+      : nameOf(s.key);
     return (
       <g
         key={`${s.edge}|${s.key}`}
         className={styles.graphNode}
-        data-kind={kindOf(s.key)}
-        onClick={() => onOpen(s.key)}
+        data-kind={fold ? 'fold' : kindOf(s.key)}
+        data-meaning={meaningful(s.edge) || s.judged ? 'yes' : undefined}
+        data-lit={at === s.key || lit?.includes(s.key) ? 'yes' : undefined}
+        onClick={go}
         role="button"
         tabIndex={0}
-        onKeyDown={(e) => e.key === 'Enter' && onOpen(s.key)}
+        aria-expanded={fold ? allSections : undefined}
+        onKeyDown={(e) => e.key === 'Enter' && go()}
       >
-        <title>{`${s.edge}: ${s.key}`}</title>
+        <title>
+          {fold
+            ? text
+            : pick
+              ? t('graph_section_pick', { section: names.get(s.key)?.name ?? s.key })
+              : `${s.edge}: ${names.get(s.key)?.name ?? s.key} (${s.key})`}
+        </title>
         <line
           x1={anchorX}
           y1={y}
           x2={x < cx ? cx - CENTER_W / 2 : cx + CENTER_W / 2}
           y2={cy}
-          className={s.judged ? styles.graphJudged : styles.graphEdge}
+          className={s.judged ? styles.graphJudged : meaningful(s.edge) ? styles.graphMeaning : styles.graphEdge}
         />
         <rect x={x} y={y - 13} width={BOX_W} height={26} rx={6} />
         <text x={x + 8} y={y + 4}>
-          {fit(label(s.key), 28)}
+          {fit(text, fold ? 40 : 30)}
         </text>
         {/* the edge's type inside the box, so it never crosses a line */}
         <text x={x + BOX_W - 6} y={y + 4} className={styles.graphEdgeLabel} textAnchor="end">
-          {fit(s.edge, 18)}
+          {fit(noteOf(s), 18)}
         </text>
       </g>
     );
@@ -299,6 +398,16 @@ const GraphMap: React.FC<{ centred: Centred; onOpen: (key: string) => void; t: T
           {where && <code>{where}</code>}
           {neighbors.truncated && <Badge variant="warning">{t('graph_truncated')}</Badge>}
         </div>
+        <NodeHealth
+          projectId={projectId}
+          findings={findings}
+          signals={said}
+          onOpen={onOpen}
+          at={at ? { key: at, name: nameOf(at) } : null}
+          onClearAt={() => setAt(null)}
+          onLight={setLit}
+          t={t}
+        />
         <div className={styles.graphScroll}>
           <svg
             className={styles.graph}
@@ -323,7 +432,7 @@ const GraphMap: React.FC<{ centred: Centred; onOpen: (key: string) => void; t: T
             <g className={styles.graphCenter}>
               <rect x={cx - CENTER_W / 2} y={cy - 20} width={CENTER_W} height={40} rx={8} />
               <text x={cx} y={cy + 5} textAnchor="middle">
-                {label(key)}
+                {fit(names.get(key)?.name ?? label(key), 36)}
               </text>
             </g>
           </svg>
