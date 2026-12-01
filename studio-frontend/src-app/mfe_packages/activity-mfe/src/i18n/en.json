@@ -65,5 +65,13 @@
   "save_failed": "Couldn't save the milestone: {error}",
   "clear_search": "Clear search",
   "help_label": "About this tab",
-  "loading": "Loading…"
+  "loading": "Loading…",
+  "phase_label": "Phase",
+  "phase_none": "no phase yet",
+  "phase_idea": "Idea",
+  "phase_discovery": "Discovery",
+  "phase_build": "Build",
+  "phase_run": "Run",
+  "phase_since": "since {date}",
+  "phase_move": "Move to {phase}"
 }

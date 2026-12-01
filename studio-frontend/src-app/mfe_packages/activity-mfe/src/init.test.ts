@@ -22,13 +22,20 @@ vi.mock('@constructor-studio/mfe-shared', () => ({ authShared }));
 vi.mock('./api/ActivityApiService', () => ({
   ActivityApiService: class ActivityApiService {},
 }));
+vi.mock('./api/ProjectPathApiService', () => ({
+  ProjectPathApiService: class ProjectPathApiService {},
+}));
+vi.mock('./api/ProjectPhaseApiService', () => ({
+  ProjectPhaseApiService: class ProjectPhaseApiService {},
+}));
 
 describe('activity-mfe init', () => {
-  it('registers its API service before building the app', async () => {
+  it('registers its API services before building the app', async () => {
     const module = await import('./init');
-    expect(register).toHaveBeenCalledTimes(1);
+    // Activity, and the Overview's path and phase.
+    expect(register).toHaveBeenCalledTimes(3);
     expect(initialize).toHaveBeenCalledTimes(1);
-    expect(register.mock.invocationCallOrder[0]).toBeLessThan(build.mock.invocationCallOrder[0]);
+    expect(register.mock.invocationCallOrder[2]).toBeLessThan(build.mock.invocationCallOrder[0]);
     // authShared last: without it every read goes out with no bearer (401).
     expect(use.mock.calls).toEqual([['i18n-plugin'], ['query-cache-shared-plugin'], ['auth-shared-plugin']]);
     expect(module.mfeApp).toEqual({ id: 'activity-mfe-app' });

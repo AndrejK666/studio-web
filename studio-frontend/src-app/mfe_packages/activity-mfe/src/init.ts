@@ -8,9 +8,11 @@ import { createFrontX, apiRegistry, i18n, queryCacheShared } from '@gears-frontx
 import { authShared } from '@constructor-studio/mfe-shared';
 import { ActivityApiService } from './api/ActivityApiService';
 import { ProjectPathApiService } from './api/ProjectPathApiService';
+import { ProjectPhaseApiService } from './api/ProjectPhaseApiService';
 
 apiRegistry.register(ActivityApiService);
 apiRegistry.register(ProjectPathApiService);
+apiRegistry.register(ProjectPhaseApiService);
 apiRegistry.initialize();
 
 // authShared(): the host's auth plugin lives in the host's realm, so without it
