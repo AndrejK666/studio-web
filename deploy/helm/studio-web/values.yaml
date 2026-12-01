@@ -401,6 +401,14 @@ backend:
   builds:
     builderImage: ""
     buildkitImage: "moby/buildkit:v0.20.0-rootless"
+    # The BuildKit (`build`) container of every build Job. Empty keeps the
+    # backend's defaults: requests 2 CPU / 4Gi, limits 6 CPU / 10Gi. A Rust
+    # workspace (gears-rust) wants e.g. requests 6 / 12Gi, limits 8 / 14Gi on
+    # an 8 CPU / ~15.5Gi worker. Keep the build namespace's LimitRange and
+    # quota, if any, above it.
+    resources: {}
+    #   requests: { cpu: "6", memory: 12Gi }
+    #   limits: { cpu: "8", memory: 14Gi }
   sessions:
     enabled: false
     # Open an IDE only from Construct Browser, which adds `Construct/<version>`

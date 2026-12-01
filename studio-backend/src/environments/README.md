@@ -190,6 +190,24 @@ connection's own credential. A namespace the connection may not read used to
 be assumed to exist (`deploy.rs`); the run now fails there with the same
 reason, should the cluster change between the check and the run.
 
+## A build of the repository's own
+
+`GET`/`PUT /project-build?project_id=` (`kind: own`, ADR-0054 §7): one image
+per Dockerfile and the repository's chart; such a build needs no saved
+product. Each image may carry `build_args` (names `[A-Z0-9_]`, one-line
+values), passed to BuildKit as `--opt build-arg:K=V` through the `build`
+step's `STUDIO_BUILD_ARGS`, so they need no newer builder image. `cache`
+(`size` `10Gi`..`500Gi`, optional `storage_class`) keeps BuildKit's state on
+the claim `studio-buildkit-cache` in the build namespace, made at the first
+such build: layers and every `RUN --mount=type=cache` survive, a
+`cache-owner` init container hands the mount point to uid 1000 (a Cinder
+class without `fsType` ignores `fsGroup`), GC keeps three quarters of the
+claim, and a second build of the project waits for the first (`flock`).
+Without `cache` a build starts cold, as before. The `build` container's
+size is the installation's: `STUDIO_BUILD_{CPU,MEMORY}_{REQUEST,LIMIT}`
+(Helm `backend.builds.resources`), default 2 CPU / 4Gi asked, 6 / 10Gi at
+most.
+
 ## A Studio build's record
 
 Each `studio` build node keeps, beside what every build keeps, where it ran

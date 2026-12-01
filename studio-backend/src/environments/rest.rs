@@ -309,6 +309,22 @@ pub struct ProjectBuildDto {
     /// For `own`: the chart's folder in the repository.
     #[serde(default)]
     pub chart: Option<String>,
+    /// For `own`: keep BuildKit's state on a claim in the build namespace
+    /// between builds (layers and `RUN --mount=type=cache`); absent, each
+    /// build starts cold.
+    #[serde(default)]
+    pub cache: Option<BuildCacheDto>,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request, response)]
+pub struct BuildCacheDto {
+    /// Whole gibibytes, `10Gi`..`500Gi`; default `50Gi`.
+    #[serde(default)]
+    pub size: Option<String>,
+    /// The claim's storage class; the cluster's default when absent.
+    #[serde(default)]
+    pub storage_class: Option<String>,
 }
 
 #[derive(Debug)]
@@ -343,6 +359,10 @@ pub struct OwnImageDto {
     /// `<app>.secretKeys`.
     #[serde(default)]
     pub secret_keys_path: Option<String>,
+    /// The Dockerfile's `ARG`s (`GEAR: simple-user-settings`), passed as
+    /// `--opt build-arg:K=V`: names `[A-Z0-9_]`, values on one line.
+    #[serde(default)]
+    pub build_args: std::collections::BTreeMap<String, String>,
 }
 
 fn build_dto(b: Option<super::model::OwnBuild>) -> ProjectBuildDto {
@@ -351,6 +371,7 @@ fn build_dto(b: Option<super::model::OwnBuild>) -> ProjectBuildDto {
             kind: "gears".into(),
             images: Vec::new(),
             chart: None,
+            cache: None,
         },
         Some(b) => ProjectBuildDto {
             kind: "own".into(),
@@ -367,9 +388,14 @@ fn build_dto(b: Option<super::model::OwnBuild>) -> ProjectBuildDto {
                     image_path: i.values.image,
                     secret_name_path: i.values.secret_name,
                     secret_keys_path: i.values.secret_keys,
+                    build_args: i.build_args,
                 })
                 .collect(),
             chart: Some(b.chart),
+            cache: b.cache.map(|c| BuildCacheDto {
+                size: Some(c.size),
+                storage_class: c.storage_class,
+            }),
         },
     }
 }
@@ -393,9 +419,17 @@ fn own_build(r: ProjectBuildDto) -> Result<Option<super::model::OwnBuild>, Canon
                         secret_name: i.secret_name_path,
                         secret_keys: i.secret_keys_path,
                     },
+                    build_args: i.build_args,
                 })
                 .collect(),
             chart: r.chart.unwrap_or_default(),
+            cache: r.cache.map(|c| super::model::BuildCache {
+                size: c
+                    .size
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "50Gi".into()),
+                storage_class: c.storage_class,
+            }),
         })),
         other => Err(StudioEnvironmentsError::invalid_argument()
             .with_constraint(format!("kind is gears or own, not '{other}'"))
