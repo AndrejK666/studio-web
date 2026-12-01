@@ -99,7 +99,10 @@ connection() {
   fi
   # Made after the driver's test passes: the cluster or the registry answers.
   body=$(P=$provider L=$label B=$base T=$credential js 'JSON.stringify({provider: e.P, label: e.L, base_url: e.B, token: e.T, scope: "organization", owner_tenant_id: e.ORG_ID})' </dev/null)
-  api POST /studio-connector/v1/connections "$body" | js 'v.id'
+  # The answer does not carry the new id in every version: read it back.
+  api POST /studio-connector/v1/connections "$body" >/dev/null || return 1
+  api GET "/studio-connector/v1/connections?tenant=$ORG_ID" |
+    P=$provider L=$label js '(v.items.find(c => c.provider === e.P && c.label === e.L && !c.inherited) || {}).id'
 }
 
 say "kubernetes connection ($CLUSTER_SERVER)"
