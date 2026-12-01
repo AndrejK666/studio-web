@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Install (or upgrade) a Glasshouse installation of Studio (docs/glasshouse/demo-b.md)
 # into its own namespace, after checking everything a cluster administrator has
-# to provide first. Read-only by default.
+# to provide first. Read-only by default. The runbook, with its local
+# counterpart (scripts/glasshouse/local-cluster.sh), is docs/glasshouse/run.md.
 #
 #   bash scripts/glasshouse/install.sh --tag sha-<commit>                 # checks + helm template
 #   bash scripts/glasshouse/install.sh --tag sha-<commit> -f my.yaml      # same, with overrides
@@ -70,7 +71,7 @@ while [ $# -gt 0 ]; do
     --pull-user) PULL_USER=$2; shift 2 ;;
     --apply) APPLY=true; shift ;;
     --dry-run) APPLY=false; shift ;;
-    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1 (see --help)" >&2; exit 1 ;;
   esac
 done

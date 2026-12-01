@@ -68,6 +68,8 @@ pub trait RegistryCatalog: Send + Sync {
 pub struct Oci {
     http: reqwest::Client,
     host: String,
+    /// `https`, or `http` for a stand's registry ([`RegistryAccess::plain_http`]).
+    scheme: &'static str,
     auth: Option<(String, String)>,
     tokens: Mutex<HashMap<String, String>>,
 }
@@ -77,6 +79,7 @@ impl Oci {
         Self {
             http,
             host: access.host.clone(),
+            scheme: if access.plain_http() { "http" } else { "https" },
             auth: Some((access.username.clone(), access.password.clone())),
             tokens: Mutex::new(HashMap::new()),
         }
@@ -87,6 +90,7 @@ impl Oci {
         Self {
             http,
             host: host.to_owned(),
+            scheme: "https",
             auth: None,
             tokens: Mutex::new(HashMap::new()),
         }
@@ -94,9 +98,9 @@ impl Oci {
 
     fn url(&self, path: &str) -> anyhow::Result<reqwest::Url> {
         let base = check_url(
-            &format!("https://{}", api_host(&self.host)),
+            &format!("{}://{}", self.scheme, api_host(&self.host)),
             "the registry address",
-            HostRule::AnyPublic,
+            HostRule::Registry,
         )?;
         Ok(base.join(path)?)
     }
@@ -139,7 +143,7 @@ impl Oci {
         let mut realm = check_url(
             &challenge.realm,
             "the registry's token service",
-            HostRule::AnyPublic,
+            HostRule::Registry,
         )?;
         {
             let mut q = realm.query_pairs_mut();
@@ -355,7 +359,7 @@ impl Oci {
             check_url(
                 &location,
                 "the registry's upload address",
-                HostRule::AnyPublic,
+                HostRule::Registry,
             )?
         } else {
             self.url(&location)?
@@ -892,11 +896,7 @@ pub async fn catalog_for(
             owner_kind: Mutex::new(HashMap::new()),
         }));
     }
-    let base = check_url(
-        &format!("https://{}", access.host),
-        "the registry address",
-        HostRule::AnyPublic,
-    )?;
+    let base = access.url("/")?;
     let harbor = http
         .get(base.join("/api/v2.0/systeminfo")?)
         .send()
