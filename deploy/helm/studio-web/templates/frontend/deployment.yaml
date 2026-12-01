@@ -46,6 +46,10 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.auth.existingSecret }}, key: issuer_url } }
             - name: STUDIO_OIDC_CLIENT_ID
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.auth.existingSecret }}, key: client_id } }
+            # The edition names the product (Glasshouse or Constructor Studio), as
+            # the backend runs it (backend.kits.edition).
+            - name: STUDIO_EDITION
+              value: {{ .Values.backend.kits.edition | default "studio" | quote }}
             {{- if .Values.frontend.discordUrl }}
             - name: STUDIO_DISCORD_URL
               value: {{ .Values.frontend.discordUrl | quote }}
