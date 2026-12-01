@@ -98,6 +98,8 @@ import { MarkdownDiffGitServiceImpl } from './markdown-diff-git-service';
 import { DocumentShareServiceImpl } from './document-share-service';
 import { documentShareServicePath, type DocumentShareService } from '../common/document-share-protocol';
 import { markdownDiffGitServicePath, type MarkdownDiffGitService } from '../common/markdown-diff-git-protocol';
+import { SessionDelegationContribution } from './session-delegation-contribution';
+import { sessionDelegationServicePath, type SessionDelegationClient } from '../common/session-delegation-protocol';
 
 type WorkspaceRuntimeMode = WorkspaceStartupMode;
 
@@ -851,6 +853,14 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
             client.onDidCloseConnection(() => bridge.dispose());
             return bridge;
         })
+    ).inSingletonScope();
+    // A terminal command acting as the person at a window, through that window
+    // (common/session-delegation-protocol.ts). Dormant outside a hosted session.
+    bind(SessionDelegationContribution).toSelf().inSingletonScope();
+    bind(BackendApplicationContribution).toService(SessionDelegationContribution);
+    bind(ConnectionHandler).toDynamicValue(ctx =>
+        new RpcConnectionHandler<SessionDelegationClient>(sessionDelegationServicePath, client =>
+            ctx.container.get(SessionDelegationContribution).connect(client))
     ).inSingletonScope();
     bind(ConnectionHandler).toDynamicValue(ctx =>
         new RpcConnectionHandler<WorkspaceGraphClient>(workspaceGraphServicePath, client => {

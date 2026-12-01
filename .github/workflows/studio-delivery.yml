@@ -364,6 +364,9 @@ jobs:
       # Which screens the build's previews visit and what the stand-in backend
       # answers (scripts/mfe-screen-previews.mjs).
       - run: node --test scripts/mfe-screen-previews.test.mjs
+      # Glasshouse demo B: push, build in Studio, deploy that build, through
+      # the session's delegation helper only (docs/glasshouse/demo-b.md).
+      - run: node --test scripts/glasshouse/gear-demo-ship.test.mjs
       # The other contract the portal owes, and the reason it lives in this
       # job rather than test-frontend: the event stream must not be
       # compressed, and a config change that breaks it is invisible in

@@ -14,7 +14,7 @@ The first rehearsal is that check.
 | IDE image with Rust | `theia/Dockerfile`, target `rust` → `cf-studio-theia-rust:local` |
 | Compose override | `docker-compose.glasshouse.yml` |
 | Pre-warm | `scripts/glasshouse/prewarm.sh` |
-| Deploy command (in the IDE) | `gear-demo-deploy` (`scripts/glasshouse/gear-demo-deploy`); `gear-demo-deploy-k8s` beside it for option B |
+| Deploy command (in the IDE) | `gear-demo-deploy` (`scripts/glasshouse/gear-demo-deploy`); `gear-demo-ship` beside it for option B |
 | Session mounts | `studio-session` `docker_extra_*` (`studio-backend/config/docker.yaml`) |
 
 > **The override gives every IDE session the host's Docker socket: root on the

@@ -1,19 +1,22 @@
-# Glasshouse demo B: a gear changed, built and deployed from the browser
+# Glasshouse demo B: a gear changed in the browser, built and deployed by Studio
 
-Demo B runs in our cluster (kube context `webstudio`), not on one Docker host
-(demo A, `docker-compose.glasshouse.yml`). The flow:
+Demo B runs in our cluster (kube context `webstudio`). The flow:
 
 1. Sign in to the Glasshouse portal (a Studio installation of edition
    `glasshouse`, see [the plan](../glasshouse-plan.md)).
-2. Create a project from `constructorfabric/gears-rust`.
-3. Open the IDE session. An AI agent changes a gear.
-4. In the session terminal: `make test GEAR=<gear>`, then
-   `gear-demo-deploy-k8s <gear>`.
-5. Call `https://<host>/api/v1/<gear>/...` from two browsers.
+2. Create a project from `constructorfabric/gears-rust` (a fork that carries
+   its own Dockerfile and chart, see below).
+3. Open the IDE session. An AI agent changes a gear on a branch;
+   `make test GEAR=<gear>` in the session terminal.
+4. In the terminal: `gear-demo-ship <environment-id>`. A notification asks
+   the people at the IDE to allow it; one clicks **Allow**.
+5. The script pushes the branch, Studio builds it in a Job in the cluster,
+   deploys that build and the script prints the gear's address.
+6. Call `https://<host>/api/v1/<gear>/...` from two browsers.
 
-Nothing here was checked on the cluster yet. The chart renders and lints; the
-script was syntax-checked, and its chart packaging and payload were run
-locally. Everything is opt-in: Dev and Test render exactly as before.
+Nothing here was checked on the cluster yet. The delegation (broker, window,
+helper) and `gear-demo-ship` are unit-tested against fakes; see "Tested".
+Everything is opt-in: Dev and Test render exactly as before.
 
 ## What is built
 
@@ -22,74 +25,116 @@ locally. Everything is opt-in: Dev and Test render exactly as before.
 | Session size, workspace claim, extra env (Helm → env → `studio-session`) | `deploy/helm/studio-web/values.yaml` (`backend.sessions.resources`, `.workspace`, `.extraEnv`), `templates/backend/deployment.yaml`, `studio-backend/config/k8s.yaml` |
 | Extra env reaches the session container, never a `STUDIO_*` name | `studio-backend/src/studio_session/k8s.rs` (`with_extra_env`), `config.rs` (`k8s_session_extra_env`) |
 | The installation's values | `deploy/helm/values-glasshouse.example.yaml` |
-| The deploy command, run in the session | `scripts/glasshouse/gear-demo-deploy-k8s` |
-| The gear's chart (Deployment, Service, Ingress) | `scripts/glasshouse/gear-demo-chart/` |
+| The ship command, run in the session | `scripts/glasshouse/gear-demo-ship` (+ `gear-demo-ship.test.mjs`) |
+| A terminal acting as the person, without their token | `theia/studio/src/common/session-delegation-protocol.ts`, `node/session-delegation-broker.ts`, `node/session-delegation-contribution.ts`, `browser/session-delegation-window.ts`, `browser/session-delegation-contribution.ts`; the helper `scripts/glasshouse/studio-session-api` |
+| A starting point for the repository's own chart (app `gear`) | `scripts/glasshouse/gear-demo-chart/` |
 
-## Why the deploy goes through the delivery kit, not kubectl
+## Nothing is built in the session
 
-The task first asked for a ServiceAccount in the session and `kubectl cp` of
-the binary into a running demo Pod. That is not what was built, because:
+The session builds and tests (`make test`), but what runs in the cluster is
+built by Studio, from the pushed branch, the way every project build runs
+([ADR-0048](../adr/0048-a-product-ships-as-images-and-a-chart-in-the-organizations-registry.md) §9,
+[ADR-0054](../adr/0054-a-project-keeps-environments-of-its-own-on-places-the-organization-opens.md) §7,
+`studio-backend/src/environments/build.rs`). So the session needs no registry
+credential, no image tooling and no Kubernetes access
+(`automountServiceAccountToken: false` in `studio_session/k8s.rs`), and the
+build and deploy are recorded in the project's Builds and Deploys like any
+other. `gear-demo-ship`:
 
-- A session Pod mounts no ServiceAccount token
-  (`automountServiceAccountToken: false` in `studio_session/k8s.rs`), and a
-  Glasshouse session must hold no secrets (the plan's first rule). A token in
-  the session is a second way into the cluster beside Studio, with nobody
-  recording who used it.
-- Studio already deploys into a cluster, as the person, with a record:
-  [ADR-0043](../adr/0043-an-organization-deploys-products-to-its-environments.md)
-  (environments, the `studio-environments` gear),
-  [ADR-0048](../adr/0048-a-product-ships-as-images-and-a-chart-in-the-organizations-registry.md)
-  (images and a chart in the organization's registry, push tokens) and
-  [ADR-0062](../adr/0062-a-projects-build-and-its-images-are-its-own-not-the-platforms.md)
-  (only images under the project's own path). Studio and the demo namespace
-  `studio-web-dev` already run a release through it (`studio-web-api-gateway`).
+1. pushes the current branch to `origin` (the session's git credential
+   helper) and waits until `git ls-remote` shows HEAD;
+2. asks for a grant (below);
+3. `POST /studio-environments/v1/builds?project_id=` with
+   `{environment_id, ref: <branch>}` (and `profile`, `product_file` when
+   set): a Job in the environment's cluster clones the branch, builds the
+   images and publishes them and the chart under the environment's registry;
+4. follows `GET /builds/{id}/log` (each step's tail, printed once) until
+   `GET /builds/{id}` is `passed` (or stops at `failed` with its step and
+   cause);
+5. `POST /studio-environments/v1/deployments` with `{environment_id,
+   profile, product, build}`: the backend reads the chart and images the
+   build published (`service.rs`, `what_build_published`; `BUILD_NOT_PASSED`,
+   `BUILD_PUBLISHED_NO_CHART`);
+6. polls `GET /deployments/{id}/status` until `deployment.state` is
+   `succeeded` and prints `https://<host>/` for each of its `hosts`. A
+   protected environment answers `awaiting_approval`: the script stops there.
 
-So `gear-demo-deploy-k8s` does, over the backend's API with the person's token:
+The project must build **its own** way (ADR-0054 §7, set in the portal's
+project build settings, `/studio-environments/v1/project-build`): one image
+with app `gear`, the repository's Dockerfile, and a chart folder. The chart
+in `scripts/glasshouse/gear-demo-chart/` is that chart's starting point:
+copy it into the gears-rust fork, set `gearName` and `host` in its
+`values.yaml`. The Dockerfile must produce an image whose entrypoint runs
+`cf-gears-example-server --config <config>` with the api-gateway on
+`0.0.0.0:8087` and `prefix_path: /api`. **Neither is in gears-rust yet.**
 
-1. `POST /studio-environments/v1/environments/{env}/push-tokens?project_id=`
-   with `repositories: ["gear-demo"]`: a short-lived registry token for
-   `<project prefix>/gear-demo` only. The stored registry login never leaves the
-   server.
-2. `crane append` one layer (`/app/cf-gears-example-server`, `/app/config.yaml`
-   with the gateway on `0.0.0.0:8087` and `prefix_path: /api`) onto
-   `debian:bookworm-slim`, then `crane mutate` the entrypoint and port. No
-   Docker daemon and no image build in the Pod: the binary `make test` just
-   tested is what runs.
-3. `helm package` `gear-demo-chart` with the gear and host written into its
-   defaults (a deploy carries no values of its own).
-4. `POST /studio-environments/v1/deployments?project_id=` with
-   `images: [{app: gear, image}]` and the chart (base64, at most 512 KiB), then
-   poll `GET /deployments/{id}` until `succeeded`.
+## The person's token stays in their browser
 
-**Spike findings (read from the code, not run):**
+A hosted session holds no person's token: several people share it
+([ADR-0030](../adr/0030-a-shared-session-is-many-people-each-as-themselves.md)),
+and a Glasshouse session keeps no secrets. The token is only in each
+person's browser window (the portal bridge, `StudioApi.token`), refreshed
+there. So a terminal command does not get a token; it borrows a window:
 
-- `POST /deployments` takes an uploaded chart without a build: `build` is
-  optional, `chart` and `chart_ref` are one or the other
-  (`environments/service.rs`, `request_deploy`). The run sets
-  `gear.image.repository/tag` and `global.imagePullSecrets` (`model.rs`,
-  `image_values`) and refuses a chart whose rendering names none of the images
-  (`CHART_IGNORES_BUILT_IMAGES`); the demo chart reads exactly those keys.
-- Refusals to expect: `IMAGE_NOT_IN_PROJECT_PATH` (the image must be under the
-  push token's `prefix`), `RELEASE_NOT_PROMOTED` (an environment with
-  `promote_from`: use one without), `ENVIRONMENT_HAS_NO_REGISTRY`, and
-  `awaiting_approval` on a protected environment (the script stops and says
-  so).
-- The session's `/studio-api/*` bridge (`theia/docker/entrypoint.sh`) forwards
-  any gateway path, `/studio-environments/*` included, when the call carries
-  its own `Authorization`. The script does not need it: it calls
-  `STUDIO_GATEWAY_URL` (the backend Service), which the session NetworkPolicy
-  already admits.
-- **Open: the person's token in a terminal.** The IDE hands the member's
-  Studio token to an agent run as its provider key (`agent-credentials.ts`,
-  `STUDIO_LLM_AUTH=bearer`). The script takes `STUDIO_TOKEN`, else that token
-  (`ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY`) when an agent runs it. That
-  the Claude Code process really carries it in its environment is not
-  verified. A plain terminal has no token; an IDE command that writes the
-  window's token into the terminal's environment is the follow-up.
-- A [preview](../adr/0055-a-build-is-previewed-in-a-namespace-of-its-own-that-expires.md)
-  (`preview: {}` in the same request) would give each deploy a namespace and
-  host of its own, expiring. Not used: the demo wants one stable address on
-  the Studio host, and a preview needs a wildcard host for the environment.
+- The IDE backend starts a **delegation broker** on loopback and puts
+  `STUDIO_SESSION_DELEGATE=http://127.0.0.1:<port>#<secret>` in its own
+  environment before any window opens, so every terminal, task and agent
+  inherits it (only in a hosted session: `STUDIO_SESSION_TOKEN` set, no
+  `STUDIO_DESKTOP_URL`; the desktop has its own token broker).
+- `studio-session-api grant <environment>` asks the broker for a grant. The
+  broker asks every open window; each shows a notification ("a command in
+  this session's terminal asks to build this project in environment … and
+  deploy that build there, as <you>, for 30 min") with **Allow** / **Deny**.
+  The first person to allow binds the grant to their window; the other
+  windows' questions are withdrawn. Nobody answers in 2 minutes: refused.
+- `studio-session-api call <grant> METHOD PATH [body]` relays one call. The
+  broker checks it against the grant, then **the window makes it** with its
+  own token through the same-origin `/studio-api` bridge, and only the
+  answer comes back. The window checks it again against what it allowed:
+  the IDE backend is reachable by anything in the container, the token is not.
+- A grant covers exactly, for this session's project P (its workspace id,
+  never the caller's choice) and one environment E:
+  `POST /builds?project_id=P` naming E; `GET /builds/{id}` and
+  `/builds/{id}/log`; `POST /deployments?project_id=P` naming E and a
+  `build`, with no `chart`, `chart_ref`, `images`, `redeploy_of`, `preview`
+  or non-install `action`; `GET /deployments/{id}/status`. The query is
+  exactly `project_id=P`. Nothing else: no push tokens, no other project,
+  environment or gear (`permits` in `session-delegation-protocol.ts`).
+- It lasts 30 minutes, ends when its window closes, and `gear-demo-ship`
+  revokes it on exit. What the terminal holds is a grant id, worthless for
+  anything else.
+- Studio records the build and the deployment as the person who allowed
+  them.
+
+Limits, stated: anyone in the container can ask (the broker's secret is in
+every process's environment, as the session is shared by design); what
+stops misuse is a person clicking Allow, and the grant's narrow list. The
+window must stay open while the build runs (it makes the calls). In a
+shared session the deploy is the approver's, not necessarily the typist's.
+
+`STUDIO_TOKEN` is gone from the ship flow: the earlier draft fell back to
+the agent's provider key (`ANTHROPIC_AUTH_TOKEN` under
+`STUDIO_LLM_AUTH=bearer`), which is the person's full portal token in a
+process environment. Not used any more.
+
+## Tested
+
+- `theia/studio`: `session-delegation-protocol.test.ts` (what a grant
+  covers and refuses, paths that could mean something else past a proxy,
+  expiry), `session-delegation-broker.test.ts` (first approver wins, others
+  withdrawn, nothing relayed outside the grant, expiry/revoke/window close,
+  hosted-session only; and `studio-session-api` against the real broker over
+  HTTP, wrong secret refused), `session-delegation-window.test.ts` (no token
+  → no lending, the window's own re-check, withdrawn questions, revoke,
+  expiry). Run with jest in CI; locally they were run under Node 24's
+  TypeScript support with a jest stand-in (no `node_modules` on the box).
+- `node --test scripts/glasshouse/gear-demo-ship.test.mjs`: a local bare
+  remote and a fake broker in front of a fake `studio-environments`: the
+  branch reaches the remote, the build log is printed once per line, the
+  exact call sequence (build, build status, deployment, deployment status,
+  revoke), a failed build deploys nothing, outside a session it calls nothing.
+- Not run: the IDE in a browser (the notification, the relay over the
+  websocket), any real Studio build or deploy, the cluster.
 
 ## Helm values
 
@@ -142,30 +187,35 @@ The chart's deployer cannot do these (Argo CD project and RBAC limits).
    base from (`ghcr.io`, `pkg-containers.githubusercontent.com`,
    `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com`,
    or `harbor.constr.dev`). The chart's NetworkPolicy cannot name hosts.
-   Without it the push in step 2 fails: the registry is the one egress the
-   deploy itself needs.
+   The session itself pushes only to the git host; the registry is the
+   build Job's egress, which Studio's builds already need.
 6. **The environment** in the portal (an administrator of the demo
    organization): Environments › add one of kind `kubernetes` on the
    `webstudio` cluster connection, namespace e.g. `studio-web-dev`, a registry
    connection whose registry has a token service (ghcr.io or Harbor), not
    protected, no `promote_from`. Bind it to the project; note its id for
-   `STUDIO_ENVIRONMENT_ID`.
+   `gear-demo-ship <id>` (or `STUDIO_ENVIRONMENT_ID`).
+7. **The project's build** (a project administrator): build its own way,
+   one image (app `gear`, the fork's Dockerfile) and the fork's chart folder
+   (`PUT /studio-environments/v1/project-build`, or the portal).
 
 ## What the session image needs (for the image owner)
 
 `cf-studio-theia-rust` (the Rust stage of `theia/Dockerfile`) must carry:
 
-- `crane` (go-containerregistry, ≥ 0.15 for `mutate --exposed-ports`) and
-  `helm` 3, besides `curl` and `node` (already there);
-- `scripts/glasshouse/gear-demo-deploy-k8s` as
-  `/usr/local/bin/gear-demo-deploy-k8s`, and `scripts/glasshouse/gear-demo-chart/`
-  as `/usr/local/share/glasshouse/gear-demo-chart/`;
-- a Debian base whose glibc is not newer than `debian:bookworm-slim`'s, or
-  `GEAR_DEMO_BASE_IMAGE` set to the matching base: the binary runs there;
+- `git` and `node` (already there);
+- `scripts/glasshouse/gear-demo-ship` as `/usr/local/bin/gear-demo-ship` and
+  `scripts/glasshouse/studio-session-api` as `/usr/local/bin/studio-session-api`
+  (the Dockerfile copies both);
+- an IDE built from this tree (the delegation broker and the window's half
+  are in the `studio` extension);
 - the prewarm: with `CARGO_NET_OFFLINE=true` the first build on an empty
   claim needs the registry in `/workspace/.cargo`. Either the image carries a
   `cargo fetch`ed `CARGO_HOME` that the entrypoint copies onto an empty claim,
   or the prewarm runs once with `CARGO_NET_OFFLINE=false` where egress is open.
+
+`crane` and `helm` are still installed by that stage (the first draft
+pushed and packaged from the session); demo B no longer needs them.
 
 ## Rehearsal
 
@@ -178,9 +228,9 @@ The chart's deployer cannot do these (Argo CD project and RBAC limits).
    `/workspace` is writable (`touch /workspace/x` in the terminal).
 3. In the terminal: `cargo --version`, `ls $CARGO_HOME/registry`, then
    `make test GEAR=<gear>` (time it: the second run is the warm one).
-4. `export STUDIO_ENVIRONMENT_ID=… GEAR_DEMO_HOST=studio-glasshouse.cfabric.org`
-   and `gear-demo-deploy-k8s <gear>` (or ask the agent to run it). It prints
-   the gear's URL.
+4. On a branch with the change committed: `gear-demo-ship <environment-id>`
+   (or ask the agent to run it), click **Allow** in the notification, keep
+   the window open. It prints the build's log and then the gear's URL.
 5. Open `https://studio-glasshouse.cfabric.org/api/v1/<gear>/…` in two
    browsers. The example config has `auth_disabled: true`: the API is open to
    whoever reaches the host. Keep the host private (the chart's ingress is,
@@ -191,7 +241,7 @@ The chart's deployer cannot do these (Argo CD project and RBAC limits).
 - The release: the portal's deployments list › uninstall, or
   `POST /studio-environments/v1/deployments` with `action: uninstall` and
   `product: gear-demo-<gear>`.
-- The images: delete `<project prefix>/gear-demo` tags in the registry.
+- The images: delete the build's tags under the project's prefix in the registry.
 - The session: stop it in the portal; delete its workspace claim
   (`kubectl -n studio-glasshouse delete pvc cf-studio-session-<id>-workspace`)
   for a cold start, keep it for a warm one.

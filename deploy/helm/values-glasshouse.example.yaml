@@ -53,8 +53,8 @@ backend:
   sessions:
     enabled: true
     # The Theia image with the Rust toolchain stage (cf-studio-theia-rust,
-    # theia/Dockerfile); it also carries crane, helm and
-    # scripts/glasshouse/gear-demo-deploy-k8s. Empty tag = backend.image.tag.
+    # theia/Dockerfile); it also carries scripts/glasshouse/gear-demo-ship and
+    # studio-session-api. Empty tag = backend.image.tag.
     image:
       repository: harbor.constr.dev/proxy-ghcr.io/constructorfabric/studio-web/cf-studio-theia-rust
       tag: ""

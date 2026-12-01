@@ -580,11 +580,12 @@ RUN set -eux; \
 # Named build context `glasshouse` = scripts/glasshouse (compose passes it as
 # an additional context; by hand, see the commands above).
 # gear-demo-deploy runs a gear on the host's Docker (option A);
-# gear-demo-deploy-k8s and its chart do the same in a cluster (option B).
+# gear-demo-ship has Studio build and deploy the pushed branch in a cluster (option B).
 USER root
 COPY --from=glasshouse --chmod=0755 gear-demo-deploy /usr/local/bin/gear-demo-deploy
-COPY --from=glasshouse --chmod=0755 gear-demo-deploy-k8s /usr/local/bin/gear-demo-deploy-k8s
-COPY --from=glasshouse gear-demo-chart/ /usr/local/share/glasshouse/gear-demo-chart/
+COPY --from=glasshouse --chmod=0755 gear-demo-ship /usr/local/bin/gear-demo-ship
+# Its calls to Studio, made by the IDE window of whoever allows them.
+COPY --from=glasshouse --chmod=0755 studio-session-api /usr/local/bin/studio-session-api
 COPY --from=glasshouse --chmod=0755 session-entrypoint /usr/local/bin/glasshouse-session-entrypoint
 USER node
 

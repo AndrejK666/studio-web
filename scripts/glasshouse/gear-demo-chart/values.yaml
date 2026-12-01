@@ -1,6 +1,7 @@
-# gear-demo-deploy-k8s writes `gearName`, `host` and the image before it
-# packages the chart; the deploy (studio-environments) sets `gear.image.*`
-# again to the image under the environment's registry, and
+# In the project's copy of this chart, set `gearName` and `host` (the
+# build publishes the chart as it is in the repository); the deploy
+# (studio-environments) sets `gear.image.*` to the image the build pushed
+# under the environment's registry (app `gear`), and
 # `global.imagePullSecrets` when the environment has a registry login.
 gearName: ""          # REQUIRED: the gear, e.g. simple-user-settings
 host: ""              # REQUIRED: the Studio host, e.g. studio-glasshouse.cfabric.org

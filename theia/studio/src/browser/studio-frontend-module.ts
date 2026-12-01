@@ -35,6 +35,7 @@ import URI from '@theia/core/lib/common/uri';
 import { GraphOpenHandler } from './graph-open-handler';
 import { ObjectDetailsWidget } from './object-details-widget';
 import { bindAgentCredentials } from './agent-credentials';
+import { bindSessionDelegation } from './session-delegation-contribution';
 import { DesktopStudioWidget, DESKTOP_STUDIO_WIDGET_ID } from './desktop-studio-widget';
 import { DesktopStudioContribution } from './desktop-studio-contribution';
 import { DesktopAssistantsContribution } from './desktop-assistants-contribution';
@@ -107,6 +108,8 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
     bind(CommandContribution).toService(StudioCliContribution);
     // ADR-0030: each window's agents run on that window's person.
     bindAgentCredentials(rebind);
+    // A terminal command acting as this window's person, through this window (Glasshouse demo B).
+    bindSessionDelegation(bind);
     rebind(ScmHistoryGraphWidget).to(StudioScmHistoryGraphWidget);
     bind(ExplorerPresentationService).toSelf().inSingletonScope();
     bind(FrontendApplicationContribution).toService(ExplorerPresentationService);

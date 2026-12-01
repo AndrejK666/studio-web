@@ -34,7 +34,7 @@ spec:
       containers:
         - name: gear
           image: "{{ .Values.gear.image.repository }}{{ with .Values.gear.image.tag }}:{{ . }}{{ end }}"
-          # The entrypoint (gear-demo-deploy-k8s, `crane mutate`) runs
+          # The image's entrypoint (the project's Dockerfile) runs
           # /app/cf-gears-example-server --config /app/config.yaml.
           env:
             # Where the example server keeps its home_dir (sqlite, keys).
