@@ -197,6 +197,59 @@ pub fn check_options(
     Ok(out)
 }
 
+/// Words in a model's name that mark it the small, fast one of a list.
+const SMALL_MARKS: &[&str] = &["haiku", "mini", "nano", "small", "lite", "flash"];
+
+/// The model names an IDE session's agents ask for when their calls go out on
+/// a gateway with an allow-list, as `NAME=value` environment entries.
+///
+/// Claude Code and Codex ask for their own default names, which a gateway
+/// either names otherwise or the allow-list refuses. The rule, from the
+/// allow-list alone:
+///
+/// - the **default** model is the list's first;
+/// - the **small, fast** one is the first whose name says so (`haiku`,
+///   `mini`, `nano`, `small`, `lite`, `flash`), else the default;
+/// - Claude Code's aliases (`opus`, `sonnet`, `haiku`) go to the first model
+///   of that family, else the default (the small one for `haiku`).
+///
+/// Anthropic's flavour sets Claude Code's variables (`ANTHROPIC_MODEL`,
+/// `ANTHROPIC_SMALL_FAST_MODEL` and the `ANTHROPIC_DEFAULT_*_MODEL` aliases);
+/// OpenAI's sets `STUDIO_CODEX_MODEL`, the model the session's entrypoint
+/// writes into Codex's `config.toml`. An empty allow-list sets nothing: every
+/// name the agents ask for is let through.
+pub fn session_model_env(flavour: Flavour, models: &[String]) -> Vec<String> {
+    let Some(default) = models.first() else {
+        return Vec::new();
+    };
+    let named = |word: &str| {
+        models
+            .iter()
+            .find(|m| m.to_ascii_lowercase().contains(word))
+    };
+    let small = SMALL_MARKS
+        .iter()
+        .copied()
+        .find_map(&named)
+        .unwrap_or(default);
+    match flavour {
+        Flavour::Anthropic => vec![
+            format!("ANTHROPIC_MODEL={default}"),
+            format!("ANTHROPIC_SMALL_FAST_MODEL={small}"),
+            format!(
+                "ANTHROPIC_DEFAULT_OPUS_MODEL={}",
+                named("opus").unwrap_or(default)
+            ),
+            format!(
+                "ANTHROPIC_DEFAULT_SONNET_MODEL={}",
+                named("sonnet").unwrap_or(default)
+            ),
+            format!("ANTHROPIC_DEFAULT_HAIKU_MODEL={small}"),
+        ],
+        Flavour::OpenAi => vec![format!("STUDIO_CODEX_MODEL={default}")],
+    }
+}
+
 /// The installation's gateway hosts: the environment's when it names any,
 /// else the plugin's configuration. Lower case, without scheme, port or path,
 /// each once.
@@ -310,6 +363,43 @@ mod tests {
         ] {
             assert!(check_options(&bad).is_err(), "{bad:?}");
         }
+    }
+
+    /// The session's agents ask for the allow-list's names: the first is the
+    /// default, the small one is the one whose name says so.
+    #[test]
+    fn a_sessions_model_names_come_from_the_allow_list() {
+        let list = |s: &str| models_of(&opts(&[(OPTION_MODELS, s)]));
+        assert_eq!(
+            session_model_env(
+                Flavour::Anthropic,
+                &list("tf-claude-sonnet-4-5, tf-claude-opus-4-1, tf-claude-haiku-4-5")
+            ),
+            [
+                "ANTHROPIC_MODEL=tf-claude-sonnet-4-5",
+                "ANTHROPIC_SMALL_FAST_MODEL=tf-claude-haiku-4-5",
+                "ANTHROPIC_DEFAULT_OPUS_MODEL=tf-claude-opus-4-1",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL=tf-claude-sonnet-4-5",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL=tf-claude-haiku-4-5",
+            ]
+        );
+        // One model answers every name.
+        assert_eq!(
+            session_model_env(Flavour::Anthropic, &list("glm-4.6")),
+            [
+                "ANTHROPIC_MODEL=glm-4.6",
+                "ANTHROPIC_SMALL_FAST_MODEL=glm-4.6",
+                "ANTHROPIC_DEFAULT_OPUS_MODEL=glm-4.6",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL=glm-4.6",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-4.6",
+            ]
+        );
+        assert_eq!(
+            session_model_env(Flavour::OpenAi, &list("gpt-5.1-codex, gpt-5-mini")),
+            ["STUDIO_CODEX_MODEL=gpt-5.1-codex"]
+        );
+        assert!(session_model_env(Flavour::Anthropic, &[]).is_empty());
+        assert!(session_model_env(Flavour::OpenAi, &[]).is_empty());
     }
 
     /// The environment wins over the configuration; either is reduced to bare

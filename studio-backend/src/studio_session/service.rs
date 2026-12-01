@@ -311,6 +311,10 @@ pub struct SessionService {
     /// (ADR-0081 §3): the terms a caller has yet to accept. Unwired, or no
     /// port in the hub, gates nothing.
     hub: RwLock<Option<Arc<toolkit::client_hub::ClientHub>>>,
+    /// Whose key a model call goes out on, for the model names a session's
+    /// agents ask for ([`SessionService::agent_model_env`]). `None`: the
+    /// provider proxy's own order (`llm_proxy::keys::PeopleKeys`).
+    model_keys: RwLock<Option<Arc<dyn crate::llm_proxy::providers::KeySource>>>,
     /// Wakes the background image keeper (see [`Self::image_keeper`]) for a
     /// refresh pull. Launch requests never pull inline: a registry pull of a
     /// ~1.5 GB image takes minutes and the gateway deadline is 30 s.
@@ -344,6 +348,7 @@ impl SessionService {
             account_management: RwLock::new(None),
             access: RwLock::new(None),
             hub: RwLock::new(None),
+            model_keys: RwLock::new(None),
             pull_notify: tokio::sync::Notify::new(),
             activity,
         })
@@ -454,6 +459,14 @@ impl SessionService {
 
     pub async fn set_workspace_access(&self, access: Arc<dyn WorkspaceAccess>) {
         *self.access.write().await = Some(access);
+    }
+
+    /// Where a launch reads whose key the session's model calls go out on
+    /// ([`Self::agent_model_env`]). Unset, it is the provider proxy's own
+    /// order, built from the credstore and the hub at launch.
+    #[allow(dead_code)] // the tests' seam; production uses the proxy's order
+    pub async fn set_model_keys(&self, keys: Arc<dyn crate::llm_proxy::providers::KeySource>) {
+        *self.model_keys.write().await = Some(keys);
     }
 
     /// May this caller reach this workspace?
@@ -579,6 +592,61 @@ impl SessionService {
             format!("ANTHROPIC_BASE_URL={proxy}/anthropic"),
             format!("OPENAI_BASE_URL={proxy}/openai"),
         ]
+    }
+
+    /// The model names the session's agents ask for, when their calls go out
+    /// on a model gateway with an allow-list (Token Factory): Claude Code's
+    /// `ANTHROPIC_MODEL` / `ANTHROPIC_SMALL_FAST_MODEL` and aliases for a
+    /// gateway speaking Anthropic's API, Codex's `STUDIO_CODEX_MODEL` for one
+    /// speaking OpenAI's (`llm_proxy::gateway::session_model_env`).
+    ///
+    /// Whose key decides it is the launcher's, resolved in the proxy's own
+    /// order (profile key, personal, workspace, organization, the platform's
+    /// gateway): the container is shared, but a gateway is set once for an
+    /// organization or the whole installation, so it is the same for everyone
+    /// in it. A person whose own key goes elsewhere asks for a name the
+    /// agent's settings pick. Nothing is set when the key is not a gateway's,
+    /// the gateway lets every model through, or nothing answers. Only names
+    /// go into the container, never a key.
+    async fn agent_model_env(&self, ctx: &SecurityContext, workspace_id: Uuid) -> Vec<String> {
+        use crate::llm_proxy::gateway;
+        let keys = match self.model_keys.read().await.clone() {
+            Some(keys) => keys,
+            None => {
+                let Some(hub) = self.hub.read().await.clone() else {
+                    return Vec::new();
+                };
+                let profile = self.credstore.read().await.clone().map(|c| {
+                    Arc::new(crate::llm_proxy::keys::CredstoreProfile(c))
+                        as Arc<dyn crate::llm_proxy::keys::ProfileKeys>
+                });
+                Arc::new(crate::llm_proxy::keys::PeopleKeys {
+                    profile,
+                    connections: Arc::new(crate::llm_proxy::keys::ConnectorKeys(
+                        crate::connectors::sdk::Connectors::new(hub),
+                    )),
+                }) as Arc<dyn crate::llm_proxy::providers::KeySource>
+            }
+        };
+        let mut out = Vec::new();
+        for provider in crate::llm_proxy::providers::default_providers() {
+            let Some(flavour) = gateway::Flavour::parse(&provider.name) else {
+                continue;
+            };
+            match keys.key_for(ctx, &provider, Some(workspace_id)).await {
+                Ok(Some(key)) => {
+                    if let Some(route) = key.route {
+                        out.extend(gateway::session_model_env(flavour, &route.models));
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => tracing::debug!(
+                    provider = %provider.name,
+                    "studio-session: no model names for the session ({error:#})"
+                ),
+            }
+        }
+        out
     }
 
     /// Provider keys for the session container, read from credstore under
@@ -1060,6 +1128,9 @@ impl SessionService {
         // is. Commits carry the entrypoint's neutral author until the author
         // comes from the connection.
         env.extend(self.agent_proxy_env(workspace_id));
+        // The gateway's model names, when the calls go out on one with an
+        // allow-list (Token Factory): no key, only names.
+        env.extend(self.agent_model_env(ctx, workspace_id).await);
         // Orca runtime for the IDE's Agents panel. Container-local: the
         // entrypoint starts `orca serve` beside Theia and the panel's backend
         // shells out to `orca` in the same container, so nothing is published
@@ -2155,6 +2226,80 @@ mod tests {
         ] {
             assert!(env.iter().any(|v| v == wanted), "missing {wanted}");
         }
+    }
+
+    /// Keys as the proxy would resolve them: Anthropic's from a gateway with
+    /// an allow-list (Token Factory), OpenAI's straight from OpenAI.
+    struct GatewayKeys;
+
+    #[async_trait]
+    impl crate::llm_proxy::providers::KeySource for GatewayKeys {
+        async fn key_for(
+            &self,
+            _ctx: &SecurityContext,
+            provider: &crate::llm_proxy::providers::ProviderConfig,
+            workspace: Option<Uuid>,
+        ) -> anyhow::Result<Option<crate::llm_proxy::providers::ProviderKey>> {
+            assert_eq!(workspace, Some(Uuid::from_u128(0xD2)), "the session's");
+            let payer = crate::usage::port::Payer::Organization;
+            Ok(Some(match provider.name.as_str() {
+                "anthropic" => crate::llm_proxy::providers::ProviderKey {
+                    route: crate::llm_proxy::gateway::route(
+                        "https://tf.example.com/anthropic",
+                        &std::collections::BTreeMap::from([
+                            ("flavour".to_owned(), "anthropic".to_owned()),
+                            ("models".to_owned(), "tf-sonnet,tf-haiku".to_owned()),
+                        ]),
+                    ),
+                    ..crate::llm_proxy::providers::ProviderKey::direct("k".into(), payer)
+                },
+                _ => crate::llm_proxy::providers::ProviderKey::direct("k".into(), payer),
+            }))
+        }
+    }
+
+    /// TOKEN FACTORY'S NAMES. When the session's model calls go out on a
+    /// gateway with an allow-list, the agents ask for the gateway's names,
+    /// not their own defaults; a provider reached directly sets nothing.
+    #[tokio::test]
+    async fn a_session_asks_a_gateway_for_its_allowed_models() {
+        let root = std::env::temp_dir().join(format!("studio-session-models-{}", Uuid::new_v4()));
+        let runtime = Arc::new(LaunchingRuntime::default());
+        let service = SessionService::new(
+            StudioSessionConfig {
+                workspaces_root: root.to_string_lossy().into_owned(),
+                gateway_url: "http://gateway.test/cf/".into(),
+                ..config()
+            },
+            runtime.clone(),
+        );
+        service
+            .set_workspace_access(Arc::new(Reachable(true)))
+            .await;
+        service.set_model_keys(Arc::new(GatewayKeys)).await;
+
+        service
+            .create(&person(0x7A5), Uuid::from_u128(0xD2), None, None, vec![])
+            .await
+            .expect("the session opens");
+        let env = runtime.launched.lock().unwrap()[0].1.clone();
+        let _ = std::fs::remove_dir_all(&root);
+
+        for wanted in [
+            "ANTHROPIC_MODEL=tf-sonnet",
+            "ANTHROPIC_SMALL_FAST_MODEL=tf-haiku",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL=tf-haiku",
+        ] {
+            assert!(env.iter().any(|v| v == wanted), "missing {wanted}");
+        }
+        assert!(
+            !env.iter().any(|v| v.starts_with("STUDIO_CODEX_MODEL=")),
+            "OpenAI is reached directly: Codex keeps its own model"
+        );
+        assert!(
+            !env.iter().any(|v| v.ends_with("=k")),
+            "no key reaches the container"
+        );
     }
 
     /// A session whose runtime died is removed before its replacement is
