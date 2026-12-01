@@ -50,6 +50,13 @@ use serde_json::Value;
 
 /// A kit's gear, as the kit's module registers it: the gear starts only
 /// while its kit is switched on.
+///
+/// A gear more than one kit brings is registered once per kit, and starts
+/// while any of them is on: studio-spec-mapping serves the Spec mapping kit's
+/// plan and the Project model kit's capabilities and requirements, so it runs
+/// in an edition with Project model and without Spec mapping. What a kit
+/// claims of it (its tools, its write routes) still answers only while that
+/// kit is on.
 pub struct KitGear {
     /// The gear's name (`#[toolkit::gear(name = …)]`).
     pub gear: &'static str,
@@ -81,11 +88,13 @@ pub enum Composition {
 }
 
 impl Composition {
-    /// Whether kit `slug` runs.
+    /// Whether kit `slug` runs. A kit this binary does not link (an official
+    /// kit, an organization's own, loaded at run time) is not the switch's to
+    /// govern: it runs wherever it is installed, whatever the edition.
     pub fn kit_on(&self, slug: &str) -> bool {
         match self {
             Self::All => true,
-            Self::Only(kits) => kits.contains(slug),
+            Self::Only(kits) => kits.contains(slug) || !linked_kits().contains(slug),
         }
     }
 
@@ -144,6 +153,12 @@ pub fn known_kits() -> BTreeSet<String> {
                 .map(|g| g.kit.to_owned()),
         )
         .collect()
+}
+
+/// [`known_kits`], read once: the set is fixed when the binary is built.
+fn linked_kits() -> &'static BTreeSet<String> {
+    static LINKED: OnceLock<BTreeSet<String>> = OnceLock::new();
+    LINKED.get_or_init(known_kits)
 }
 
 /// The editions kit `slug` runs in.
@@ -285,29 +300,42 @@ pub fn kit_on(slug: &str) -> bool {
 /// switched on; any other kit (an official kit or an organization's own,
 /// loaded at run time) is not the switch's to govern, so it is available.
 pub fn kit_available(slug: &str) -> bool {
-    kit_on(slug) || !known_kits().contains(slug)
+    kit_on(slug) || !linked_kits().contains(slug)
 }
 
-/// The kit gear `gear` belongs to, when it is a kit's.
-pub fn kit_of(gear: &str) -> Option<&'static str> {
-    inventory::iter::<KitGear>
+/// The kits gear `gear` belongs to, sorted; empty for a core gear.
+pub fn kits_of(gear: &str) -> Vec<&'static str> {
+    let mut kits: Vec<&'static str> = inventory::iter::<KitGear>
         .into_iter()
-        .find(|g| g.gear == gear)
+        .filter(|g| g.gear == gear)
         .map(|g| g.kit)
+        .collect();
+    kits.sort_unstable();
+    kits.dedup();
+    kits
 }
 
-/// Whether gear `gear` starts: a core gear always, a kit's gear while its kit
-/// is switched on.
+/// A kit gear `gear` belongs to, when it is a kit's: the first by slug when
+/// several kits bring it ([`kits_of`]).
+pub fn kit_of(gear: &str) -> Option<&'static str> {
+    kits_of(gear).into_iter().next()
+}
+
+/// Whether gear `gear` starts: a core gear always, a kit's gear while any
+/// kit that brings it is switched on.
 pub fn gear_on(gear: &str) -> bool {
-    kit_of(gear).is_none_or(kit_on)
+    let kits = kits_of(gear);
+    kits.is_empty() || kits.into_iter().any(kit_on)
 }
 
-/// The kits' gears this deployment does not run, by name, sorted.
+/// The kits' gears this deployment does not run, by name, sorted: those no
+/// switched-on kit brings. A gear an on kit shares with an off kit runs, so
+/// what it holds is written here.
 pub fn gears_off() -> Vec<&'static str> {
     let mut off: Vec<&'static str> = inventory::iter::<KitGear>
         .into_iter()
-        .filter(|g| !kit_on(g.kit))
         .map(|g| g.gear)
+        .filter(|g| !gear_on(g))
         .collect();
     off.sort_unstable();
     off.dedup();
@@ -322,8 +350,8 @@ pub fn stands_down(gear: &str) -> bool {
     }
     tracing::info!(
         gear,
-        kit = kit_of(gear).unwrap_or_default(),
-        "kits: the kit is switched off in this deployment; the gear does not start"
+        kits = ?kits_of(gear),
+        "kits: no kit that brings the gear runs in this deployment; the gear does not start"
     );
     true
 }

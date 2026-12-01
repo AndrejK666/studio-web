@@ -291,7 +291,7 @@ impl KitInstaller {
         // any of its projects may be of that type, and the type is what the
         // project's object is in the model, so it stays while the kit is
         // installed for no more than a project.
-        for kit in super::manifest::project_type_kits() {
+        for kit in super::manifest::every_project_type_kit() {
             if keep.contains(&kit.slug) {
                 continue;
             }

@@ -621,7 +621,12 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
     assert!(bare.creation_takes("prd") && bare.creation_takes("repository"));
     assert_eq!(bare.creation_mode(), "greenfield");
     // The built-in types are such kits, and nothing else built in is.
-    for slug in ["gears-project", "constructor-research", "mna"] {
+    for slug in [
+        "gears-project",
+        "constructor-research",
+        "mna",
+        "vendor-code",
+    ] {
         let kit = project_type_kit(slug).expect(slug);
         assert!(kit.project_subtype().is_some());
         assert!(
@@ -630,7 +635,15 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
         );
     }
     let types: Vec<String> = project_type_kits().map(|k| k.slug).collect();
-    assert_eq!(types, ["gears-project", "constructor-research", "mna"]);
+    assert_eq!(
+        types,
+        [
+            "gears-project",
+            "constructor-research",
+            "mna",
+            "vendor-code"
+        ]
+    );
 }
 
 #[test]

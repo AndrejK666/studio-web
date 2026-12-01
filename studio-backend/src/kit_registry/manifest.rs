@@ -849,6 +849,13 @@ const BUILTIN_MANIFESTS: &[(&str, &str)] = &[
     // Technical due diligence of an acquisition target (studio-web#1024):
     // a deal is a project of this type; its function is `src/mna`.
     ("mna", include_str!("builtin/mna.kit.json")),
+    // Glasshouse's project type (`docs/glasshouse-plan.md`): a company's work
+    // on its vendor's code. A manifest only, no gear and no MFE: the type,
+    // what it requires and the next steps over those kits' screens.
+    (
+        "vendor-code",
+        include_str!("../../../kits/vendor-code/kit.json"),
+    ),
     // What the gears-matcher service reads in a project's specifications
     // (ADR-0072): the gear-match screens, routes, tools and Inbox source,
     // out of project-product; opt-in.
@@ -900,7 +907,16 @@ pub(crate) fn project_type_kit(slug: &str) -> Option<KitManifest> {
     builtin_manifest(slug).filter(|kit| kit.project_subtype().is_some())
 }
 
+/// The built-in project types this deployment offers: those whose kit runs
+/// here (`crate::composition`), so Studio offers no Vendor code project and
+/// Glasshouse no Gears one.
 pub(crate) fn project_type_kits() -> impl Iterator<Item = KitManifest> {
+    every_project_type_kit().filter(|kit| crate::composition::kit_on(&kit.slug))
+}
+
+/// Every built-in project type, whether its kit runs here or not: the model
+/// a type brings stays an organization's either way.
+pub(crate) fn every_project_type_kit() -> impl Iterator<Item = KitManifest> {
     BUILTIN_MANIFESTS
         .iter()
         .filter_map(|(slug, _)| project_type_kit(slug))

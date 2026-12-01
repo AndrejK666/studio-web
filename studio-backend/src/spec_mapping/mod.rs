@@ -107,4 +107,15 @@ inventory::submit! {
         kit: "spec-mapping",
     }
 }
+// Project model brings it too: its `project_capabilities` and
+// `project_requirements` tools and the capabilities and requirements it
+// reads are this gear's, so the gear runs wherever Project model does
+// (Glasshouse, without Spec mapping). The plan and the product findings
+// still answer KIT_NOT_INSTALLED there (`rest::require_spec_mapping`).
+inventory::submit! {
+    crate::composition::KitGear {
+        gear: "studio-spec-mapping",
+        kit: "project-domain-model",
+    }
+}
 inventory::submit! { crate::api_contract::ApiDomain("studio-spec-mapping") }

@@ -64,6 +64,9 @@ fn the_builtin_screens_are_today_s_tabs() {
         screens("spec-graph"),
         [("Spec graph".to_owned(), Some("/spec-graph".to_owned()))]
     );
+    // Vendor code is a project type over other kits' tabs: a manifest only,
+    // no screen of its own.
+    assert!(screens("vendor-code").is_empty());
     // Issues went to the Project model, as Open questions; Timeline to
     // Planning, with no `needs` (ADR-0071 step 4); Activity to Git
     // collaboration (step 5).
