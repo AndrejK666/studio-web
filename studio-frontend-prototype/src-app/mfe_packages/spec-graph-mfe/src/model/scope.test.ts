@@ -4,7 +4,7 @@ import { documentsOf, gearList, invalid, labelOf, scopeOf } from './scope';
 describe('the documents a graph reads', () => {
   it('turns one documentation tree into --docs-root and --name', () => {
     expect(scopeOf({ layout: 'docs', root: './docs/', name: 'My Insight', gears: '' })).toBe(
-      '--docs-root docs --name my-insight .'
+      '--docs-root docs --name my-insight .',
     );
   });
 
@@ -22,8 +22,32 @@ describe('the documents a graph reads', () => {
   });
 
   it('reads a scope string back', () => {
-    expect(documentsOf('--docs-root docs --name insight .')).toEqual({ layout: 'docs', root: 'docs', name: 'insight', gears: '' });
+    expect(documentsOf('--docs-root docs --name insight .')).toEqual({
+      layout: 'docs',
+      root: 'docs',
+      name: 'insight',
+      gears: '',
+      trace: 'auto',
+    });
     expect(documentsOf('gears/a gears/b').gears).toBe('gears/a\ngears/b');
-    expect(documentsOf(undefined, 'insight')).toEqual({ layout: 'docs', root: 'docs', name: 'insight', gears: '' });
+    expect(documentsOf(undefined, 'insight')).toEqual({
+      layout: 'docs',
+      root: 'docs',
+      name: 'insight',
+      gears: '',
+      trace: 'auto',
+    });
+  });
+
+  it('carries the trace mode as --trace, auto when absent', () => {
+    expect(scopeOf({ layout: 'docs', root: 'docs', name: 'insight', gears: '', trace: 'mixed' })).toBe(
+      '--trace mixed --docs-root docs --name insight .',
+    );
+    expect(scopeOf({ layout: 'gears', root: '', name: '', gears: 'gears/a', trace: 'auto' })).toBe('gears/a');
+    const back = documentsOf('--trace none gears/a gears/b');
+    expect(back.trace).toBe('none');
+    expect(back.gears).toBe('gears/a\ngears/b');
+    expect(documentsOf('--docs-root docs --name x --trace strict .').trace).toBe('strict');
+    expect(documentsOf('--trace sometimes gears/a').trace).toBe('auto');
   });
 });

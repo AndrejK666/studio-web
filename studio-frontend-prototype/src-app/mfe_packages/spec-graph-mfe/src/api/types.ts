@@ -40,6 +40,8 @@ export interface SpecGraphProject {
     name?: string;
     scope?: string;
     repository?: { url: string; ref: string };
+    /** The trace mode the project's last check ran in (service 0.1.9+). */
+    trace?: { mode: 'strict' | 'mixed' | 'none'; asked: string; share: number | null; why: string } | null;
   } | null;
   /** The repository the graph reads, as the provider names it (`owner/name`); null when unknown. */
   repository?: string | null;

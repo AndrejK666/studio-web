@@ -24,7 +24,7 @@ import { SpecGraphApiService } from '../../api/SpecGraphApiService';
 import type { Decision, DocumentFindings, Finding, Ontology, SpecGraphProject, Verdict } from '../../api/types';
 import { counts, documentsInOrder, grouped, onlyRules, ruleCounts, without } from '../../model/findings';
 import { familyColour, familyOf } from '../../model/picture';
-import { documentsOf, invalid, scopeOf, type Documents } from '../../model/scope';
+import { documentsOf, invalid, scopeOf, TRACE_MODES, type Documents } from '../../model/scope';
 import { useSpecGraphTranslations } from '../../i18n';
 import { BuildChoice, DEFAULT_CAP, GraphStatus, startBuild, type BuildOptions } from './GraphStatus';
 import { GraphView } from './GraphView';
@@ -99,6 +99,8 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   const api = apiRegistry.getService(SpecGraphApiService);
   const [setup, setSetup] = useState<SpecGraphProject | null>(null);
   const [chosen, choose] = useState<View>('now');
+  // Settings: the set-up form over a registered project (documents, trace mode)
+  const [editing, setEditing] = useState(false);
   // the findings views' filter: chosen rules and gates (none chosen: every finding); a new view starts unfiltered
   const [rules, setRules] = useState<Set<string>>(() => new Set());
   const [gates, setGates] = useState<Set<string>>(() => new Set());
@@ -202,6 +204,22 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   if (!setup.registered) {
     return <SetupForm projectId={projectId} t={t} onDone={setSetup} />;
   }
+  if (editing) {
+    return (
+      <SetupForm
+        projectId={projectId}
+        scope={setup.project?.scope}
+        t={t}
+        onCancel={() => setEditing(false)}
+        onDone={(p) => {
+          setSetup(p);
+          setEditing(false);
+          setAsked((n) => n + 1);
+        }}
+      />
+    );
+  }
+  const trace = setup.project?.trace;
 
   const all = docs ? documentsInOrder(docs) : [];
   const shown = onlyRules(all, rules, gates);
@@ -231,6 +249,17 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
           )}
           {docs && <Badge variant={n.blocking ? 'destructive' : 'secondary'}>{t(n.blocking === 1 ? 'blocking_one' : 'blocking_many', { count: n.blocking })}</Badge>}
           {docs && <Badge variant="secondary">{t(n.total === 1 ? 'findings_one' : 'findings_many', { count: n.total })}</Badge>}
+          {trace && (
+            <Badge
+              variant="outline"
+              title={`${trace.why}${trace.share != null ? ` (${Math.round(trace.share * 100)}%)` : ''}`}
+            >
+              {t('trace_chip', {
+                mode: t(`trace_${trace.mode}`),
+                how: trace.asked === 'auto' ? t('trace_auto_short') : t('trace_set_short'),
+              })}
+            </Badge>
+          )}
           {(current?.dismissed ?? 0) > 0 && (
             <Badge variant="outline">
               {t(current?.dismissed === 1 ? 'dismissed_one' : 'dismissed_many', { count: current?.dismissed ?? 0 })}
@@ -260,6 +289,9 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
           </Button>
           <Button variant="ghost" disabled={busy || !findingsView} onClick={() => setAsked((n) => n + 1)}>
             {busy ? t('reading') : t('refresh')}
+          </Button>
+          <Button variant="ghost" onClick={() => setEditing(true)}>
+            {t('settings')}
           </Button>
         </div>
       </header>
@@ -389,15 +421,20 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   );
 };
 
-const SetupForm: React.FC<{ projectId: string; t: Text; onDone: (p: SpecGraphProject) => void }> = ({
-  projectId,
-  t,
-  onDone,
-}) => {
+const SetupForm: React.FC<{
+  projectId: string;
+  /** A registered project's scope: the form edits it (Settings); absent: a first set-up. */
+  scope?: string;
+  t: Text;
+  onDone: (p: SpecGraphProject) => void;
+  onCancel?: () => void;
+}> = ({ projectId, scope, t, onDone, onCancel }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
-  const [docs, setDocs] = useState<Documents>(documentsOf(undefined));
-  const [named, setNamed] = useState(false);
-  const [buildNow, setBuildNow] = useState(true);
+  const editing = scope !== undefined;
+  const [docs, setDocs] = useState<Documents>(documentsOf(scope));
+  const [named, setNamed] = useState(editing);
+  // a changed trace mode reshapes the graph (none drops the CPT layer): build again by default
+  const [buildNow, setBuildNow] = useState(!editing);
   const [build, setBuild] = useState<BuildOptions>({ facts: false, contradictions: false, cap: DEFAULT_CAP });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -436,10 +473,10 @@ const SetupForm: React.FC<{ projectId: string; t: Text; onDone: (p: SpecGraphPro
   return (
     <Card className={styles.document}>
       <CardHeader>
-        <CardTitle>{t('setup_title')}</CardTitle>
+        <CardTitle>{editing ? t('settings_title') : t('setup_title')}</CardTitle>
       </CardHeader>
       <CardContent>
-        <p className={styles.muted}>{t('setup_hint')}</p>
+        <p className={styles.muted}>{editing ? t('settings_hint') : t('setup_hint')}</p>
         <form className={styles.setup} onSubmit={(e) => void submit(e)}>
           <fieldset className={styles.modes}>
             <legend className={styles.label}>{t('setup_layout')}</legend>
@@ -484,6 +521,25 @@ const SetupForm: React.FC<{ projectId: string; t: Text; onDone: (p: SpecGraphPro
               <span className={styles.muted}>{t('setup_gears_hint')}</span>
             </label>
           )}
+          <fieldset className={styles.traceModes}>
+            <legend className={styles.label}>{t('trace_legend')}</legend>
+            {TRACE_MODES.map((m) => (
+              <label key={m} className={styles.radio}>
+                <input
+                  type="radio"
+                  name="trace"
+                  checked={(docs.trace ?? 'auto') === m}
+                  onChange={() => {
+                    set({ trace: m });
+                    if (editing) setBuildNow(true);
+                  }}
+                />
+                <span>
+                  <strong>{t(`trace_${m}`)}</strong> <span className={styles.muted}>{t(`trace_${m}_hint`)}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
           <p className={styles.muted}>
             {t('setup_scope_preview')} <code>{why ? t(why) : scopeOf(docs)}</code>
           </p>
@@ -494,9 +550,16 @@ const SetupForm: React.FC<{ projectId: string; t: Text; onDone: (p: SpecGraphPro
             </label>
             {buildNow && <BuildChoice value={build} onChange={setBuild} t={t} />}
           </div>
-          <Button type="submit" disabled={busy || !!why}>
-            {busy ? t('reading') : t('setup_submit')}
-          </Button>
+          <div className={styles.rowActions}>
+            <Button type="submit" disabled={busy || !!why}>
+              {busy ? t('reading') : editing ? t('settings_save') : t('setup_submit')}
+            </Button>
+            {onCancel && (
+              <Button type="button" variant="ghost" onClick={onCancel}>
+                {t('settings_cancel')}
+              </Button>
+            )}
+          </div>
         </form>
         {error && <p className={styles.error}>{error}</p>}
       </CardContent>

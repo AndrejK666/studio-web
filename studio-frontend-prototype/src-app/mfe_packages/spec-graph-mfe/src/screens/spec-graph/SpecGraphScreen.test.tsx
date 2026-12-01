@@ -95,6 +95,45 @@ describe('SpecGraphScreen', () => {
     expect(await screen.findByText('nothing')).toBeTruthy();
   });
 
+  it('shows the trace mode the last check ran in, and edits it in Settings as --trace in the scope', async () => {
+    const setup = vi.fn((body: { scope: string }) =>
+      Promise.resolve({ project_id: 'p1', registered: true, project: { scope: body.scope }, service: null }),
+    );
+    const start = vi.fn((..._args: unknown[]) => Promise.resolve({ run: { id: 'r1', job: 'index', state: 'queued' } }));
+    Object.assign(service, {
+      project: query({
+        project_id: 'p1',
+        registered: true,
+        project: {
+          scope: '--docs-root docs --name insight .',
+          repository: { url: 'u', ref: 'main' },
+          trace: { mode: 'mixed', asked: 'auto', share: 0.63, why: 'DESIGN/ADR name only 83 of 132 p1 requirements by id' },
+        },
+        service: null,
+      }),
+      check: () => ({ fetch: () => Promise.resolve({ revision: 'abc', count: 0, blocking: 0, dismissed: 0, documents: [] }) }),
+      setup: () => ({ fetch: setup }),
+      startRun: () => ({ fetch: start }),
+    });
+    render(<SpecGraphScreen bridge={bridge()} />);
+    const chip = await screen.findByText(/^trace_chip /);
+    expect(chip.textContent).toContain('trace_mixed');
+    expect(chip.getAttribute('title')).toBe('DESIGN/ADR name only 83 of 132 p1 requirements by id (63%)');
+    fireEvent.click(screen.getByText('settings'));
+    // the form opens on the project's documents, auto, without building unless the mode changes
+    expect(await screen.findByDisplayValue('insight')).toBeTruthy();
+    const radio = (mode: string) => screen.getByRole('radio', { name: new RegExp(`^trace_${mode} `) }) as HTMLInputElement;
+    expect(radio('auto').checked).toBe(true);
+    expect((screen.getByLabelText('setup_build') as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(radio('none'));
+    expect(screen.getByText('--trace none --docs-root docs --name insight .')).toBeTruthy();
+    expect((screen.getByLabelText('setup_build') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByText('settings_save'));
+    await waitFor(() => expect(setup).toHaveBeenCalledWith({ scope: '--trace none --docs-root docs --name insight .' }));
+    await waitFor(() => expect(start).toHaveBeenCalled());
+    expect(await screen.findByText('nothing')).toBeTruthy();
+  });
+
   it('builds the graph from the bar, and offers Show in graph only once it is built', async () => {
     const start = vi.fn((..._args: unknown[]) => Promise.resolve({ run: { id: 'r1', job: 'index', state: 'queued' } }));
     Object.assign(service, {

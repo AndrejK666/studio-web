@@ -610,3 +610,13 @@
   stroke: var(--primary);
   stroke-width: 2.5;
 }
+
+/* the trace modes: one per line, each with what it does */
+.traceModes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border: 0;
+  padding: 0;
+  margin: 0;
+}

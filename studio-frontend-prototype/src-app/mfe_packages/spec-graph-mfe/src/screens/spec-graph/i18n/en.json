@@ -244,5 +244,22 @@
   "health_at": "Findings on {section}: {count}",
   "health_at_all": "Show all",
   "health_at_open": "Open this section",
-  "graph_section_pick": "{section}: show its findings above"
+  "graph_section_pick": "{section}: show its findings above",
+  "settings": "Graph settings",
+  "settings_title": "Spec graph settings",
+  "settings_hint": "Which documents the graph reads and how the project traces requirements to design. A changed trace mode takes effect on the next build.",
+  "settings_save": "Save",
+  "settings_cancel": "Cancel",
+  "trace_legend": "Trace mode",
+  "trace_auto": "Automatic",
+  "trace_auto_hint": "the service reads it from the repository: strict when DESIGN and ADRs name at least 90% of the p1 requirements by CPT id, mixed below that, none without CPT ids",
+  "trace_strict": "Strict (CPT)",
+  "trace_strict_hint": "requirements are traced by CPT id; a requirement nothing realizes blocks",
+  "trace_mixed": "Mixed",
+  "trace_mixed_hint": "ids, labels (FR-3) and prose together; the trace rules are advice",
+  "trace_none": "No CPT",
+  "trace_none_hint": "documents, headings and links only; the graph and the rules leave the CPT layer out",
+  "trace_chip": "Trace: {mode} ({how})",
+  "trace_auto_short": "auto",
+  "trace_set_short": "set"
 }
