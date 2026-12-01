@@ -260,6 +260,8 @@ pub struct StudioSessionConfig {
      *   docker_extra_binds   `source:target[:mode]` (a host path or a volume name)
      *   docker_extra_env     `KEY=value` (values cannot contain a comma)
      *   docker_extra_groups  supplementary groups, names or GIDs (`group_add`)
+     *   docker_extra_networks  Docker networks the session also joins (the
+     *                        local Glasshouse stand: `kind`, where its Gitea is)
      *
      * A bind of /var/run/docker.sock hands every session root on the host.
      * That is the point on a single-host demo and unacceptable anywhere else.
@@ -270,6 +272,8 @@ pub struct StudioSessionConfig {
     pub docker_extra_env: String,
     #[serde(default)]
     pub docker_extra_groups: String,
+    #[serde(default)]
+    pub docker_extra_networks: String,
 }
 
 impl Default for StudioSessionConfig {
@@ -315,6 +319,7 @@ impl Default for StudioSessionConfig {
             docker_extra_binds: String::new(),
             docker_extra_env: String::new(),
             docker_extra_groups: String::new(),
+            docker_extra_networks: String::new(),
         }
     }
 }

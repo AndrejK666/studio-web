@@ -162,6 +162,21 @@ impl SessionDriver for DockerDriver {
                  from a previous run may need removing)",
             )?;
 
+        // Opt-in extra networks (docker_extra_networks): joined before start,
+        // so the IDE reaches them from its first request.
+        for network in comma_list(&self.cfg.docker_extra_networks) {
+            self.docker
+                .connect_network(
+                    &network,
+                    bollard::network::ConnectNetworkOptions {
+                        container: created.id.clone(),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .with_context(|| format!("joining the session to network {network}"))?;
+        }
+
         self.docker
             .start_container::<String>(&created.id, None)
             .await

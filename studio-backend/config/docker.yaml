@@ -1062,6 +1062,7 @@ gears:
       docker_extra_binds: "${STUDIO_SESSION_EXTRA_BINDS:-}"
       docker_extra_env: "${STUDIO_SESSION_EXTRA_ENV:-}"
       docker_extra_groups: "${STUDIO_SESSION_DOCKER_GROUPS:-}"
+      docker_extra_networks: "${STUDIO_SESSION_EXTRA_NETWORKS:-}"
 
   # ── studio-llm-proxy: the agents' and the IDE chat's way to their providers ──
   # Every call goes out on the CALLER's key: their profile key, else an AI
