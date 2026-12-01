@@ -15,7 +15,7 @@ import Graph from 'graphology';
 import louvain from 'graphology-communities-louvain';
 import { circlepack } from 'graphology-layout';
 import forceAtlas2 from 'graphology-layout-forceatlas2';
-import type { Picture } from '../api/types';
+import type { Picture, PictureEdge } from '../api/types';
 import { colourOf } from './look';
 
 export interface NodeAttrs {
@@ -252,25 +252,60 @@ export function colourBy(g: PictureGraph, by: 'type' | 'cluster' | 'finding', fo
 }
 
 /**
- * The findings and the documents they cite (sections folded into their documents), for the
- * findings view: one edge from each finding to each document it cites. `rule` keeps one rule's.
+ * The findings, the sections they cite and the documents of those sections, for the findings
+ * view: finding → section → document. A finding that cites a whole document links to it directly.
+ * A document's name ends with its file name, the way a finding's card names the place.
+ * `rule` keeps one rule's findings.
  */
 export function findingsPicture(p: Picture, rule?: string | null): Picture {
-  const fold = (k: string) => (k.startsWith('sec:') ? `doc:${k.slice(4).split('#')[0]}` : k);
+  const docOf = (k: string) => `doc:${k.slice(4).split('#')[0]}`;
   const findings = p.nodes.filter((n) => n.type === 'finding' && (!rule || ruleOf(n.name ?? '') === rule));
   const keep = new Set(findings.map((n) => n.key));
-  const edges = new Map<string, { from: string; to: string; type: string; kind: 'static' | 'analysis' }>();
+  const edges = new Map<string, PictureEdge>();
+  const link = (from: string, to: string, type: string) =>
+    edges.set(`${from}|${to}`, { from, to, type, kind: 'static' });
+  const sections = new Set<string>();
+  const docs = new Set<string>();
   for (const e of p.edges) {
     if (!keep.has(e.from) || e.type !== 'finding_cites') continue;
-    const to = fold(e.to);
-    edges.set(`${e.from}|${to}`, { from: e.from, to, type: e.type, kind: 'static' });
+    link(e.from, e.to, e.type);
+    if (e.to.startsWith('sec:')) {
+      sections.add(e.to);
+      docs.add(docOf(e.to));
+      link(e.to, docOf(e.to), 'has_section');
+    } else docs.add(e.to);
   }
-  const docs = new Set([...edges.values()].map((e) => e.to));
   const byKey = new Map(p.nodes.map((n) => [n.key, n]));
-  const docNodes = [...docs].map(
-    (k) => byKey.get(k) ?? { key: k, type: 'document', name: k.slice(4).split('/').pop(), path: k.slice(4) },
+  const sectionNodes = [...sections].map(
+    (k) =>
+      byKey.get(k) ?? { key: k, type: 'section', name: k.split('#')[1] ?? k.slice(4), path: k.slice(4).split('#')[0] },
   );
-  return { nodes: [...findings, ...docNodes], edges: [...edges.values()] };
+  const docNodes = [...docs].map((k) => {
+    const n = byKey.get(k) ?? { key: k, type: 'document', path: k.slice(4) };
+    const file = (n.path ?? k.slice(4)).split('/').pop() ?? '';
+    return { ...n, name: n.name && n.name !== file ? `${n.name} · ${file}` : file };
+  });
+  return { nodes: [...findings, ...sectionNodes, ...docNodes], edges: [...edges.values()] };
+}
+
+/**
+ * What lights up with a node when it is hovered or chosen: the node, its neighbours, and one step
+ * further through each neighbouring section to nodes of another kind than the node's. A finding
+ * shows its sections and their documents; a document shows its sections and the findings on them.
+ */
+export function focusOf(g: PictureGraph, key: string): Set<string> {
+  const out = new Set<string>();
+  if (!g.hasNode(key)) return out;
+  out.add(key);
+  const kind = g.getNodeAttribute(key, 'kind');
+  g.forEachNeighbor(key, (n, a) => {
+    out.add(n);
+    if (a.kind !== 'section' || kind === 'section') return;
+    g.forEachNeighbor(n, (m, b) => {
+      if (b.kind !== kind && b.kind !== 'section') out.add(m);
+    });
+  });
+  return out;
 }
 
 /** The nodes whose labels always show: the centre, and the best-linked few. */

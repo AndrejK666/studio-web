@@ -1,9 +1,14 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+type Reducer = (key: string, a: Record<string, unknown>) => Record<string, unknown>;
 const { service, drawn } = vi.hoisted(() => ({
   service: {} as Record<string, unknown>,
-  drawn: [] as { handlers: Record<string, (e: { node: string }) => void> }[],
+  drawn: [] as {
+    handlers: Record<string, (e: { node: string }) => void>;
+    settings: { nodeReducer: Reducer; edgeReducer: Reducer };
+    graph: { edge: (a: string, b: string) => string | undefined };
+  }[],
 }));
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
@@ -12,7 +17,15 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 vi.mock('sigma', () => ({
   default: class {
     handlers: Record<string, (e: { node: string }) => void> = {};
-    constructor() {
+    settings: { nodeReducer: Reducer; edgeReducer: Reducer };
+    graph: { edge: (a: string, b: string) => string | undefined };
+    constructor(
+      graph: { edge: (a: string, b: string) => string | undefined },
+      _el: unknown,
+      settings: { nodeReducer: Reducer; edgeReducer: Reducer },
+    ) {
+      this.graph = graph;
+      this.settings = settings;
       drawn.push(this);
     }
     on(name: string, f: (e: { node: string }) => void) {
@@ -49,7 +62,16 @@ describe('FindingsGraph', () => {
             answer: {
               nodes: [
                 { key: 'finding:95d2:run1', type: 'finding', name: 'contradiction.value: canonical set' },
-                { key: 'doc:docs/PRD.md', type: 'document', name: 'PRD — Identity' },
+                { key: 'finding:77aa:run1', type: 'finding', name: 'link.resolves: docs/other.md' },
+                {
+                  key: 'sec:docs/PRD.md#14-glossary',
+                  type: 'section',
+                  name: '1.4 Glossary',
+                  path: 'docs/PRD.md',
+                  line: 88,
+                },
+                { key: 'doc:docs/PRD.md', type: 'document', name: 'PRD — Identity', path: 'docs/PRD.md' },
+                { key: 'doc:docs/other.md', type: 'document', name: 'Other', path: 'docs/other.md' },
               ],
               edges: [
                 {
@@ -58,6 +80,7 @@ describe('FindingsGraph', () => {
                   type: 'finding_cites',
                   kind: 'analysis',
                 },
+                { from: 'finding:77aa:run1', to: 'doc:docs/other.md', type: 'finding_cites', kind: 'analysis' },
               ],
             },
           }),
@@ -110,13 +133,30 @@ describe('FindingsGraph', () => {
     expect(card.textContent).toContain('PRD.md:92  ↔  0002.md:78');
     expect(card.textContent).toContain('«A includes employee_id;');
     expect(card.textContent).toContain('tip_open_finding');
+    // the cited section names its heading and the place
+    act(() => drawn[drawn.length - 1].handlers.enterNode({ node: 'sec:docs/PRD.md#14-glossary' }));
+    const section = (await screen.findByRole('tooltip')).textContent;
+    expect(section).toContain('1.4 Glossary');
+    expect(section).toContain('docs/PRD.md:88');
     act(() => drawn[drawn.length - 1].handlers.enterNode({ node: 'doc:docs/PRD.md' }));
-    expect((await screen.findByRole('tooltip')).textContent).toContain(
-      'tip_document_findings {"count":1,"block":0,"advise":1}',
-    );
+    const doc = (await screen.findByRole('tooltip')).textContent;
+    expect(doc).toContain('PRD — Identity · PRD.md');
+    expect(doc).toContain('tip_document_findings {"count":1,"block":0,"advise":1}');
     act(() => drawn[drawn.length - 1].handlers.leaveNode({ node: 'doc:docs/PRD.md' }));
     act(() => drawn[drawn.length - 1].handlers.clickNode({ node: 'finding:95d2:run1' }));
     expect(await screen.findByText('A includes employee_id; B keeps four canonical types.')).toBeTruthy();
+    // the chosen finding lights up its section and document, labelled; the rest is dimmed
+    const { settings, graph } = drawn[drawn.length - 1];
+    const { nodeReducer, edgeReducer } = settings;
+    expect(nodeReducer('finding:95d2:run1', { color: '#000' })).toMatchObject({ highlighted: true, forceLabel: true });
+    expect(nodeReducer('sec:docs/PRD.md#14-glossary', { color: '#000' })).toMatchObject({ forceLabel: true });
+    expect(nodeReducer('doc:docs/PRD.md', { color: '#000' })).toMatchObject({ forceLabel: true });
+    expect(nodeReducer('doc:docs/other.md', { color: '#000' })).toMatchObject({ color: '#e2e8f0', label: '' });
+    expect(nodeReducer('finding:77aa:run1', { color: '#000' })).toMatchObject({ color: '#e2e8f0', label: '' });
+    const edge = (a: string, b: string) => edgeReducer(graph.edge(a, b) ?? '', {});
+    expect(edge('finding:95d2:run1', 'sec:docs/PRD.md#14-glossary').hidden).toBeUndefined();
+    expect(edge('sec:docs/PRD.md#14-glossary', 'doc:docs/PRD.md').hidden).toBeUndefined();
+    expect(edge('finding:77aa:run1', 'doc:docs/other.md').hidden).toBe(true);
     expect(screen.getByText(/Canonical set: id, email/)).toBeTruthy();
     expect(screen.getByText(/Canonical value-types are id/)).toBeTruthy();
     fireEvent.click(screen.getByText('confirm'));

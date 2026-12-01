@@ -7,6 +7,7 @@ import {
   familyColour,
   familyOf,
   findingsPicture,
+  focusOf,
   ruleOf,
   colourBy,
   layoutAround,
@@ -192,35 +193,75 @@ describe('graph pictures for sigma', () => {
     expect(ruleOf('link.resolves: docs/a.md -> docs/b.md')).toBe('link.resolves');
   });
 
-  it('draws the findings with the documents they cite, one rule when asked', () => {
-    const p = findingsPicture({
-      nodes: [
-        { key: 'finding:1', type: 'finding', name: 'link.resolves: a' },
-        { key: 'finding:2', type: 'finding', name: 'contradiction.value: b' },
-        { key: 'sec:docs/a.md#x', type: 'section' },
-        { key: 'doc:docs/a.md', type: 'document', name: 'A' },
-        { key: 'doc:docs/b.md', type: 'document', name: 'B' },
-      ],
-      edges: [
-        { from: 'finding:1', to: 'sec:docs/a.md#x', type: 'finding_cites', kind: 'analysis' },
-        { from: 'finding:2', to: 'sec:docs/a.md#x', type: 'finding_cites', kind: 'analysis' },
-        { from: 'finding:2', to: 'doc:docs/b.md', type: 'finding_cites', kind: 'analysis' },
-        { from: 'doc:docs/a.md', to: 'doc:docs/b.md', type: 'links_to', kind: 'static' },
-      ],
-    });
-    expect(p.nodes.map((n) => n.key).sort()).toEqual(['doc:docs/a.md', 'doc:docs/b.md', 'finding:1', 'finding:2']);
-    expect(p.edges.map((e) => `${e.from}>${e.to}`).sort()).toEqual([
-      'finding:1>doc:docs/a.md',
-      'finding:2>doc:docs/a.md',
-      'finding:2>doc:docs/b.md',
+  const cited: Picture = {
+    nodes: [
+      { key: 'finding:1', type: 'finding', name: 'link.resolves: a' },
+      { key: 'finding:2', type: 'finding', name: 'contradiction.value: b' },
+      { key: 'sec:docs/a.md#x', type: 'section', name: 'X', path: 'docs/a.md', line: 7 },
+      { key: 'sec:docs/a.md#unused', type: 'section', name: 'Unused', path: 'docs/a.md', line: 20 },
+      { key: 'doc:docs/a.md', type: 'document', name: 'A', path: 'docs/a.md' },
+      { key: 'doc:docs/b.md', type: 'document', name: 'B', path: 'docs/b.md' },
+    ],
+    edges: [
+      { from: 'finding:1', to: 'sec:docs/a.md#x', type: 'finding_cites', kind: 'analysis' },
+      { from: 'finding:2', to: 'sec:docs/a.md#x', type: 'finding_cites', kind: 'analysis' },
+      { from: 'finding:2', to: 'sec:docs/c.md#y', type: 'finding_cites', kind: 'analysis' },
+      { from: 'finding:2', to: 'doc:docs/b.md', type: 'finding_cites', kind: 'analysis' },
+      { from: 'doc:docs/a.md', to: 'doc:docs/b.md', type: 'links_to', kind: 'static' },
+    ],
+  };
+
+  it('draws each finding to the sections it cites and each section to its document, one rule when asked', () => {
+    const p = findingsPicture(cited);
+    expect(p.nodes.map((n) => n.key).sort()).toEqual([
+      'doc:docs/a.md',
+      'doc:docs/b.md',
+      'doc:docs/c.md',
+      'finding:1',
+      'finding:2',
+      'sec:docs/a.md#x',
+      'sec:docs/c.md#y',
     ]);
-    expect(p.nodes.find((n) => n.key === 'doc:docs/a.md')?.name).toBe('A');
-    const one = findingsPicture({ nodes: p.nodes, edges: p.edges }, 'link.resolves');
-    expect(one.nodes.map((n) => n.key).sort()).toEqual(['doc:docs/a.md', 'finding:1']);
+    expect(p.edges.map((e) => `${e.from}>${e.to}`).sort()).toEqual([
+      'finding:1>sec:docs/a.md#x',
+      'finding:2>doc:docs/b.md',
+      'finding:2>sec:docs/a.md#x',
+      'finding:2>sec:docs/c.md#y',
+      'sec:docs/a.md#x>doc:docs/a.md',
+      'sec:docs/c.md#y>doc:docs/c.md',
+    ]);
+    const byKey = new Map(p.nodes.map((n) => [n.key, n]));
+    // a document is named with its file, as a finding's card names the place
+    expect(byKey.get('doc:docs/a.md')?.name).toBe('A · a.md');
+    expect(byKey.get('sec:docs/a.md#x')).toMatchObject({ name: 'X', line: 7 });
+    // a section or document missing from the overview is still drawn, from its key
+    expect(byKey.get('sec:docs/c.md#y')).toMatchObject({ type: 'section', name: 'y', path: 'docs/c.md' });
+    expect(byKey.get('doc:docs/c.md')).toMatchObject({ type: 'document', name: 'c.md', path: 'docs/c.md' });
+    const one = findingsPicture(cited, 'link.resolves');
+    expect(one.nodes.map((n) => n.key).sort()).toEqual(['doc:docs/a.md', 'finding:1', 'sec:docs/a.md#x']);
     const g = toGraph(p);
     colourBy(g, 'finding', []);
     expect(g.getNodeAttribute('finding:1', 'cat')).toBe('links');
     expect(g.getNodeAttribute('finding:1', 'color')).toBe(familyColour('links'));
     expect(g.getNodeAttribute('doc:docs/a.md', 'cat')).toBe('document');
+    expect(g.getNodeAttribute('sec:docs/a.md#x', 'cat')).toBe('section');
+  });
+
+  it("lights up a finding's sections and their documents, and a document's sections and their findings", () => {
+    const g = toGraph(findingsPicture(cited));
+    expect([...focusOf(g, 'finding:1')].sort()).toEqual(['doc:docs/a.md', 'finding:1', 'sec:docs/a.md#x']);
+    expect([...focusOf(g, 'doc:docs/a.md')].sort()).toEqual([
+      'doc:docs/a.md',
+      'finding:1',
+      'finding:2',
+      'sec:docs/a.md#x',
+    ]);
+    expect([...focusOf(g, 'sec:docs/a.md#x')].sort()).toEqual([
+      'doc:docs/a.md',
+      'finding:1',
+      'finding:2',
+      'sec:docs/a.md#x',
+    ]);
+    expect(focusOf(g, 'nowhere').size).toBe(0);
   });
 });

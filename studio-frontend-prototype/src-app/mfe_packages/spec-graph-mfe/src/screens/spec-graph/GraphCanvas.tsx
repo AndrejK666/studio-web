@@ -3,7 +3,8 @@
  * nodes keep their size on screen at every zoom, labels are laid out on a grid
  * so they never pile up and more appear as one zooms in, and only the centre and
  * the best-linked nodes are labelled until then. Hovering a node shows what it is
- * at once and lights up its neighbours; dragging pans, and a click (a press that
+ * at once and lights up its neighbours (model/picture focusOf); a chosen node lights
+ * up the same way while nothing is hovered. Dragging pans, and a click (a press that
  * did not drag) opens the node. Depth is laid out by ForceAtlas2 around the centre;
  * the whole graph as islands, one per Louvain community (model/picture).
  */
@@ -15,6 +16,7 @@ import type { Picture } from '../../api/types';
 import {
   clusters as findClusters,
   colourBy,
+  focusOf,
   layoutAround,
   layoutIslands,
   leaders,
@@ -78,7 +80,7 @@ export const GraphCanvas: React.FC<{
   t: Text;
   /** Label every node and every edge (a small picture: the ontology). */
   labelAll?: boolean;
-  /** A node chosen outside the picture (the findings panel's): ringed and labelled. */
+  /** A node chosen outside the picture (the findings panel's): it and its neighbours lit, the rest dimmed. */
   selected?: string | null;
   /** The hover card of a node; null for the default (name, type, file). */
   describe?: (key: string, a: NodeAttrs) => NodeTip | null;
@@ -115,10 +117,18 @@ export const GraphCanvas: React.FC<{
     sigma.current?.refresh();
   }, [coloured]);
 
+  // what lights up: around the hovered node, else around the chosen one; null when neither
+  const focusRef = useRef<Set<string> | null>(null);
+  const refocus = () => {
+    const at = hoverRef.current ?? selectedRef.current;
+    focusRef.current = at && g.hasNode(at) ? focusOf(g, at) : null;
+  };
+
   useEffect(() => {
     selectedRef.current = selected;
+    refocus();
     sigma.current?.refresh({ skipIndexation: true });
-  }, [selected]);
+  }, [selected, g]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     hiddenRef.current = hidden;
@@ -159,24 +169,27 @@ export const GraphCanvas: React.FC<{
             defaultEdgeColor: '#cbd5e1',
             nodeReducer: (key, a) => {
               if (hiddenRef.current.has(a.cat ?? a.kind)) return { ...a, hidden: true };
-              if (key === selectedRef.current) return { ...a, highlighted: true, forceLabel: true, zIndex: 3 };
               const hover = hoverRef.current;
-              const lead = shown.has(key) && (labelAll || key === centre || ratioRef.current > 0.5);
-              if (!hover) return { ...a, forceLabel: lead, zIndex: lead ? 1 : 0 };
-              if (key === hover || g.areNeighbors(key, hover))
+              const chosen = key === selectedRef.current;
+              const focus = focusRef.current;
+              if (!focus) {
+                const lead = shown.has(key) && (labelAll || key === centre || ratioRef.current > 0.5);
+                return { ...a, forceLabel: lead, zIndex: lead ? 1 : 0 };
+              }
+              if (focus.has(key))
                 return {
                   ...a,
                   forceLabel: true,
-                  zIndex: 2,
-                  highlighted: key === hover,
+                  zIndex: chosen ? 3 : 2,
+                  highlighted: key === hover || chosen,
                   // the card names the hovered node when the picture describes its nodes
                   ...(key === hover && describeRef.current ? { label: '' } : {}),
                 };
               return { ...a, color: '#e2e8f0', label: '', zIndex: 0 };
             },
             edgeReducer: (key, a) => {
-              const hover = hoverRef.current;
-              if (hover && !g.hasExtremity(key, hover)) return { ...a, hidden: true };
+              const focus = focusRef.current;
+              if (focus && !(focus.has(g.source(key)) && focus.has(g.target(key)))) return { ...a, hidden: true };
               return a;
             },
           });
@@ -190,12 +203,14 @@ export const GraphCanvas: React.FC<{
         };
         s.on('enterNode', ({ node }) => {
           hoverRef.current = node;
+          refocus();
           setHovered({ key: node, ...where(node), w: el.clientWidth, h: el.clientHeight });
           s.refresh({ skipIndexation: true });
           el.style.cursor = 'pointer';
         });
         s.on('leaveNode', () => {
           hoverRef.current = null;
+          refocus();
           setHovered(null);
           s.refresh({ skipIndexation: true });
           el.style.cursor = '';
@@ -213,6 +228,7 @@ export const GraphCanvas: React.FC<{
       live = false;
       sigma.current = null;
       hoverRef.current = null;
+      refocus();
       r?.kill();
     };
   }, [g, found, layout, centre, labelAll]); // eslint-disable-line react-hooks/exhaustive-deps

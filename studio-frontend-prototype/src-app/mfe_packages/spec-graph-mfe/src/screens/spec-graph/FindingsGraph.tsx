@@ -1,12 +1,13 @@
 /**
- * The findings on the graph: each finding stored in the project's graph, linked to the documents
- * it cites (sections folded into their documents), laid out as islands and coloured by rule
- * family; the legend filters the families. Used as Graph › Findings and on Quality, where a rule
- * chosen in the table keeps only its findings.
+ * The findings on the graph: each finding stored in the project's graph, linked to the sections
+ * it cites and each section to its document (finding → section → document), laid out as islands
+ * and coloured by rule family; the legend filters the families. Used as Graph › Findings and on
+ * Quality, where a rule chosen in the table keeps only its findings.
  *
- * Choosing a finding opens its panel beside the graph: the rule, the judge's explanation, every
- * passage it cites with its quote, and Real / Dismiss / Label, so a finding is worked through
- * without leaving the graph. Choosing a document opens it to a depth (Graph only).
+ * Choosing a finding opens its panel beside the graph and lights up its sections and documents:
+ * the rule, the judge's explanation, every passage it cites with its quote, and Real / Dismiss /
+ * Label, so a finding is worked through without leaving the graph. Choosing a section or a
+ * document opens it to a depth (Graph only).
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -111,6 +112,13 @@ export const FindingsGraph: React.FC<{
         lines: [subject, places.join('  ↔  ')],
         gist: first.length > 160 ? `${first.slice(0, 159)}…` : first || undefined,
         hint: t('tip_open_finding'),
+      };
+    }
+    if (a.kind === 'section') {
+      return {
+        title: a.label,
+        lines: [a.path ? `${a.path}${a.line ? `:${a.line}` : ''}` : ''],
+        hint: onOpen ? t('tip_open_depth') : null,
       };
     }
     if (a.kind === 'document') {
