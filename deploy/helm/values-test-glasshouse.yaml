@@ -1,33 +1,41 @@
 # TEST (studio-test, release `studio`) as a Glasshouse installation: ONLY the
-# delta on top of what TEST runs, applied with --reuse-values
-# (docs/glasshouse/test-rollout.md). Rollback: helm rollback studio <rev>.
+# delta on top of what TEST runs (docs/glasshouse/test-rollout.md).
+# Rollback: helm rollback studio <rev>.
 backend:
   # The Glasshouse kits (ADR-0079 §5): STUDIO_EDITION=glasshouse,
-  # STUDIO_KITS_ENABLED=all. TEST runs edition studio with `enabled: none`;
-  # vendor-code (snapshots into Gitea) exists only in this edition, and
-  # spec-graph's kit now starts against the spec-graph release already there.
+  # STUDIO_KITS_ENABLED=all; vendor-code exists only in this edition.
   kits:
     edition: glasshouse
     enabled: all
     disabled: []
-  # The BuildKit container of a build Job. It runs in the project's build
-  # namespace (`<slug>-build`, made by the deployer), which has no LimitRange
-  # or quota; still sized to studio-test's LimitRange max (4 CPU / 8Gi) so it
-  # never outgrows what this installation allows its own pods, and leaves
-  # half a worker (8 CPU / ~15.5Gi) free. Enough for a Vite/Node frontend
-  # such as frontx-showcase; a Rust gear wants 8 CPU / 14Gi (admin request).
-  # The IDE only in Construct Browser (docs/glasshouse/construct-browser.md).
+  # The IDE: the glasshouse session image (Node 24, Claude Code, Codex), only
+  # in Construct Browser (docs/glasshouse/construct-browser.md). A session
+  # lives in studio-test, so it fits its LimitRange max (4 CPU / 8Gi).
   sessions:
+    enabled: true
     requireConstructBrowser: true
+    image:
+      repository: ghcr.io/andrejk666/studio-web/cf-studio-theia-glasshouse
+    prepull:
+      enabled: true
+      replicas: 3
+    # npm and the installation's Gitea (public https) on 443; the models go
+    # through the backend, which the policy already allows.
+    networkPolicy:
+      enabled: true
+      egressCidrs: ["0.0.0.0/0"]
+    resources:
+      requests: { cpu: "1", memory: 3Gi }
+      limits: { cpu: "4", memory: 8Gi }
+    workspace:
+      persistent: true
+      size: 30Gi
+      storageClass: cinder-postgres
+  # The BuildKit container of a build Job, in the project's `<slug>-build`
+  # namespace (no LimitRange there); sized like studio-test's max anyway.
   builds:
     resources:
       requests: { cpu: "2", memory: 6Gi }
       limits: { cpu: "4", memory: 8Gi }
-# Not here, on purpose:
-# - STUDIO_PLAIN_HTTP_*: Gitea is https through Cloudflare + Traefik
-#   (https://studio-test.cfabric.org/gitea/), and the registry is ghcr.io.
-# - specGraph.enabled: spec-graph is its own release in studio-test, and
-#   backend.specGraph.* already point at it.
-# - backend.sessions: the frontx-showcase demo builds in a Job, not in an
-#   IDE, so TEST keeps sessions off and needs no Rust session image.
-# - image tags and builds.builderImage: set on the command line.
+# Not here: STUDIO_PLAIN_HTTP_* (Gitea is https, the registry ghcr.io);
+# specGraph (its own release); image tags (command line).

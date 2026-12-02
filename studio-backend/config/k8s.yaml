@@ -1258,7 +1258,9 @@ gears:
       # shared claim; ignored without it.
       k8s_node_name: "${STUDIO_NODE_NAME:-}"
       # Namespace is auto-detected from the mounted ServiceAccount token;
-      # k8s_namespace / k8s_image_pull_secret override only if ever needed.
+      # k8s_namespace overrides only if ever needed. The pull secret is the
+      # release's (chart: the first imagePullSecrets); empty pulls anonymously.
+      k8s_image_pull_secret: "${STUDIO_SESSION_IMAGE_PULL_SECRET:-}"
       git_mode: "disabled"
 
   # ── Self-heal for config-seeded credstore secrets ──
