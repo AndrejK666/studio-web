@@ -10,7 +10,17 @@
     "glasshouse"
   ],
   "levels": [
+    "organization",
     "project"
+  ],
+  "screens": [
+    {
+      "kind": "tab",
+      "level": "organization",
+      "label": "Vendor snapshots",
+      "route": "/vendor-snapshots",
+      "mfe": "vendor-code-mfe"
+    }
   ],
   "requires": [
     "project-git",
@@ -90,6 +100,13 @@
     ]
   },
   "permissions": {
+    "reads": [
+      "GET /studio-vendor-code/v1/snapshots",
+      "GET /studio-tasks/v1/runs/{id}",
+      "GET /studio-connector/v1/connections",
+      "GET /studio-connector/v1/connections/{id}/repositories",
+      "GET /studio-user/v1/me/memberships"
+    ],
     "writes": [
       "POST /studio-vendor-code/v1/snapshots"
     ]

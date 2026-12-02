@@ -73,7 +73,7 @@ Who does what:
 | Who | Does |
 |---|---|
 | Operator | Runs the installation's Git; adds two connections at the platform's root (Platform › Connections): the **vendor's** (`gitlab`, base URL `https://gitlab.constr.dev`, a read-only token on `frontend/learn`: `read_repository`) and the **installation Git's** (`gitlab` at its own URL, a token that may create projects in the companies' groups and push: `api`, Maintainer on the parent group). Gives the company's organization its own organization-level connection to the installation Git, scoped to its group (sessions and own builds refuse a personal connection, and a connection held at the root is not the organization's to clone with) |
-| Vendor (the operator, signed in) | `scripts/glasshouse/publish-snapshot` for each company and each release |
+| Vendor (the operator, signed in) | For each company and each release: Organization › **Vendor snapshots** › Publish a snapshot in the vendor's organization (the source through one of its Git connections; the target an organization the operator sees and one of its Git connections, each side in its own tenant), or `scripts/glasshouse/publish-snapshot` |
 | Company | Creates a "Work on vendor code" project on its repository: the source picked through its organization's connection, `vendor_repository` = `frontend/learn`, `base_ref` = the snapshot's ref; works on branches; merges `vendor` into `main` on a later release |
 
 What a snapshot is (`POST /studio-vendor-code/v1/snapshots`, the
@@ -95,7 +95,11 @@ What a snapshot is (`POST /studio-vendor-code/v1/snapshots`, the
 - the record is the run's result (`GET /studio-tasks/v1/runs/{id}`: source
   repository and commit, ref, target repository, branch, commit) and the
   commit's trailers. Tokens reach git through a one-shot credential helper,
-  never a URL, argv or a log line.
+  never a URL, argv or a log line;
+- the run is filed under the source's tenant (the vendor's organization), and
+  `GET /studio-vendor-code/v1/snapshots?tenant=<org>` lists that
+  organization's snapshots, newest first, to whoever reaches it: what
+  Organization › Vendor snapshots shows.
 
 ```sh
 export STUDIO_API=https://studio-glasshouse.cfabric.org/cf   # local stand: http://localhost:8090/cf
