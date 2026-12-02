@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::creation::{Creation, within_limit};
 use super::service::{ApprovalError, OrganizationService, Step};
+use super::tenant_delete::RemoveError;
 use crate::user_profile::{OrganizationRequest, RequestRefusal};
 
 #[resource_error(gts_id!("cf.studio._.organizations.v1~"))]
@@ -823,40 +824,125 @@ async fn decide_organization_request(
     }
 }
 
+/// `?cascade=true`: what the tenant holds goes with it.
+#[derive(Debug, serde::Deserialize)]
+pub struct CascadeQuery {
+    #[serde(default)]
+    pub cascade: bool,
+}
+
+fn tenant_uuid(raw: &str, what: &str) -> ApiResult<Uuid> {
+    Uuid::parse_str(raw).map_err(|_| {
+        OrganizationError::invalid_argument()
+            .with_constraint(format!("{what} id must be a uuid"))
+            .create()
+    })
+}
+
+/// A deletion that did not happen, as the caller is told it.
+fn removal_refused(error: RemoveError, what: &str, id: Uuid) -> CanonicalError {
+    let message = error.message();
+    match error {
+        RemoveError::NotFound => {
+            OrganizationError::not_found(format!("there is no {what} {id} for this caller"))
+                .with_resource(id.to_string())
+                .create()
+        }
+        // What it holds is the caller's to decide about: the screen offers to
+        // delete it too, after naming it.
+        RemoveError::NotEmpty { .. } => OrganizationError::failed_precondition()
+            .with_precondition_violation(what.to_owned(), message, "NOT_EMPTY")
+            .create(),
+        RemoveError::Sessions(_) => CanonicalError::service_unavailable()
+            .with_detail(message)
+            .create(),
+        // Account-management's refusal, in its words.
+        RemoveError::Refused(_) => OrganizationError::invalid_argument()
+            .with_constraint(message)
+            .create(),
+    }
+}
+
 async fn delete_organization(
     Extension(ctx): Extension<SecurityContext>,
     Extension(service): Extension<Option<Arc<OrganizationService>>>,
     Path(org_id): Path<String>,
+    axum::extract::Query(query): axum::extract::Query<CascadeQuery>,
 ) -> ApiResult<StatusCode> {
     let service = configured(service)?;
-    let org = Uuid::parse_str(&org_id).map_err(|_| {
-        OrganizationError::invalid_argument()
-            .with_constraint("organization id must be a uuid")
-            .create()
-    })?;
+    let org = tenant_uuid(&org_id, "organization")?;
     if !service.may_delete(&ctx, org).await {
         return Err(OrganizationError::permission_denied()
             .with_reason("ORG_OWNER_REQUIRED")
             .create());
     }
-    match service.delete(&ctx, org).await {
-        Ok(gone) => {
-            // What went with it is logged, not answered: a DELETE is 204.
-            tracing::info!(
-                organization = %org,
-                people_removed = gone.people,
-                connections_removed = gone.connections,
-                "studio-organizations: organization deleted"
-            );
-            Ok(StatusCode::NO_CONTENT)
-        }
-        // Account-management refuses a tenant that still has children, and that
-        // refusal is the caller's to act on: an organization with a workspace or
-        // a project in it is not disposed of by answering one prompt.
-        Err(error) => Err(OrganizationError::invalid_argument()
-            .with_constraint(format!("{error:#}"))
-            .create()),
+    let gone = service
+        .delete(&ctx, org, query.cascade)
+        .await
+        .map_err(|error| removal_refused(error, "organization", org))?;
+    // What went with it is logged, not answered: a DELETE is 204.
+    tracing::info!(
+        organization = %org,
+        people_removed = gone.people,
+        connections_removed = gone.connections,
+        workspaces_removed = gone.workspaces,
+        projects_removed = gone.projects,
+        sessions_ended = gone.sessions,
+        "studio-organizations: organization deleted"
+    );
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn administration_required() -> CanonicalError {
+    OrganizationError::permission_denied()
+        .with_reason("ORG_ADMIN_REQUIRED")
+        .create()
+}
+
+async fn delete_workspace(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(service): Extension<Option<Arc<OrganizationService>>>,
+    Path(workspace_id): Path<String>,
+    axum::extract::Query(query): axum::extract::Query<CascadeQuery>,
+) -> ApiResult<StatusCode> {
+    let service = configured(service)?;
+    let workspace = tenant_uuid(&workspace_id, "workspace")?;
+    if !service.may_restructure(&ctx, workspace).await {
+        return Err(administration_required());
     }
+    let gone = service
+        .delete_workspace(&ctx, workspace, query.cascade)
+        .await
+        .map_err(|error| removal_refused(error, "workspace", workspace))?;
+    tracing::info!(
+        workspace = %workspace,
+        projects_removed = gone.projects,
+        sessions_ended = gone.sessions,
+        "studio-organizations: workspace deleted"
+    );
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_project(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(service): Extension<Option<Arc<OrganizationService>>>,
+    Path(project_id): Path<String>,
+) -> ApiResult<StatusCode> {
+    let service = configured(service)?;
+    let project = tenant_uuid(&project_id, "project")?;
+    if !service.may_restructure(&ctx, project).await {
+        return Err(administration_required());
+    }
+    let gone = service
+        .delete_project(&ctx, project)
+        .await
+        .map_err(|error| removal_refused(error, "project", project))?;
+    tracing::info!(
+        project = %project,
+        sessions_ended = gone.sessions,
+        "studio-organizations: project deleted"
+    );
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// The privileges a role may carry, and the ladder a fresh organization gets.
@@ -1984,14 +2070,23 @@ pub fn register_routes(
              and deletion is a separate, deliberate act (ADR-0018 §6). Its owner may, and so \
              may a platform administrator. Every membership ends and every member's personal \
              connections go with it — the tenant is removed last, because the catalogue holding \
-             those connections lives inside it. Refused while the organization still has a \
-             workspace or a project: work is not disposed of by answering a prompt. Answers \
-             204 with no body.",
+             those connections lives inside it. Refused with `NOT_EMPTY`, naming how many \
+             workspaces and projects it holds, while it still holds any: work is not \
+             disposed of by answering a prompt. With `cascade=true` the caller asked for \
+             them to go too, after a confirmation that named them: every project (its IDE \
+             sessions ended) and every workspace is deleted first, as `DELETE workspaces/{id}` \
+             would. The git provider's repositories and the environments' cluster namespaces \
+             are not touched. Answers 204 with no body.",
         )
         .tag("StudioOrganizations")
         .authenticated()
         .require_license_features::<License>([])
         .path_param("org_id", "Organization (tenant) id")
+        .query_param(
+            "cascade",
+            false,
+            "`true`: its workspaces and projects are deleted with it",
+        )
         .handler(delete_organization)
         .no_content_response(StatusCode::NO_CONTENT, "Deleted")
         .error_400(openapi)
@@ -1999,6 +2094,58 @@ pub fn register_routes(
         .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .error_503(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::delete("/studio-organizations/v1/workspaces/{workspace_id}")
+        .operation_id("studio_organizations.delete_workspace")
+        .summary("Delete a workspace")
+        .description(
+            "Whoever administers its organization may (`people.manage`: the owner and admin \
+             roles), and so may a platform administrator. Refused with `NOT_EMPTY`, naming how \
+             many projects it holds, while it holds any; with `cascade=true` they are deleted \
+             first, each as `DELETE projects/{id}` would. Every tenant that goes is announced \
+             as `tenant.deleted` on the organization's channel. Answers 204 with no body.",
+        )
+        .tag("StudioOrganizations")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("workspace_id", "Workspace (tenant) id")
+        .query_param("cascade", false, "`true`: its projects are deleted with it")
+        .handler(delete_workspace)
+        .no_content_response(StatusCode::NO_CONTENT, "Deleted")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .error_503(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::delete("/studio-organizations/v1/projects/{project_id}")
+        .operation_id("studio_organizations.delete_project")
+        .summary("Delete a project")
+        .description(
+            "Whoever administers its organization may (`people.manage`: the owner and admin \
+             roles), and so may a platform administrator. Every IDE session of the project \
+             ends first, whoever it is for (503 when they cannot be, and the project stays); \
+             then its tenant is deleted, and with it everything kept as its metadata (its \
+             configuration, its sources). The git provider's repositories are not touched, \
+             nor are the cluster namespaces of its environments. Announced as \
+             `tenant.deleted` on the organization's channel. Answers 204 with no body.",
+        )
+        .tag("StudioOrganizations")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("project_id", "Project (tenant) id")
+        .handler(delete_project)
+        .no_content_response(StatusCode::NO_CONTENT, "Deleted")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     let router = OperationBuilder::post("/studio-organizations/v1/organizations")

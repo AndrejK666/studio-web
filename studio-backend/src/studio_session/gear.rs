@@ -182,6 +182,12 @@ impl Gear for StudioSessionGear {
                 crate::studio_session::sdk::StudioSessionDiscoveryLocalClient::new(service.clone()),
             ));
 
+        // Deleting a project ends its sessions first (studio-organizations).
+        ctx.client_hub()
+            .register::<dyn crate::studio_session::sdk::ProjectSessionsClientV1>(Arc::new(
+                crate::studio_session::sdk::ProjectSessionsLocalClient::new(service.clone()),
+            ));
+
         // Reaping expired sessions is a `session.reap` run, fired by a
         // schedule — see `super::reap_task` for what that replaced. Registered
         // here because the service it needs is built here.

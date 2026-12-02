@@ -161,6 +161,14 @@ export {
   type CreateTenantBody,
 } from './accounts/AccountsApiService';
 export {
+  TenantRemovalApiService,
+  ORGANIZATIONS_API_BASE_URL,
+  confirmsName,
+  organizationRemovalPath,
+  projectRemovalPath,
+  workspaceRemovalPath,
+} from './accounts/TenantRemovalApiService';
+export {
   TENANT_TYPES,
   CHILDREN_PAGE_LIMIT,
   type Tenant,

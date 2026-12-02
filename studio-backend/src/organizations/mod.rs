@@ -63,6 +63,8 @@ pub(crate) mod status_read;
 /// same way the project status does.
 pub use status_read::product_record_facts;
 mod status_view; // a project's status kept, computed again in the background
+/// Deleting a project, a workspace, and what an organization holds.
+mod tenant_delete;
 
 /// The types the kept project status needs in the model, for the kits' claims test.
 #[cfg(test)]

@@ -1568,6 +1568,28 @@ impl SessionService {
         Ok(true)
     }
 
+    /// End every session of `workspace_id` — the shared one and each person's
+    /// own — because the project itself is being deleted. Not a person's
+    /// action on their session: whoever asked was authorized for the deletion
+    /// by the gear that deletes it, so no session is "not yours" here.
+    ///
+    /// Listed fresh from the runtime, not from the cache, so a session another
+    /// replica launched a moment ago is not left running in a deleted project.
+    /// Answers how many were ended; a session the runtime refuses to stop is an
+    /// error, and the deletion it was for does not go ahead.
+    pub async fn end_all_of(&self, workspace_id: Uuid) -> anyhow::Result<usize> {
+        let mut ended = 0;
+        for session in self.refresh().await?.into_values() {
+            if session.workspace_id != workspace_id {
+                continue;
+            }
+            self.driver.destroy(&session.handle).await?;
+            self.cache_forget(session.id).await;
+            ended += 1;
+        }
+        Ok(ended)
+    }
+
     /// Next free port in the configured range (not used by known sessions).
     /// Only the Docker driver publishes it; the Kubernetes driver targets the
     /// fixed in-container port and ignores the value.
@@ -2013,6 +2035,30 @@ mod tests {
         let id = from_one[0].id;
         assert!(two.get(&ctx(), id).await.is_some());
         assert!(two.proxy_target(id).await.is_some());
+    }
+
+    /// A deleted project leaves nothing running: its shared session and every
+    /// person's own end, whoever they are for, and another project's stay.
+    #[tokio::test]
+    async fn ending_a_project_ends_every_session_of_it_and_no_other() {
+        let gone = Uuid::from_u128(0xD1);
+        let kept = Uuid::from_u128(0xD2);
+        let mut own = running_session(gone, 41001);
+        own.owner = Some("someone-else".into());
+        own.handle = format!("pod-{gone}-own");
+        let runtime = FakeRuntime::with(vec![
+            running_session(gone, 41000),
+            own,
+            running_session(kept, 41002),
+        ]);
+        let service = service(runtime.clone()).await;
+
+        assert_eq!(service.end_all_of(gone).await.unwrap(), 2);
+        let left = runtime.listed.lock().unwrap().clone();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].workspace_id, kept);
+        // Nothing of it is left to end a second time.
+        assert_eq!(service.end_all_of(gone).await.unwrap(), 0);
     }
 
     /// THE REGRESSION THIS GUARD EXISTS FOR: two people, one project.
