@@ -32,8 +32,23 @@ const under = (base: string) => base.slice(GATEWAY_BASE_URL.length);
 
 export const SNAPSHOTS_PATH = '/studio-vendor-code/v1/snapshots';
 
-export function snapshotsPath({ tenantId }: { tenantId: string }): string {
-  return `${SNAPSHOTS_PATH}?${new URLSearchParams({ tenant: tenantId }).toString()}`;
+/** Snapshots a page of the list shows; the server's default page too. */
+export const SNAPSHOTS_PAGE_SIZE = 50;
+
+export function snapshotsPath({
+  tenantId,
+  offset = 0,
+  limit = SNAPSHOTS_PAGE_SIZE,
+}: {
+  tenantId: string;
+  offset?: number;
+  limit?: number;
+}): string {
+  return `${SNAPSHOTS_PATH}?${new URLSearchParams({
+    tenant: tenantId,
+    offset: String(offset),
+    limit: String(limit),
+  }).toString()}`;
 }
 
 export function runPath({ runId, tenantId }: { runId: string; tenantId: string }): string {
@@ -49,9 +64,10 @@ export class VendorCodeApiService extends BaseApiService {
   }
 
   /** The snapshots the organization published, newest first. */
-  readonly snapshots = this.protocol(RestEndpointProtocol).queryWith<VendorSnapshotList, { tenantId: string }>(
-    snapshotsPath
-  );
+  readonly snapshots = this.protocol(RestEndpointProtocol).queryWith<
+    VendorSnapshotList,
+    { tenantId: string; offset?: number; limit?: number }
+  >(snapshotsPath);
 
   /** Queue a snapshot; the answer names the run to follow. */
   readonly publish = this.protocol(RestEndpointProtocol).mutation<SnapshotAccepted, PublishSnapshotBody>(

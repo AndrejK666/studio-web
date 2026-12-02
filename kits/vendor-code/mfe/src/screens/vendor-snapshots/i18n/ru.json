@@ -57,5 +57,8 @@
   "problem_git_ref": "Укажите ветку, тег или коммит.",
   "problem_target_org": "Выберите организацию компании.",
   "problem_target_connection": "Выберите подключение, через которое отправлять.",
-  "problem_target_repository": "Укажите репозиторий компании в виде owner/name."
+  "problem_target_repository": "Укажите репозиторий компании в виде owner/name.",
+  "range": "{from}–{to} из {total}",
+  "previous": "Назад",
+  "next": "Дальше"
 }

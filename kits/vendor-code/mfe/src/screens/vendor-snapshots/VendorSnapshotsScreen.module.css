@@ -140,3 +140,12 @@
   height: 2rem;
   width: 16rem;
 }
+
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}

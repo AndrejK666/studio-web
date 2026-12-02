@@ -57,5 +57,8 @@
   "problem_git_ref": "Name a branch, tag or commit.",
   "problem_target_org": "Choose the company's organization.",
   "problem_target_connection": "Choose the connection to push through.",
-  "problem_target_repository": "Name the company's repository as owner/name."
+  "problem_target_repository": "Name the company's repository as owner/name.",
+  "range": "{from}–{to} of {total}",
+  "previous": "Previous",
+  "next": "Next"
 }

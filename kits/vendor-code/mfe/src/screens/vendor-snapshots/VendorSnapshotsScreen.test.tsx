@@ -111,6 +111,32 @@ describe('Organization › Vendor snapshots', () => {
     expect(within(tr).getByText('status_succeeded')).toBeTruthy();
   });
 
+  it('pages through more snapshots than one read answers', async () => {
+    const asked: { offset?: number; limit?: number }[] = [];
+    service.snapshots = (p: { offset?: number; limit?: number }) => {
+      asked.push(p);
+      const offset = p.offset ?? 0;
+      const count = offset === 0 ? 50 : 3;
+      return answer({
+        items: Array.from({ length: count }, (_, i) => ({
+          ...published,
+          run_id: `r${offset + i}`,
+          git_ref: `v${offset + i}`,
+        })),
+        total: 53,
+      });
+    };
+    render(<VendorSnapshotsScreen />);
+    expect(await screen.findByText('range {"from":1,"to":50,"total":53}')).toBeTruthy();
+    expect(asked[0]).toMatchObject({ tenantId: 'vendor', offset: 0, limit: 50 });
+    expect((screen.getByText('previous').closest('button') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText('next'));
+    expect(await screen.findByText('range {"from":51,"to":53,"total":53}')).toBeTruthy();
+    expect(asked[asked.length - 1]).toMatchObject({ offset: 50, limit: 50 });
+    expect(document.querySelectorAll('[data-snapshot]')).toHaveLength(3);
+    expect((screen.getByText('next').closest('button') as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('says so when nothing was published, and asks for an organization when none is open', async () => {
     service.snapshots = () => answer({ items: [], total: 0 });
     const { unmount } = render(<VendorSnapshotsScreen />);

@@ -34,7 +34,7 @@ import {
   usePollWhileVisible,
   type Tenant,
 } from '@constructor-studio/mfe-shared';
-import { VendorCodeApiService } from '../../api/VendorCodeApiService';
+import { SNAPSHOTS_PAGE_SIZE, VendorCodeApiService } from '../../api/VendorCodeApiService';
 import type { VendorSnapshot } from '../../api/types';
 import {
   PLATFORM_ROOT_TENANT_ID,
@@ -125,19 +125,32 @@ function OrgSnapshots({
   const api = apiRegistry.getService(VendorCodeApiService);
   const { me, orgs } = useOrganizations(api);
   const [items, setItems] = useState<VendorSnapshot[] | null>(null);
+  const [total, setTotal] = useState(0);
+  /** The page on screen, from 0: the server answers SNAPSHOTS_PAGE_SIZE at a time. */
+  const [page, setPage] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
 
   const load = useCallback(() => {
     api
-      .snapshots({ tenantId: org.id })
+      .snapshots({ tenantId: org.id, offset: page * SNAPSHOTS_PAGE_SIZE, limit: SNAPSHOTS_PAGE_SIZE })
       .fetch({ staleTime: 0 })
       .then((list) => {
-        setItems(newestFirst(list?.items ?? []));
+        const rows = list?.items ?? [];
+        const all = list?.total ?? rows.length;
+        // A page past the end (snapshots went away): the last one that has any.
+        if (rows.length === 0 && page > 0 && all > 0) {
+          setPage(Math.max(0, Math.ceil(all / SNAPSHOTS_PAGE_SIZE) - 1));
+          return;
+        }
+        setItems(newestFirst(rows));
+        setTotal(all);
         setError(null);
       })
       .catch((e: unknown) => setError(errText(e)));
-  }, [api, org.id]);
+  }, [api, org.id, page]);
+  const pages = Math.max(1, Math.ceil(total / SNAPSHOTS_PAGE_SIZE));
+  const from = page * SNAPSHOTS_PAGE_SIZE;
 
   useEffect(load, [load]);
   usePollWhileVisible(load, LIST_POLL_MS, !!items?.some((s) => !isSettled(s.status)));
@@ -217,6 +230,33 @@ function OrgSnapshots({
           </TableBody>
         </Table>
       ) : null}
+      {items && items.length > 0 && (
+        <div className={styles.pager} data-snapshots-pager>
+          <span>{t('range', { from: from + 1, to: from + items.length, total })}</span>
+          {pages > 1 && (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={page === 0}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                data-snapshots-previous
+              >
+                {t('previous')}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={page >= pages - 1}
+                onClick={() => setPage((p) => p + 1)}
+                data-snapshots-next
+              >
+                {t('next')}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
       <PublishSnapshotDialog
         open={open}
         org={org}
