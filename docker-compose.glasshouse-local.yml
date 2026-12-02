@@ -40,6 +40,11 @@ services:
       # Sessions join the kind network too: the local Gitea (glasshouse-gitea:3000)
       # is the company's Git the IDE clones and pushes.
       STUDIO_SESSION_EXTRA_NETWORKS: ${GLASSHOUSE_KIND_NETWORK:-kind}
+      # A Token Factory (LiteLLM) provider for the agents, chat and the domain model;
+      # a member keeps their key as the profile entry token-factory-key.
+      STUDIO_TOKEN_FACTORY_BASE_URL: ${GLASSHOUSE_TOKEN_FACTORY_BASE_URL:-https://23.111.239.47/v1}
+      STUDIO_TOKEN_FACTORY_MODEL: ${GLASSHOUSE_TOKEN_FACTORY_MODEL:-deepseek-v4.1-flash-1017}
+      STUDIO_TOKEN_FACTORY_STAGING_TLS: "true"
       STUDIO_PLAIN_HTTP_REGISTRIES: ${STUDIO_PLAIN_HTTP_REGISTRIES:-kind-registry:5000}
       STUDIO_PLAIN_HTTP_GIT_HOSTS: ${STUDIO_PLAIN_HTTP_GIT_HOSTS:-glasshouse-gitea:3000}
       # Pinned by digest by local-cluster.sh; a tag is still taken on a stand.
