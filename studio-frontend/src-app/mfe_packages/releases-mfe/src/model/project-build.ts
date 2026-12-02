@@ -4,7 +4,14 @@
  * apart from the React for their tests. The server checks every rule again
  * (names, paths, build args, cache size) and says what it refused. */
 
-import type { OwnBuildImage, ProjectBuild, WebApp } from "../api/types";
+import type {
+  DetectedBuild,
+  EnvironmentBinding,
+  OwnBuildImage,
+  ProjectBuild,
+  RequiredBuildArg,
+  WebApp,
+} from "../api/types";
 
 /** Where a repository usually keeps its own build, offered to fill the form from. */
 export const DEFAULT_BUILD_FILE = "deploy/glasshouse/studio/project-build.json";
@@ -183,4 +190,74 @@ export function buildOf(form: BuildForm): { build: ProjectBuild; problem: null }
   }
   const build: ProjectBuild = chart ? { kind: "own", images, chart, cache } : { kind: "own", images, chart: null, web, cache };
   return { build, problem: null };
+}
+
+// ── The short way: what Studio read from the repository's Dockerfile ────────
+
+/** The host an environment binding of the project serves at (`values.host`),
+ *  the first one set; '' when none is. */
+export function bindingHost(bindings: EnvironmentBinding[] | null | undefined): string {
+  for (const b of bindings ?? []) {
+    const host = b.values?.host;
+    if (typeof host === "string" && host.trim()) return host.trim();
+  }
+  return "";
+}
+
+/** A build arg that names an address (`SITE_ORIGIN`, `PUBLIC_URL`, `API_BASE_URL`). */
+export function isAddressArg(name: string): boolean {
+  return /(^|_)(ORIGIN|URL)$/.test(name.toUpperCase());
+}
+
+/** The first answers to the args the Dockerfile needs: what the proposal
+ *  already sets, else `https://<host>` for an address arg when a binding's
+ *  host is known, else blank. */
+export function answersOf(d: DetectedBuild | null | undefined, host: string): Record<string, string> {
+  const set = d?.build?.images?.[0]?.build_args ?? {};
+  const out: Record<string, string> = {};
+  for (const a of d?.required_args ?? []) {
+    out[a.name] = set[a.name] ?? (host && isAddressArg(a.name) ? `https://${host}` : "");
+  }
+  return out;
+}
+
+/** The form the proposal fills, its first image's args set to `answers`;
+ *  an empty form when nothing was proposed. */
+export function detectedForm(d: DetectedBuild | null | undefined, answers: Record<string, string>): BuildForm {
+  const form = formOf(d?.build ?? null);
+  return d?.build ? withArgs(form, answers) : form;
+}
+
+/** `form` with its first image's args set to `answers`: each row kept in
+ *  place when it is there, else added; a blank answer drops its row, so no
+ *  empty build arg is sent. */
+export function withArgs(form: BuildForm, answers: Record<string, string>): BuildForm {
+  const [first, ...rest] = form.images;
+  if (!first) return form;
+  const args = first.args
+    .map((r) => (r.key in answers ? { ...r, value: answers[r.key] } : r))
+    .filter((r) => !(r.key in answers) || r.value.trim() !== "");
+  for (const [key, value] of Object.entries(answers)) {
+    if (value.trim() && !args.some((r) => r.key === key)) args.push({ key, value });
+  }
+  return { ...form, images: [{ ...first, args }, ...rest] };
+}
+
+/** The value the form's first image gives build arg `name`; '' when none. */
+export function argOf(form: BuildForm, name: string): string {
+  return form.images[0]?.args.find((r) => r.key === name)?.value ?? "";
+}
+
+/** The build the short way saves: [`buildOf`], once every arg the
+ *  Dockerfile refuses to build without has a value. */
+export function detectedBuildOf(
+  form: BuildForm,
+  required: RequiredBuildArg[] | null | undefined
+): ReturnType<typeof buildOf> {
+  for (const a of required ?? []) {
+    if (a.enforced && !argOf(form, a.name).trim()) {
+      return { build: null, problem: { key: "build_setup_need_arg", params: { arg: a.name } } };
+    }
+  }
+  return buildOf(form);
 }

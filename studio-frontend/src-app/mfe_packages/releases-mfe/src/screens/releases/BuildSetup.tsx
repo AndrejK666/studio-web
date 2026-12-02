@@ -2,36 +2,51 @@
  * How the project builds (ADR-0054 §7), on Releases' Build stage: from
  * `product.gdl` on gears, or from the repository's own Dockerfiles and Helm
  * chart. Shows it, and lets a member who may write the project's settings
- * set or replace the own build -- by hand, or filled from a `.json` file of
- * the repository -- or go back to gears. The rules are in
- * `model/project-build.ts`; the server checks them again and its refusal
- * (a 403 included) is shown as it says it.
+ * set the own build the short way -- Studio reads the repository's
+ * Dockerfile and chart (`…/project-build/detected`) and asks only the build
+ * args the Dockerfile needs -- with every setting under Advanced (filled by
+ * hand, or from a `.json` file of the repository); or go back to gears. The
+ * rules are in `model/project-build.ts`; the server checks them again and
+ * its refusal (a 403 included) is shown as it says it.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Checkbox, Input } from '@gears-frontx/ui-kit';
 import { isNotFound, useScreenAvailability } from '@constructor-studio/mfe-shared';
 import { ROUTES } from '../../model/path';
-import type { ProjectBuild } from '../../api/types';
+import type { DetectedBuild, EnvironmentBinding, ProjectBuild } from '../../api/types';
 import {
   DEFAULT_BUILD_FILE,
+  answersOf,
+  argOf,
+  bindingHost,
   buildOf,
+  detectedBuildOf,
+  detectedForm,
   emptyImage,
   formOf,
+  isAddressArg,
   isOwnBuild,
+  withArgs,
   type BuildForm,
   type ImageForm,
 } from '../../model/project-build';
 import { Confirm, ErrorLine, errText, useApi, useReleases } from './parts';
 import styles from './ReleasesScreen.module.css';
 
+/** What the form is doing: the short way from the Dockerfile, or every setting of a saved build. */
+type Mode = 'detect' | 'edit';
+
 export function BuildSetup({
   round,
+  bindings,
   onChanged,
   onEnvironment,
 }: {
   /** Bumped when the screen reads again. */
   round: number;
+  /** The project's environment bindings: a host there fills an address arg. */
+  bindings?: EnvironmentBinding[];
   onChanged: (message: string) => void;
   /** Open the Environment stage, where each environment's deploy values are. */
   onEnvironment: () => void;
@@ -40,10 +55,16 @@ export function BuildSetup({
   const api = useApi();
   const [build, setBuild] = useState<ProjectBuild | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode | null>(null);
   const [form, setForm] = useState<BuildForm | null>(null);
+  const [detected, setDetected] = useState<DetectedBuild | null>(null);
+  const [detecting, setDetecting] = useState(false);
+  const [detectError, setDetectError] = useState<string | null>(null);
+  const [advanced, setAdvanced] = useState(false);
   const [toGears, setToGears] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const host = useMemo(() => bindingHost(bindings), [bindings]);
 
   useEffect(() => {
     let live = true;
@@ -61,12 +82,21 @@ export function BuildSetup({
     };
   }, [api, projectId, round]);
 
+  const close = () => {
+    setMode(null);
+    setForm(null);
+    setDetected(null);
+    setDetectError(null);
+    setAdvanced(false);
+    setError(null);
+  };
+
   const save = async (next: ProjectBuild, message: string) => {
     setBusy(true);
     setError(null);
     try {
       setBuild(await api.saveProjectBuild(projectId).fetch(next));
-      setForm(null);
+      close();
       setToGears(false);
       onChanged(message);
     } catch (e) {
@@ -77,7 +107,7 @@ export function BuildSetup({
   };
   const submit = () => {
     if (!form) return;
-    const out = buildOf(form);
+    const out = mode === 'detect' ? detectedBuildOf(form, detected?.required_args) : buildOf(form);
     if (out.problem) {
       setError(t(out.problem.key, out.problem.params));
       return;
@@ -85,22 +115,52 @@ export function BuildSetup({
     void save(out.build, t('build_setup_saved'));
   };
 
+  /** The short way: read the repository's Dockerfile and chart, and fill the form from them. */
+  const startDetect = async () => {
+    setError(null);
+    setDetectError(null);
+    setMode('detect');
+    setAdvanced(false);
+    setForm(null);
+    setDetecting(true);
+    try {
+      const d = await api.projectBuildDetected({ projectId }).fetch({ staleTime: 0 });
+      setDetected(d);
+      setForm(detectedForm(d, answersOf(d, host)));
+      // Nothing proposed: every setting is to be given by hand.
+      if (!d.build) setAdvanced(true);
+    } catch (e) {
+      setDetected(null);
+      setDetectError(errText(e));
+      setForm(formOf(null));
+      setAdvanced(true);
+    } finally {
+      setDetecting(false);
+    }
+  };
+
   const own = isOwnBuild(build);
   // Building on gears needs the Project product kit; without it (Glasshouse)
   // a project builds only its repository's own Dockerfile.
   const gears = useScreenAvailability().route(ROUTES.product);
   return (
-    <section className={styles.card} data-build-setup={own ? 'own' : 'gears'}>
+    <section className={`${styles.card} ${styles.buildSetupCard}`} data-build-setup={own ? 'own' : 'gears'}>
       <div className={styles.sectionHead}>
         <span className={styles.groupText}>
           <h3 className={styles.subTitle}>{t('build_setup')}</h3>
           <Badge variant={own ? 'info' : 'secondary'}>{t(own ? 'build_setup_own' : gears ? 'build_setup_gears' : 'build_setup_none')}</Badge>
         </span>
-        {!form && (
+        {!mode && (
           <span className={styles.row}>
-            <Button size="sm" variant="outline" onClick={() => { setError(null); setForm(formOf(build)); }} data-build-setup-edit>
-              {t(own ? 'build_setup_edit' : 'build_setup_set_own')}
-            </Button>
+            {own ? (
+              <Button size="sm" variant="outline" onClick={() => { setError(null); setMode('edit'); setForm(formOf(build)); }} data-build-setup-edit>
+                {t('build_setup_edit')}
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => void startDetect()} data-build-setup-edit>
+                {t('build_setup_set_own')}
+              </Button>
+            )}
             {own && gears && (
               <Button size="sm" variant="outline" onClick={() => { setError(null); setToGears(true); }} data-build-setup-gears>
                 {t('build_setup_to_gears')}
@@ -110,8 +170,8 @@ export function BuildSetup({
         )}
       </div>
       {readError && <ErrorLine>{readError}</ErrorLine>}
-      {!form && build && (own ? <OwnBuildFacts build={build} /> : <p className={styles.muted}>{t(gears ? 'build_setup_gears_about' : 'build_setup_none_about')}</p>)}
-      {!form && own && (
+      {!mode && build && (own ? <OwnBuildFacts build={build} /> : <p className={styles.muted}>{t(gears ? 'build_setup_gears_about' : 'build_setup_none_about')}</p>)}
+      {!mode && own && (
         <p className={styles.muted}>
           {t('build_setup_values_where')}{' '}
           <button type="button" className={styles.link} onClick={onEnvironment} data-build-setup-values>
@@ -119,15 +179,38 @@ export function BuildSetup({
           </button>
         </p>
       )}
-      {form && (
-        <BuildEditor
-          form={form}
-          busy={busy}
-          onForm={setForm}
-          onSave={submit}
-          onCancel={() => { setForm(null); setError(null); }}
-          onError={setError}
-        />
+      {mode === 'detect' && (
+        <div className={styles.buildForm} data-build-setup-detect>
+          {detecting && <p className={styles.muted}>{t('build_setup_reading')}</p>}
+          {detectError && <p className={styles.muted} data-build-setup-detect-error>{t('build_setup_detect_failed', { error: detectError })}</p>}
+          {detected && !detected.build && <p className={styles.muted}>{t('build_setup_no_dockerfile')}</p>}
+          {detected?.build && form && (
+            <DetectedSummary detected={detected} form={form} host={host} onForm={setForm} />
+          )}
+          {form && (
+            <div className={styles.buildGroupPlain}>
+              <button
+                type="button"
+                className={styles.link}
+                aria-expanded={advanced}
+                onClick={() => setAdvanced((a) => !a)}
+                data-build-setup-advanced
+              >
+                {advanced ? '▾ ' : '▸ '}
+                {t('build_setup_advanced')}
+              </button>
+              {advanced && <span className={styles.muted}>{t('build_setup_advanced_about')}</span>}
+            </div>
+          )}
+          {form && advanced && <BuildEditor form={form} busy={busy} onForm={setForm} onError={setError} />}
+          {form && <Actions busy={busy} onSave={submit} onCancel={close} />}
+        </div>
+      )}
+      {mode === 'edit' && form && (
+        <div className={styles.buildForm}>
+          <BuildEditor form={form} busy={busy} onForm={setForm} onError={setError} />
+          <Actions busy={busy} onSave={submit} onCancel={close} />
+        </div>
       )}
       {error && !toGears && <ErrorLine>{error}</ErrorLine>}
       {toGears && (
@@ -142,6 +225,116 @@ export function BuildSetup({
         />
       )}
     </section>
+  );
+}
+
+function Actions({ busy, onSave, onCancel }: { busy: boolean; onSave: () => void; onCancel: () => void }) {
+  const { t } = useReleases();
+  return (
+    <div className={styles.row}>
+      <Button size="sm" disabled={busy} onClick={onSave} data-build-setup-save>
+        {t('save')}
+      </Button>
+      <Button size="sm" variant="outline" disabled={busy} onClick={onCancel}>
+        {t('cancel')}
+      </Button>
+    </div>
+  );
+}
+
+/** "Studio read your Dockerfile": what the build will be, from the form (so
+ *  Advanced's changes show), and the args the Dockerfile still needs. */
+function DetectedSummary({
+  detected,
+  form,
+  host,
+  onForm,
+}: {
+  detected: DetectedBuild;
+  form: BuildForm;
+  host: string;
+  onForm: (f: BuildForm) => void;
+}) {
+  const { t } = useReleases();
+  const image = form.images[0];
+  const file = detected.dockerfiles?.find((d) => d.path === image?.dockerfile) ?? detected.dockerfiles?.[0];
+  const uid = form.web.runAsUser.trim();
+  const user = file?.user?.trim();
+  const required = detected.required_args ?? [];
+  return (
+    <div className={styles.buildGroup} data-build-setup-summary>
+      <b>{t('build_setup_read_title')}</b>
+      <dl className={styles.facts}>
+        <dt>{t('build_setup_read_dockerfile')}</dt>
+        <dd>
+          <code>{image?.dockerfile}</code>
+        </dd>
+        <dt>{t('build_setup_read_image')}</dt>
+        <dd>
+          <code>{image?.name}</code>
+        </dd>
+        {!form.chart.trim() && (
+          <>
+            <dt>{t('build_setup_read_port')}</dt>
+            <dd>{form.web.port.trim() || '8080'}</dd>
+            <dt>{t('build_setup_read_user')}</dt>
+            <dd>
+              {uid
+                ? user && user !== uid
+                  ? t('build_setup_read_user_line', { user, uid })
+                  : uid
+                : t('build_setup_read_user_image')}
+            </dd>
+            <dt>{t('build_setup_read_health')}</dt>
+            <dd>
+              <code>{form.web.healthPath.trim() || '/'}</code>
+            </dd>
+          </>
+        )}
+        <dt>{t('build_setup_read_chart')}</dt>
+        <dd>
+          {form.chart.trim()
+            ? t('build_setup_read_chart_repo', { chart: form.chart.trim() })
+            : t('build_setup_read_chart_default')}
+        </dd>
+      </dl>
+      {(detected.notes ?? []).length > 0 && (
+        <ul className={styles.list} data-build-setup-notes>
+          {(detected.notes ?? []).map((n) => (
+            <li key={n} className={styles.muted}>
+              {n}
+            </li>
+          ))}
+        </ul>
+      )}
+      {required.length > 0 ? (
+        <div className={styles.buildForm} data-build-setup-ask>
+          <span>{t('build_setup_read_ask')}</span>
+          {required.map((a) => {
+            const value = argOf(form, a.name);
+            const prefilled = !!host && isAddressArg(a.name) && value === `https://${host}`;
+            return (
+              <label key={a.name} className={styles.buildField} data-build-setup-arg-input={a.name}>
+                <span>
+                  <code>{a.name}</code>
+                  {a.enforced ? ' *' : ''}
+                </span>
+                <Input
+                  className={styles.mono}
+                  value={value}
+                  placeholder={isAddressArg(a.name) ? 'https://…' : ''}
+                  onChange={(e) => onForm(withArgs(form, { [a.name]: e.target.value }))}
+                />
+                {a.comment && <span className={styles.muted}>{a.comment}</span>}
+                {prefilled && <span className={styles.muted}>{t('build_setup_arg_prefilled', { host })}</span>}
+              </label>
+            );
+          })}
+        </div>
+      ) : (
+        <span className={styles.muted}>{t('build_setup_read_ok')}</span>
+      )}
+    </div>
   );
 }
 
@@ -190,20 +383,19 @@ function OwnBuildFacts({ build }: { build: ProjectBuild }) {
   );
 }
 
-/** The own build's form: images with their build args, the chart, the cache. */
+/** Every setting of the own build: images with their build args, the chart,
+ *  how Studio's chart runs the image, the cache; and filling it all from a
+ *  `.json` file of the repository. Fields flow in a grid that wraps to one
+ *  column on a phone; nothing scrolls inside. */
 function BuildEditor({
   form,
   busy,
   onForm,
-  onSave,
-  onCancel,
   onError,
 }: {
   form: BuildForm;
   busy: boolean;
   onForm: (f: BuildForm) => void;
-  onSave: () => void;
-  onCancel: () => void;
   onError: (message: string | null) => void;
 }) {
   const { t, projectId } = useReleases();
@@ -226,23 +418,22 @@ function BuildEditor({
   };
 
   return (
-    <div className={styles.stack} data-build-setup-form>
-      <div className={styles.row} data-build-setup-file>
-        <span className={styles.muted}>{t('build_setup_from_file')}</span>
-        <Input
-          className={styles.grow}
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-          aria-label={t('build_setup_file_path')}
-        />
-        <Button size="sm" variant="outline" disabled={reading || busy || !path.trim()} onClick={() => void fill()} data-build-setup-fill>
-          {t('build_setup_fill')}
-        </Button>
+    <div className={styles.buildForm} data-build-setup-form>
+      <div className={styles.buildFields} data-build-setup-file>
+        <label className={`${styles.buildField} ${styles.buildFieldWide}`}>
+          <span>{t('build_setup_from_file')}</span>
+          <span className={styles.buildInline}>
+            <Input className={styles.grow} value={path} onChange={(e) => setPath(e.target.value)} aria-label={t('build_setup_file_path')} />
+            <Button size="sm" variant="outline" disabled={reading || busy || !path.trim()} onClick={() => void fill()} data-build-setup-fill>
+              {t('build_setup_fill')}
+            </Button>
+          </span>
+        </label>
       </div>
       {form.images.map((i, n) => (
-        <fieldset key={n} className={styles.card} data-build-setup-image-form={n}>
-          <div className={styles.sectionHead}>
-            <b>{t('build_setup_image_n', { image: n + 1 })}</b>
+        <fieldset key={n} className={styles.buildGroup} data-build-setup-image-form={n}>
+          <legend className={styles.buildLegend}>
+            {t('build_setup_image_n', { image: n + 1 })}
             {form.images.length > 1 && (
               <Button
                 size="sm"
@@ -252,12 +443,9 @@ function BuildEditor({
                 {t('remove')}
               </Button>
             )}
-          </div>
-          <div className={styles.formRow}>
-            <Field label={t('build_setup_app')} value={i.app} placeholder="backend" onChange={(app) => setImage(n, { app })} />
+          </legend>
+          <div className={styles.buildFields}>
             <Field label={t('build_setup_name')} value={i.name} placeholder="shop-api" onChange={(name) => setImage(n, { name })} />
-          </div>
-          <div className={styles.formRow}>
             <Field
               label={t('build_setup_dockerfile')}
               value={i.dockerfile}
@@ -266,11 +454,12 @@ function BuildEditor({
             />
             <Field label={t('build_setup_context')} value={i.context} placeholder="." onChange={(context) => setImage(n, { context })} />
             <Field label={t('build_setup_target')} value={i.target} placeholder="runtime" onChange={(target) => setImage(n, { target })} />
+            <Field label={t('build_setup_app')} value={i.app} placeholder="backend" onChange={(app) => setImage(n, { app })} />
           </div>
-          <div className={styles.field}>
-            <span>{t('build_setup_args')}</span>
+          <div className={styles.buildForm}>
+            <span className={styles.muted}>{t('build_setup_args')}</span>
             {i.args.map((a, k) => (
-              <div key={k} className={styles.row} data-build-arg={k}>
+              <div key={k} className={styles.buildArgRow} data-build-arg={k}>
                 <Input
                   className={styles.mono}
                   value={a.key}
@@ -280,9 +469,8 @@ function BuildEditor({
                     setImage(n, { args: i.args.map((x, j) => (j === k ? { ...x, key: e.target.value.toUpperCase() } : x)) })
                   }
                 />
-                <span>=</span>
                 <Input
-                  className={`${styles.mono} ${styles.grow}`}
+                  className={styles.mono}
                   value={a.value}
                   aria-label={t('build_setup_arg_value')}
                   onChange={(e) => setImage(n, { args: i.args.map((x, j) => (j === k ? { ...x, value: e.target.value } : x)) })}
@@ -305,7 +493,7 @@ function BuildEditor({
           {t('build_setup_add_image')}
         </Button>
       </span>
-      <div className={styles.formRow}>
+      <div className={styles.buildFields}>
         <Field
           label={t('build_setup_chart')}
           value={form.chart}
@@ -314,11 +502,9 @@ function BuildEditor({
         />
       </div>
       {!form.chart.trim() && (
-        <fieldset className={styles.card} data-build-setup-web>
-          <div className={styles.sectionHead}>
-            <b>{t('build_setup_default_chart')}</b>
-          </div>
-          <div className={styles.formRow}>
+        <fieldset className={styles.buildGroup} data-build-setup-web>
+          <legend className={styles.buildLegend}>{t('build_setup_default_chart')}</legend>
+          <div className={styles.buildFields}>
             <Field label={t('build_setup_port')} value={form.web.port} placeholder="8080" onChange={(port) => onForm({ ...form, web: { ...form.web, port } })} />
             <Field
               label={t('build_setup_health_path')}
@@ -332,8 +518,6 @@ function BuildEditor({
               placeholder="10001"
               onChange={(runAsUser) => onForm({ ...form, web: { ...form.web, runAsUser } })}
             />
-          </div>
-          <div className={styles.formRow}>
             <Field
               label={t('build_setup_writable_paths')}
               value={form.web.writablePaths}
@@ -356,7 +540,7 @@ function BuildEditor({
         <span>{t('build_setup_keep_cache')}</span>
       </label>
       {form.cache && (
-        <div className={styles.formRow}>
+        <div className={styles.buildFields}>
           <Field
             label={t('build_setup_cache_size')}
             value={form.cacheSize}
@@ -371,14 +555,6 @@ function BuildEditor({
           />
         </div>
       )}
-      <div className={styles.row}>
-        <Button size="sm" disabled={busy} onClick={onSave} data-build-setup-save>
-          {t('save')}
-        </Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={onCancel}>
-          {t('cancel')}
-        </Button>
-      </div>
     </div>
   );
 }
@@ -395,7 +571,7 @@ function Field({
   onChange: (value: string) => void;
 }) {
   return (
-    <label className={`${styles.field} ${styles.grow}`}>
+    <label className={styles.buildField}>
       <span>{label}</span>
       <Input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
     </label>

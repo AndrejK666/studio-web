@@ -866,6 +866,36 @@ export interface ProjectBuild {
   web?: WebApp | null;
 }
 
+/** A build arg a Dockerfile declares without a default and uses. */
+export interface RequiredBuildArg {
+  name: string;
+  /** What the Dockerfile says of it: its error when missing, else a comment. */
+  comment?: string | null;
+  /** The Dockerfile refuses to build without it. */
+  enforced?: boolean;
+}
+
+/** One Dockerfile of the repository, as Studio read it. */
+export interface DetectedDockerfile {
+  path: string;
+  stages?: string[];
+  port?: number | null;
+  user?: string | null;
+  run_as_user?: number | null;
+  health_path?: string | null;
+  required_args?: RequiredBuildArg[];
+}
+
+/** An own build proposed from the repository (`GET …/project-build/detected`); nothing saved. */
+export interface DetectedBuild {
+  /** `kind: own`, ready to save once `required_args` have values; absent without a Dockerfile. */
+  build?: ProjectBuild | null;
+  required_args?: RequiredBuildArg[];
+  /** Every Dockerfile found, the proposed one first. */
+  dockerfiles?: DetectedDockerfile[];
+  notes?: string[];
+}
+
 /** Studio's default chart for an own build that names no chart. */
 export interface WebApp {
   port?: number | null;

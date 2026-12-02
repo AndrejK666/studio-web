@@ -1,7 +1,90 @@
 import { describe, expect, it } from "vitest";
 
-import type { ProjectBuild } from "../api/types";
-import { DEFAULT_CACHE_GIB, buildOf, emptyImage, formOf, gibOf, isOwnBuild } from "./project-build";
+import type { DetectedBuild, ProjectBuild } from "../api/types";
+import {
+  DEFAULT_CACHE_GIB,
+  answersOf,
+  argOf,
+  bindingHost,
+  buildOf,
+  detectedBuildOf,
+  detectedForm,
+  emptyImage,
+  formOf,
+  gibOf,
+  isAddressArg,
+  isOwnBuild,
+  withArgs,
+} from "./project-build";
+
+/** What `…/project-build/detected` answers for cfabric/frontx-showcase. */
+const showcase: DetectedBuild = {
+  build: {
+    kind: "own",
+    images: [{ app: "site", name: "frontx-showcase", dockerfile: "Dockerfile", context: ".", build_args: {} }],
+    chart: null,
+    web: { port: 8080, health_path: "/", writable_paths: [], run_as_user: 10001, read_only_root_filesystem: false },
+    cache: null,
+  },
+  required_args: [{ name: "SITE_ORIGIN", comment: "SITE_ORIGIN is required", enforced: true }],
+  dockerfiles: [{ path: "Dockerfile", port: 8080, user: "site", run_as_user: 10001, health_path: "/" }],
+  notes: [],
+};
+
+describe("the build Studio read from the Dockerfile", () => {
+  it("finds a binding's host and says which args are addresses", () => {
+    expect(bindingHost([{ profile: "p", environment_id: "e" }, { profile: "p", environment_id: "f", values: { host: " a.example " } }])).toBe(
+      "a.example"
+    );
+    expect(bindingHost(undefined)).toBe("");
+    expect(isAddressArg("SITE_ORIGIN")).toBe(true);
+    expect(isAddressArg("API_BASE_URL")).toBe(true);
+    expect(isAddressArg("CRATE")).toBe(false);
+    expect(isAddressArg("URLS_FILE")).toBe(false);
+  });
+
+  it("prefills an address arg with the host, and nothing else", () => {
+    expect(answersOf(showcase, "site.example.org")).toEqual({ SITE_ORIGIN: "https://site.example.org" });
+    expect(answersOf(showcase, "")).toEqual({ SITE_ORIGIN: "" });
+    expect(answersOf({ ...showcase, required_args: [{ name: "CRATE" }] }, "h")).toEqual({ CRATE: "" });
+  });
+
+  it("refuses to save until an enforced arg has a value, then saves the whole build", () => {
+    const blank = detectedForm(showcase, answersOf(showcase, ""));
+    // A blank answer adds no row: no empty build arg is sent.
+    expect(blank.images[0].args).toEqual([]);
+    expect(detectedBuildOf(blank, showcase.required_args).problem).toEqual({
+      key: "build_setup_need_arg",
+      params: { arg: "SITE_ORIGIN" },
+    });
+    const filled = withArgs(blank, { SITE_ORIGIN: "https://site.example.org" });
+    expect(argOf(filled, "SITE_ORIGIN")).toBe("https://site.example.org");
+    const r = detectedBuildOf(filled, showcase.required_args);
+    expect(r.problem).toBeNull();
+    expect(r.build).toEqual({
+      kind: "own",
+      images: [
+        {
+          app: "site",
+          name: "frontx-showcase",
+          dockerfile: "Dockerfile",
+          context: ".",
+          build_args: { SITE_ORIGIN: "https://site.example.org" },
+          target: null,
+        },
+      ],
+      chart: null,
+      web: { port: 8080, health_path: "/", writable_paths: null, run_as_user: 10001, read_only_root_filesystem: false },
+      cache: null,
+    });
+    // Cleared again, its row goes.
+    expect(withArgs(filled, { SITE_ORIGIN: "  " }).images[0].args).toEqual([]);
+  });
+
+  it("starts an empty form when nothing was proposed", () => {
+    expect(detectedForm({ build: null }, {})).toEqual(formOf(null));
+  });
+});
 
 const learn: ProjectBuild = {
   kind: "own",

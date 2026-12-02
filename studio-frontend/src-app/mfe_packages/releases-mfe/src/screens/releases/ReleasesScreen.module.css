@@ -4,6 +4,92 @@
  * kit tokens shadow the shell's HSL triplets.
  */
 
+/* Build setup's form. Its own classes, not .card/.formRow/.field: a
+ * .formRow's flex-basis 100% inside a column is a full-height gap, and a
+ * .card's overflow lets a column squeeze it into an inner scroll box. Here
+ * every group takes the height its fields need, fields flow in a grid that
+ * wraps to one column on a phone, and nothing scrolls inside. */
+.buildSetupCard {
+  flex-shrink: 0;
+}
+
+.buildForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.buildForm > * {
+  flex: 0 0 auto;
+}
+
+.buildGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+}
+
+.buildGroupPlain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.buildLegend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1, 0.25rem);
+  font-weight: 600;
+}
+
+.buildFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-2) var(--space-3);
+  align-items: start;
+}
+
+.buildField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1, 0.25rem);
+  min-width: 0;
+  font-size: 0.8125rem;
+}
+
+.buildFieldWide {
+  grid-column: 1 / -1;
+}
+
+.buildInline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.buildArgRow {
+  display: grid;
+  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+@media (max-width: 560px) {
+  .buildArgRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .screen {
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   color: var(--foreground);

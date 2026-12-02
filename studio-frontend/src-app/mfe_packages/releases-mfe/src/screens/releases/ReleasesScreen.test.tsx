@@ -210,6 +210,8 @@ function setUp({
     projectBuild: read('projectBuild', { kind: 'gears', images: [] }),
     saveProjectBuild: write('saveProjectBuild', { kind: 'gears', images: [] }),
     projectBuildFile: read('projectBuildFile', { kind: 'gears', images: [] }),
+    // A repository with no Dockerfile: the form opens with every setting.
+    projectBuildDetected: read('projectBuildDetected', { build: null, required_args: [], dockerfiles: [], notes: [] }),
     buildRefs: read('buildRefs', {
       repository: 'acme/shop',
       base_branch: 'main',
@@ -1088,6 +1090,98 @@ describe('ReleasesScreen', () => {
       });
       await waitFor(() => expect(document.querySelector('[data-build-setup="own"]')).toBeTruthy());
       expect((await el('[data-build-setup-image="preview"]')).textContent).toContain('APP=learner-app');
+    });
+
+    it("reads the repository's Dockerfile, asks only SITE_ORIGIN and saves the whole build", async () => {
+      const showcase = {
+        build: {
+          kind: 'own',
+          images: [{ app: 'site', name: 'frontx-showcase', dockerfile: 'Dockerfile', context: '.', build_args: {} }],
+          chart: null,
+          web: { port: 8080, health_path: '/', writable_paths: [], run_as_user: 10001, read_only_root_filesystem: false },
+          cache: null,
+        },
+        required_args: [
+          {
+            name: 'SITE_ORIGIN',
+            comment: 'SITE_ORIGIN is required: docker build --build-arg SITE_ORIGIN=https://<domain>[/<sub-path>] .',
+            enforced: true,
+          },
+        ],
+        dockerfiles: [{ path: 'Dockerfile', stages: ['build'], port: 8080, user: 'site', run_as_user: 10001, health_path: '/' }],
+        notes: [],
+      };
+      service.projectBuildDetected = read('projectBuildDetected', showcase);
+      service.saveProjectBuild = write('saveProjectBuild', { ...showcase.build, images: [{ ...showcase.build.images[0], build_args: { SITE_ORIGIN: 'https://site.example.org' } }] });
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const card = await el('[data-build-setup="gears"]');
+      fireEvent.click(card.querySelector('[data-build-setup-edit]') as HTMLElement);
+      const summary = await el('[data-build-setup-summary]');
+      expect(calls.find((c) => c.name === 'projectBuildDetected')?.args[0]).toEqual({ projectId: 'p1' });
+      expect(summary.textContent).toContain('Dockerfile');
+      expect(summary.textContent).toContain('frontx-showcase');
+      expect(summary.textContent).toContain('build_setup_read_user_line');
+      expect(summary.textContent).toContain('build_setup_read_chart_default');
+      // Only SITE_ORIGIN is asked, with what the Dockerfile says of it; the full form stays folded.
+      const asked = summary.querySelectorAll('[data-build-setup-arg-input]');
+      expect([...asked].map((a) => a.getAttribute('data-build-setup-arg-input'))).toEqual(['SITE_ORIGIN']);
+      expect(asked[0].textContent).toContain('SITE_ORIGIN is required');
+      expect(card.querySelector('[data-build-setup-form]')).toBeNull();
+      // Blank, it is not sent.
+      fireEvent.click(await el('[data-build-setup-save]'));
+      expect(card.textContent).toContain('build_setup_need_arg');
+      expect(calls.some((c) => c.name === 'saveProjectBuild')).toBe(false);
+      type(asked[0].querySelector('input') as HTMLInputElement, 'https://site.example.org');
+      fireEvent.click(await el('[data-build-setup-save]'));
+      await waitFor(() => expect(calls.find((c) => c.name === 'saveProjectBuild')).toBeTruthy());
+      expect(calls.find((c) => c.name === 'saveProjectBuild')!.body).toEqual({
+        kind: 'own',
+        images: [
+          {
+            app: 'site',
+            name: 'frontx-showcase',
+            dockerfile: 'Dockerfile',
+            context: '.',
+            build_args: { SITE_ORIGIN: 'https://site.example.org' },
+            target: null,
+          },
+        ],
+        chart: null,
+        web: { port: 8080, health_path: '/', writable_paths: null, run_as_user: 10001, read_only_root_filesystem: false },
+        cache: null,
+      });
+    });
+
+    it("prefills an address arg from an environment's host and keeps every setting under Advanced", async () => {
+      service.targets = read('targets', {
+        organization_id: 'o1',
+        project_name: 'Shop',
+        environments: [{ environment: env({}), namespace: 'shop-dev' }],
+        bindings: [{ profile: 'prod', environment_id: 'e-dev', values: { host: 'shop.example.org' } }],
+        secrets: [],
+      });
+      service.projectBuildDetected = read('projectBuildDetected', {
+        build: {
+          kind: 'own',
+          images: [{ app: 'site', name: 'shop', dockerfile: 'Dockerfile', context: '.', build_args: {} }],
+          chart: null,
+          web: { port: 8080, health_path: '/' },
+        },
+        required_args: [{ name: 'SITE_ORIGIN', comment: null, enforced: true }],
+        dockerfiles: [{ path: 'Dockerfile' }],
+        notes: [],
+      });
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const card = await el('[data-build-setup="gears"]');
+      fireEvent.click(card.querySelector('[data-build-setup-edit]') as HTMLElement);
+      const input = (await el('[data-build-setup-arg-input="SITE_ORIGIN"] input')) as HTMLInputElement;
+      expect(input.value).toBe('https://shop.example.org');
+      fireEvent.click(await el('[data-build-setup-advanced]'));
+      await el('[data-build-setup-form]');
+      expect(card.querySelector('[data-build-setup-fill]')).toBeTruthy();
+      expect((screen.getByDisplayValue('SITE_ORIGIN') as HTMLInputElement).value).toBe('SITE_ORIGIN');
     });
 
     it("shows the server's refusal inline and goes back to gears", async () => {

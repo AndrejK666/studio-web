@@ -21,6 +21,7 @@ import type {
   DeploymentList,
   DeploymentRequest,
   DeploymentStatus,
+  DetectedBuild,
   EnvironmentBinding,
   EnvironmentList,
   Items,
@@ -181,6 +182,12 @@ export class ReleasesApiService extends BaseApiService {
    *  server's checkout to fill the form; nothing is saved. 404 when there is none. */
   readonly projectBuildFile = this.protocol(RestEndpointProtocol).queryWith<ProjectBuild, ProjectParams & { path: string }>(
     ({ projectId, path }) => `${ENV}/project-build/file?${project(projectId)}&path=${enc(path)}`
+  );
+
+  /** An own build proposed from the repository's Dockerfile and chart, read from the
+   *  server's checkout; nothing is saved. */
+  readonly projectBuildDetected = this.protocol(RestEndpointProtocol).queryWith<DetectedBuild, ProjectParams>(
+    ({ projectId }) => `${ENV}/project-build/detected?${project(projectId)}`
   );
 
   /** The organization's environments: read here only for `may_manage`, whether the caller decides deploys. */

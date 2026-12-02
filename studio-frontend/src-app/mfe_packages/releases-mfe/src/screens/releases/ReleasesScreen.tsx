@@ -492,7 +492,9 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
                 )}
               </StageHead>
               {buildNote && <PathStepNote step={buildNote} onIntent={onIntent} />}
-              {targets && <BuildSetup round={round} onChanged={changed} onEnvironment={() => show('environment')} />}
+              {targets && (
+                <BuildSetup round={round} bindings={targets.bindings} onChanged={changed} onEnvironment={() => show('environment')} />
+              )}
               {buildRead === 'ready' && product.length === 0 && (
                 <div className={styles.emptyState} data-releases-empty="builds">
                   <p className={styles.muted}>{t('builds_empty')}</p>
