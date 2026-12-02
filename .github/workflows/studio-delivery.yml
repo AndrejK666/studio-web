@@ -355,6 +355,8 @@ jobs:
       - run: node theia/docker/materialize-workspace.test.mjs
       - run: node theia/docker/workspace-root.test.mjs
       - run: node theia/docker/git-credentials.test.mjs
+      # What the Glasshouse image's IDE build leaves out (theia/Dockerfile).
+      - run: node --test theia/docker/edition-extensions.test.mjs
       # The launcher's half of the workspace-root contract: a workspace that is
       # not a git repository is an ordinary workspace.
       - run: node --test theia/browser-app/scripts/start-browser.test.js

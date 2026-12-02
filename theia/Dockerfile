@@ -47,6 +47,9 @@ COPY electron-app/package.json electron-app/package.json
 # on a missing entry point, and without those bundles mermaid-view.js and
 # katex-runtime.js have no `mermaid.js` / `katex.js` script to load.
 COPY esbuild.mjs gen-esbuild.browser.mjs gen-esbuild.node.mjs mermaid-entry.mjs katex-entry.mjs ./
+# What browser-app/esbuild.mjs answers two inlined libraries with (mermaid,
+# date-fns locales); without them the main build fails to resolve.
+COPY esbuild-shims/ esbuild-shims/
 # patch-package runs from `postinstall`; without patches/ in the build
 # context it silently no-ops and the THEIA_CODEX_PATH / THEIA_CLAUDE_CODE_PATH
 # overrides in @theia/ai-codex and @theia/ai-claude-code are never applied.
@@ -114,6 +117,22 @@ RUN set -eu; \
     }; \
     fetch_vsix Anthropic claude-code 2.1.292 anthropic.claude-code; \
     fetch_vsix openai chatgpt 26.5803.61601 openai.chatgpt
+
+# ── Build: the Glasshouse IDE (the `glasshouse` target below) ──
+# The same app without the Theia extensions the Glasshouse workbench never
+# shows: drawio-editor (diagrams) and gearbox-studio (Gearbox, whose engine a
+# portal session never starts anyway: STUDIO_GEARBOX_ENABLED=0 in
+# entrypoint.sh). Taken off the app's dependencies and built again, so they
+# are gone from bundle.js and from lib/backend alike; the Studio image keeps
+# the build above. Measured 2026-12-02 on Test's image: bundle.js 626 KB
+# smaller (167 KB gzipped) than the same build with them.
+FROM build AS build-glasshouse
+ARG STUDIO_BUNDLE_MODE=production
+ARG GLASSHOUSE_LEFT_OUT_EXTENSIONS="drawio-editor gearbox-studio"
+RUN --mount=type=bind,source=docker/edition-extensions.mjs,target=/tmp/edition-extensions.mjs \
+    node /tmp/edition-extensions.mjs browser-app/package.json $GLASSHOUSE_LEFT_OUT_EXTENSIONS \
+    && cd browser-app \
+    && npx theia build --mode "$STUDIO_BUNDLE_MODE"
 
 
 # Constructor Studio deliberately requires a newer Python patch release than
@@ -694,6 +713,17 @@ RUN set -eux; \
     test "$(pnpm --version)" = "${GLASSHOUSE_PNPM_VERSION}"; \
     /usr/local/bin/node --version
 USER node
+# The Glasshouse IDE build (stage `build-glasshouse`), over the Studio one:
+# every file of the same name replaced, nothing else there.
+COPY --from=build-glasshouse --chown=node:node /app/browser-app/package.json /app/browser-app/package.json
+COPY --from=build-glasshouse --chown=node:node /app/browser-app/lib /app/browser-app/lib
+# The assistants' own extensions (anthropic.claude-code, openai.chatgpt)
+# activate `onStartupFinished` in every session, and this workbench chats
+# through OpenChamber: left out of the IDE's start (start-browser.js). They
+# stay in the image; a session given an empty STUDIO_DISABLED_PLUGINS starts
+# them again. Claude Code and Codex themselves stay: the CLIs in the terminal
+# and Theia's own agents (@theia/ai-claude-code, @theia/ai-codex).
+ENV STUDIO_DISABLED_PLUGINS="anthropic.claude-code openai.chatgpt"
 # PATH first for everyone in the session; STUDIO_THEIA_NODE for the IDE only
 # (entrypoint.sh). GLASSHOUSE_PNPM_* are read by session-entrypoint.
 ENV PATH=/opt/node24/bin:$PATH \
