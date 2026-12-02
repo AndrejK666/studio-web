@@ -1024,12 +1024,14 @@ pub fn builtin_catalogue() -> Vec<KitDescriptor> {
             "Technical due diligence of an acquisition target: the deal as a project, the target's repositories as its sources, findings, risks and open questions, the evidence Studio already holds, and a recommendation the deal lead signs off.",
             &["project"],
         ),
-        // Glasshouse's project type, installed for the one project it is.
+        // Glasshouse's project type, installed for the one project it is; and
+        // at the organization, whose Vendor snapshots tab it draws (its
+        // kit.json `levels`).
         kit(
             VENDOR_CODE_KIT,
             "Vendor code",
             "A company's work on its vendor's code: the project is a fork of the vendor's repository, its specifications improved and read into a domain model, changed in the IDE, built and deployed.",
-            &["project"],
+            &["organization", "project"],
         ),
         kit(
             "assistant",

@@ -1328,6 +1328,18 @@ request	PUT /studio-environments/v1/project-build	images.secret_name_path	String
 request	PUT /studio-environments/v1/project-build	images.tag_path	String	optional
 request	PUT /studio-environments/v1/project-build	images.target	String	optional
 request	PUT /studio-environments/v1/project-build	kind	String	required
+request	PUT /studio-environments/v1/project-build	web	{}	optional
+request	PUT /studio-environments/v1/project-build	web.env	BTreeMap<String,String>	optional
+request	PUT /studio-environments/v1/project-build	web.health_path	String	optional
+request	PUT /studio-environments/v1/project-build	web.port	u32	optional
+request	PUT /studio-environments/v1/project-build	web.read_only_root_filesystem	bool	optional
+request	PUT /studio-environments/v1/project-build	web.resources	{}	optional
+request	PUT /studio-environments/v1/project-build	web.resources.cpu_limit	String	optional
+request	PUT /studio-environments/v1/project-build	web.resources.cpu_request	String	optional
+request	PUT /studio-environments/v1/project-build	web.resources.memory_limit	String	optional
+request	PUT /studio-environments/v1/project-build	web.resources.memory_request	String	optional
+request	PUT /studio-environments/v1/project-build	web.run_as_user	u32	optional
+request	PUT /studio-environments/v1/project-build	web.writable_paths	Vec<String>	optional
 request	PUT /studio-environments/v1/project-environments/{}	allow_broad_registry_token	bool	optional
 request	PUT /studio-environments/v1/project-environments/{}	build_namespace	String	optional
 request	PUT /studio-environments/v1/project-environments/{}	builder_image	String	optional
@@ -4229,6 +4241,18 @@ response	GET /studio-environments/v1/project-build	images.secret_name_path	Strin
 response	GET /studio-environments/v1/project-build	images.tag_path	String	optional
 response	GET /studio-environments/v1/project-build	images.target	String	optional
 response	GET /studio-environments/v1/project-build	kind	String	always
+response	GET /studio-environments/v1/project-build	web	{}	optional
+response	GET /studio-environments/v1/project-build	web.env	BTreeMap<String,String>	optional
+response	GET /studio-environments/v1/project-build	web.health_path	String	optional
+response	GET /studio-environments/v1/project-build	web.port	u32	optional
+response	GET /studio-environments/v1/project-build	web.read_only_root_filesystem	bool	optional
+response	GET /studio-environments/v1/project-build	web.resources	{}	optional
+response	GET /studio-environments/v1/project-build	web.resources.cpu_limit	String	optional
+response	GET /studio-environments/v1/project-build	web.resources.cpu_request	String	optional
+response	GET /studio-environments/v1/project-build	web.resources.memory_limit	String	optional
+response	GET /studio-environments/v1/project-build	web.resources.memory_request	String	optional
+response	GET /studio-environments/v1/project-build	web.run_as_user	u32	optional
+response	GET /studio-environments/v1/project-build	web.writable_paths	Vec<String>	optional
 response	GET /studio-environments/v1/project-build/file	cache	{}	optional
 response	GET /studio-environments/v1/project-build/file	cache.size	String	optional
 response	GET /studio-environments/v1/project-build/file	cache.storage_class	String	optional
@@ -4247,6 +4271,18 @@ response	GET /studio-environments/v1/project-build/file	images.secret_name_path	
 response	GET /studio-environments/v1/project-build/file	images.tag_path	String	optional
 response	GET /studio-environments/v1/project-build/file	images.target	String	optional
 response	GET /studio-environments/v1/project-build/file	kind	String	always
+response	GET /studio-environments/v1/project-build/file	web	{}	optional
+response	GET /studio-environments/v1/project-build/file	web.env	BTreeMap<String,String>	optional
+response	GET /studio-environments/v1/project-build/file	web.health_path	String	optional
+response	GET /studio-environments/v1/project-build/file	web.port	u32	optional
+response	GET /studio-environments/v1/project-build/file	web.read_only_root_filesystem	bool	optional
+response	GET /studio-environments/v1/project-build/file	web.resources	{}	optional
+response	GET /studio-environments/v1/project-build/file	web.resources.cpu_limit	String	optional
+response	GET /studio-environments/v1/project-build/file	web.resources.cpu_request	String	optional
+response	GET /studio-environments/v1/project-build/file	web.resources.memory_limit	String	optional
+response	GET /studio-environments/v1/project-build/file	web.resources.memory_request	String	optional
+response	GET /studio-environments/v1/project-build/file	web.run_as_user	u32	optional
+response	GET /studio-environments/v1/project-build/file	web.writable_paths	Vec<String>	optional
 response	GET /studio-environments/v1/project-environments	items	Vec<{}>	always
 response	GET /studio-environments/v1/project-environments	items.allow_broad_registry_token	bool	always
 response	GET /studio-environments/v1/project-environments	items.build_namespace	String	optional
@@ -6701,6 +6737,30 @@ response	GET /studio-user/v1/users/{}/memberships	items.source	String	always
 response	GET /studio-user/v1/users/{}/memberships	items.status	String	always
 response	GET /studio-user/v1/users/{}/memberships	items.updated_at_epoch_ms	i64	always
 response	GET /studio-user/v1/users/{}/memberships	items.user_id	String	always
+response	GET /studio-vendor-code/v1/snapshots	items	Vec<{}>	always
+response	GET /studio-vendor-code/v1/snapshots	items.already_published	bool	optional
+response	GET /studio-vendor-code/v1/snapshots	items.branch	String	optional
+response	GET /studio-vendor-code/v1/snapshots	items.commit	String	optional
+response	GET /studio-vendor-code/v1/snapshots	items.company	String	optional
+response	GET /studio-vendor-code/v1/snapshots	items.created_at	String	always
+response	GET /studio-vendor-code/v1/snapshots	items.created_repository	bool	optional
+response	GET /studio-vendor-code/v1/snapshots	items.error	String	optional
+response	GET /studio-vendor-code/v1/snapshots	items.finished_at	String	optional
+response	GET /studio-vendor-code/v1/snapshots	items.git_ref	String	always
+response	GET /studio-vendor-code/v1/snapshots	items.label	String	always
+response	GET /studio-vendor-code/v1/snapshots	items.private	bool	always
+response	GET /studio-vendor-code/v1/snapshots	items.progress	String	optional
+response	GET /studio-vendor-code/v1/snapshots	items.requested_by	String	always
+response	GET /studio-vendor-code/v1/snapshots	items.run_id	String	always
+response	GET /studio-vendor-code/v1/snapshots	items.source_commit	String	optional
+response	GET /studio-vendor-code/v1/snapshots	items.source_connection_id	String	always
+response	GET /studio-vendor-code/v1/snapshots	items.source_repository	String	always
+response	GET /studio-vendor-code/v1/snapshots	items.status	String	always
+response	GET /studio-vendor-code/v1/snapshots	items.summary	String	optional
+response	GET /studio-vendor-code/v1/snapshots	items.target_connection_id	String	always
+response	GET /studio-vendor-code/v1/snapshots	items.target_repository	String	always
+response	GET /studio-vendor-code/v1/snapshots	items.target_tenant	String	always
+response	GET /studio-vendor-code/v1/snapshots	total	u32	always
 response	PATCH /studio-connector/v1/connections/{}	account	String	always
 response	PATCH /studio-connector/v1/connections/{}	avatar_url	String	optional
 response	PATCH /studio-connector/v1/connections/{}	checks	Vec<{}>	always
@@ -9408,6 +9468,18 @@ response	PUT /studio-environments/v1/project-build	images.secret_name_path	Strin
 response	PUT /studio-environments/v1/project-build	images.tag_path	String	optional
 response	PUT /studio-environments/v1/project-build	images.target	String	optional
 response	PUT /studio-environments/v1/project-build	kind	String	always
+response	PUT /studio-environments/v1/project-build	web	{}	optional
+response	PUT /studio-environments/v1/project-build	web.env	BTreeMap<String,String>	optional
+response	PUT /studio-environments/v1/project-build	web.health_path	String	optional
+response	PUT /studio-environments/v1/project-build	web.port	u32	optional
+response	PUT /studio-environments/v1/project-build	web.read_only_root_filesystem	bool	optional
+response	PUT /studio-environments/v1/project-build	web.resources	{}	optional
+response	PUT /studio-environments/v1/project-build	web.resources.cpu_limit	String	optional
+response	PUT /studio-environments/v1/project-build	web.resources.cpu_request	String	optional
+response	PUT /studio-environments/v1/project-build	web.resources.memory_limit	String	optional
+response	PUT /studio-environments/v1/project-build	web.resources.memory_request	String	optional
+response	PUT /studio-environments/v1/project-build	web.run_as_user	u32	optional
+response	PUT /studio-environments/v1/project-build	web.writable_paths	Vec<String>	optional
 response	PUT /studio-environments/v1/project-environments/{}	allow_broad_registry_token	bool	always
 response	PUT /studio-environments/v1/project-environments/{}	build_namespace	String	optional
 response	PUT /studio-environments/v1/project-environments/{}	builder_image	String	optional
@@ -9986,6 +10058,8 @@ route	DELETE /studio-organizations/v1/access-grants
 route	DELETE /studio-organizations/v1/logo
 route	DELETE /studio-organizations/v1/organizations/{}
 route	DELETE /studio-organizations/v1/project-types
+route	DELETE /studio-organizations/v1/projects
+route	DELETE /studio-organizations/v1/workspaces
 route	DELETE /studio-presence/v1/me
 route	DELETE /studio-scheduler/v1/schedules/{}
 route	DELETE /studio-session/v1/desktop-sessions/{}
@@ -10283,6 +10357,7 @@ route	GET /studio-user/v1/platform/roles
 route	GET /studio-user/v1/platform/terms
 route	GET /studio-user/v1/users/{}
 route	GET /studio-user/v1/users/{}/memberships
+route	GET /studio-vendor-code/v1/snapshots
 route	GET <dynamic@src/studio_session/rest.rs>
 route	PATCH /studio-connector/v1/connections/{}
 route	PATCH /studio-documents/v1/delivery-scopes/{}

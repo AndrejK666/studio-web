@@ -437,16 +437,14 @@ impl toolkit::contracts::RestApiCapability for StudioConnectorGear {
                 .ok(),
         );
 
-        Ok(crate::studio_session::device::gate_api(
-            rest::register_routes(
-                router,
-                openapi,
-                self.service.get().cloned(),
-                people,
-                admins,
-                graph,
-            ),
-        ))
+        Ok(crate::studio_session::gate_api(rest::register_routes(
+            router,
+            openapi,
+            self.service.get().cloned(),
+            people,
+            admins,
+            graph,
+        )))
     }
 }
 

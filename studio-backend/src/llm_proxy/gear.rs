@@ -144,15 +144,15 @@ impl toolkit::contracts::RestApiCapability for LlmProxyGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(crate::studio_session::device::gate_api(router));
+            return Ok(crate::studio_session::gate_api(router));
         }
         let providers = self
             .providers
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-llm-proxy not initialized"))?
             .clone();
-        Ok(crate::studio_session::device::gate_api(
-            rest::register_routes(router, openapi, providers),
-        ))
+        Ok(crate::studio_session::gate_api(rest::register_routes(
+            router, openapi, providers,
+        )))
     }
 }

@@ -266,6 +266,9 @@ pub struct VendorSnapshotDto {
 #[toolkit_macros::api_dto(response)]
 pub struct VendorSnapshotListDto {
     pub items: Vec<VendorSnapshotDto>,
+    /// Every snapshot the organization has, across pages: another page exists
+    /// exactly when `offset + items.len() < total`.
+    pub total: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -273,13 +276,10 @@ pub struct SnapshotsQuery {
     /// The vendor's organization; the caller's home when absent.
     #[serde(default)]
     tenant: Option<Uuid>,
-    /// 1..=200, default 50.
-    #[serde(default)]
-    limit: Option<u64>,
+    /// `?offset=&limit=` (docs/api-conventions.md B2): default 50, at most 200.
+    #[serde(flatten)]
+    page: crate::pagination::PageQuery,
 }
-
-const LIST_DEFAULT: u64 = 50;
-const LIST_MAX: u64 = 200;
 
 fn rfc3339(at: time::OffsetDateTime) -> String {
     at.format(&time::format_description::well_known::Rfc3339)
@@ -356,15 +356,18 @@ async fn list_snapshots(
         .hub
         .get::<dyn crate::tasks::RecentRuns>()
         .map_err(|_| unavailable("background work is not available in this deployment"))?;
-    let limit = q.limit.unwrap_or(LIST_DEFAULT).clamp(1, LIST_MAX);
-    let items = runs
-        .runs_of_type(tenant, TASK_TYPE, limit)
+    let (runs, total) = runs
+        .runs_of_type(
+            tenant,
+            TASK_TYPE,
+            q.page.offset() as u64,
+            q.page.limit() as u64,
+        )
         .await
-        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?
-        .into_iter()
-        .filter_map(record_of)
-        .collect();
-    Ok(Json(VendorSnapshotListDto { items }))
+        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
+    let items = runs.into_iter().filter_map(record_of).collect();
+    let total = u32::try_from(total).unwrap_or(u32::MAX);
+    Ok(Json(VendorSnapshotListDto { items, total }))
 }
 
 pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc<State>) -> Router {
@@ -384,6 +387,12 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
             "tenant",
             false,
             "The vendor's organization, when it is not the caller's",
+        )
+        .query_param_typed(
+            "offset",
+            false,
+            "Zero-based index of the first item",
+            "integer",
         )
         .query_param_typed("limit", false, "1..=200 (default 50)", "integer")
         .handler(list_snapshots)

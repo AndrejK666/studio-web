@@ -831,6 +831,35 @@ pub struct CascadeQuery {
     pub cascade: bool,
 }
 
+/// `DELETE /workspaces?workspace_id=&cascade=`: the workspace is named in the
+/// query, never in the path (docs/api-conventions.md C2, `scope-in-path`).
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct DeleteWorkspaceQuery {
+    #[serde(default)]
+    pub workspace_id: Option<String>,
+    #[serde(default)]
+    pub cascade: bool,
+}
+
+/// `DELETE /projects?project_id=`: the project is named in the query, as
+/// everywhere else (docs/api-conventions.md C2, `scope-in-path`).
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct DeleteProjectQuery {
+    #[serde(default)]
+    pub project_id: Option<String>,
+}
+
+/// A required id from the query: 400 when it is missing or blank.
+fn required_id<'a>(raw: Option<&'a str>, param: &str) -> ApiResult<&'a str> {
+    raw.map(str::trim)
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| {
+            OrganizationError::invalid_argument()
+                .with_field_violation(param, format!("`{param}` is required"), "REQUIRED")
+                .create()
+        })
+}
+
 fn tenant_uuid(raw: &str, what: &str) -> ApiResult<Uuid> {
     Uuid::parse_str(raw).map_err(|_| {
         OrganizationError::invalid_argument()
@@ -902,11 +931,11 @@ fn administration_required() -> CanonicalError {
 async fn delete_workspace(
     Extension(ctx): Extension<SecurityContext>,
     Extension(service): Extension<Option<Arc<OrganizationService>>>,
-    Path(workspace_id): Path<String>,
-    axum::extract::Query(query): axum::extract::Query<CascadeQuery>,
+    axum::extract::Query(query): axum::extract::Query<DeleteWorkspaceQuery>,
 ) -> ApiResult<StatusCode> {
     let service = configured(service)?;
-    let workspace = tenant_uuid(&workspace_id, "workspace")?;
+    let workspace_id = required_id(query.workspace_id.as_deref(), "workspace_id")?;
+    let workspace = tenant_uuid(workspace_id, "workspace")?;
     if !service.may_restructure(&ctx, workspace).await {
         return Err(administration_required());
     }
@@ -926,10 +955,11 @@ async fn delete_workspace(
 async fn delete_project(
     Extension(ctx): Extension<SecurityContext>,
     Extension(service): Extension<Option<Arc<OrganizationService>>>,
-    Path(project_id): Path<String>,
+    axum::extract::Query(query): axum::extract::Query<DeleteProjectQuery>,
 ) -> ApiResult<StatusCode> {
     let service = configured(service)?;
-    let project = tenant_uuid(&project_id, "project")?;
+    let project_id = required_id(query.project_id.as_deref(), "project_id")?;
+    let project = tenant_uuid(project_id, "project")?;
     if !service.may_restructure(&ctx, project).await {
         return Err(administration_required());
     }
@@ -2074,8 +2104,8 @@ pub fn register_routes(
              workspaces and projects it holds, while it still holds any: work is not \
              disposed of by answering a prompt. With `cascade=true` the caller asked for \
              them to go too, after a confirmation that named them: every project (its IDE \
-             sessions ended) and every workspace is deleted first, as `DELETE workspaces/{id}` \
-             would. The git provider's repositories and the environments' cluster namespaces \
+             sessions ended) and every workspace is deleted first, as \
+             `DELETE workspaces?workspace_id=` would. The git provider's repositories and the environments' cluster namespaces \
              are not touched. Answers 204 with no body.",
         )
         .tag("StudioOrganizations")
@@ -2097,20 +2127,20 @@ pub fn register_routes(
         .error_503(openapi)
         .register(router, openapi);
 
-    let router = OperationBuilder::delete("/studio-organizations/v1/workspaces/{workspace_id}")
+    let router = OperationBuilder::delete("/studio-organizations/v1/workspaces")
         .operation_id("studio_organizations.delete_workspace")
         .summary("Delete a workspace")
         .description(
             "Whoever administers its organization may (`people.manage`: the owner and admin \
              roles), and so may a platform administrator. Refused with `NOT_EMPTY`, naming how \
              many projects it holds, while it holds any; with `cascade=true` they are deleted \
-             first, each as `DELETE projects/{id}` would. Every tenant that goes is announced \
+             first, each as `DELETE projects?project_id=` would. Every tenant that goes is announced \
              as `tenant.deleted` on the organization's channel. Answers 204 with no body.",
         )
         .tag("StudioOrganizations")
         .authenticated()
         .require_license_features::<License>([])
-        .path_param("workspace_id", "Workspace (tenant) id")
+        .query_param_typed("workspace_id", true, "Workspace (tenant) id", "string")
         .query_param("cascade", false, "`true`: its projects are deleted with it")
         .handler(delete_workspace)
         .no_content_response(StatusCode::NO_CONTENT, "Deleted")
@@ -2122,7 +2152,7 @@ pub fn register_routes(
         .error_503(openapi)
         .register(router, openapi);
 
-    let router = OperationBuilder::delete("/studio-organizations/v1/projects/{project_id}")
+    let router = OperationBuilder::delete("/studio-organizations/v1/projects")
         .operation_id("studio_organizations.delete_project")
         .summary("Delete a project")
         .description(
@@ -2137,7 +2167,7 @@ pub fn register_routes(
         .tag("StudioOrganizations")
         .authenticated()
         .require_license_features::<License>([])
-        .path_param("project_id", "Project (tenant) id")
+        .query_param_typed("project_id", true, "Project (tenant) id", "string")
         .handler(delete_project)
         .no_content_response(StatusCode::NO_CONTENT, "Deleted")
         .error_400(openapi)

@@ -214,9 +214,9 @@ impl RestApiCapability for McpGear {
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-mcp not initialized"))?
             .clone();
-        Ok(crate::studio_session::device::gate_api(
-            rest::register_routes(router, openapi, state),
-        ))
+        Ok(crate::studio_session::gate_api(rest::register_routes(
+            router, openapi, state,
+        )))
     }
 }
 

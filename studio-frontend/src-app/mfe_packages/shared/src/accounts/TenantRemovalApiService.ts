@@ -18,9 +18,11 @@ export const ORGANIZATIONS_API_BASE_URL = '/cf/studio-organizations/v1';
 const id = (value: string): string => encodeURIComponent(value);
 const cascaded = (cascade: boolean): string => (cascade ? '?cascade=true' : '');
 
-export const projectRemovalPath = (projectId: string): string => `/projects/${id(projectId)}`;
+// A project and a workspace are named in the query, never in the path
+// (docs/api-conventions.md C2, `scope-in-path`).
+export const projectRemovalPath = (projectId: string): string => `/projects?project_id=${id(projectId)}`;
 export const workspaceRemovalPath = (workspaceId: string, cascade = false): string =>
-  `/workspaces/${id(workspaceId)}${cascaded(cascade)}`;
+  `/workspaces?workspace_id=${id(workspaceId)}${cascade ? '&cascade=true' : ''}`;
 export const organizationRemovalPath = (organizationId: string, cascade = false): string =>
   `/organizations/${id(organizationId)}${cascaded(cascade)}`;
 

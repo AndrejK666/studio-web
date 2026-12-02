@@ -34,6 +34,8 @@ export interface VendorSnapshot {
 
 export interface VendorSnapshotList {
   items: VendorSnapshot[];
+  /** Every snapshot the organization has, across pages (`?offset=&limit=`). */
+  total: number;
 }
 
 /** One side of `POST /snapshots`. */

@@ -71,7 +71,7 @@ beforeEach(() => {
     organizations: () => answer({ items: [tenant('vendor', 'FrontX vendor'), tenant('company', 'Constructor Labs')] }),
     memberships: answer({ items: [] }),
     tenant: () => answer(null),
-    snapshots: () => answer({ items: [published] }),
+    snapshots: () => answer({ items: [published], total: 1 }),
     connections: ({ tenantId }: { tenantId: string }) =>
       answer({
         items:
@@ -112,7 +112,7 @@ describe('Organization › Vendor snapshots', () => {
   });
 
   it('says so when nothing was published, and asks for an organization when none is open', async () => {
-    service.snapshots = () => answer({ items: [] });
+    service.snapshots = () => answer({ items: [], total: 0 });
     const { unmount } = render(<VendorSnapshotsScreen />);
     expect(await screen.findByText('empty_title')).toBeTruthy();
     unmount();

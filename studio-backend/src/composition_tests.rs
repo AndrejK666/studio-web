@@ -600,6 +600,10 @@ fn glasshouse_runs_a_gear_project_model_shares_with_spec_mapping() {
         // else brings them; the spec graph's runs.
         assert!(gear_on("studio-spec-graph"));
         assert!(gear_on("studio-documents") && gear_on("studio-artifact-ingest"));
-        assert!(!gear_on("studio-product") && !gear_on("studio-components-catalog"));
+        // studio-product is on all the same: the vendor-code kit brings it
+        // too (f3d51bfc9), since its `ProjectFiles` port is how an own build
+        // reads the project's repository. The components catalogue stays off.
+        assert!(gear_on("studio-product"));
+        assert!(!gear_on("studio-components-catalog"));
     });
 }

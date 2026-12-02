@@ -43,8 +43,8 @@ This README is what you need to work in the directory.
   the tenant tree itself.
 
 - Deleting a project, a workspace, and what an organization holds
-  ([`tenant_delete.rs`](tenant_delete.rs)): `DELETE projects/{id}`,
-  `DELETE workspaces/{id}?cascade=` and `?cascade=` on `DELETE
+  ([`tenant_delete.rs`](tenant_delete.rs)): `DELETE projects?project_id=`,
+  `DELETE workspaces?workspace_id=&cascade=` and `?cascade=` on `DELETE
   organizations/{id}`. Refused with `NOT_EMPTY` and the counts unless the
   caller asked for the cascade. A project's IDE sessions end first through
   studio-session's `ProjectSessionsClientV1`; repositories and cluster
