@@ -445,6 +445,15 @@ fn chat_model_on(key: &ProviderKey, model: &str) -> String {
     }
 }
 
+/// A provider a member may keep a profile key for: a private credstore
+/// secret, owned by the member, named by `secret_ref`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileKeySlot {
+    pub name: String,
+    pub secret_ref: String,
+    pub chat_model: Option<String>,
+}
+
 /// What [`Providers::client_config`] tells an IDE.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatSettings {
@@ -808,6 +817,20 @@ impl Providers {
             }
         }
         out
+    }
+
+    /// The providers a member may keep a profile key for, in configuration
+    /// order: each one's name, the credstore reference its profile key is
+    /// saved under, and its chat model. Nothing secret, nothing per caller.
+    pub fn profile_key_slots(&self) -> Vec<ProfileKeySlot> {
+        self.list
+            .iter()
+            .map(|p| ProfileKeySlot {
+                name: p.name.clone(),
+                secret_ref: p.secret_ref.clone(),
+                chat_model: p.chat_model.clone().filter(|m| !m.trim().is_empty()),
+            })
+            .collect()
     }
 
     /// What the IDE configures its chat with, for this caller.
@@ -1548,6 +1571,31 @@ mod tests {
                 "{keys:?}"
             );
         }
+    }
+
+    /// Every configured provider is one a member may keep a profile key for,
+    /// in configuration order, under its own secret reference.
+    #[test]
+    fn profile_key_slots_follow_the_configuration() {
+        let mut list = default_providers();
+        list.push(ProviderConfig {
+            name: "silent".into(),
+            secret_ref: "silent-key".into(),
+            chat_model: Some(" ".into()),
+            ..default_providers()[1].clone()
+        });
+        let providers = providers_with(list.clone(), Keys::of(&[]), true);
+        let slots = providers.profile_key_slots();
+        assert_eq!(
+            slots.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>()
+        );
+        let anthropic = &slots[0];
+        assert_eq!(anthropic.secret_ref, "anthropic-key");
+        assert_eq!(anthropic.chat_model.as_deref(), Some("claude-sonnet-5-5"));
+        let silent = slots.last().expect("the added provider");
+        assert_eq!(silent.secret_ref, "silent-key");
+        assert_eq!(silent.chat_model, None, "a blank model is none");
     }
 
     /// No key for any chat provider: no model, and a reason that says where

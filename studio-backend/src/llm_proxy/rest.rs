@@ -97,7 +97,50 @@ pub struct LlmKeyListDto {
     pub total: u32,
 }
 
+/// A provider a member may keep a profile key for.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct LlmProviderDto {
+    /// The provider (`anthropic`, `openai`, `token-factory`).
+    pub name: String,
+    /// The credstore reference a member's profile key for it is saved under,
+    /// as a private secret of their own.
+    pub secret_ref: String,
+    /// The model the IDE's chat uses on it; absent when the chat never picks it.
+    pub chat_model: Option<String>,
+}
+
+impl From<providers::ProfileKeySlot> for LlmProviderDto {
+    fn from(s: providers::ProfileKeySlot) -> Self {
+        Self {
+            name: s.name,
+            secret_ref: s.secret_ref,
+            chat_model: s.chat_model,
+        }
+    }
+}
+
+/// The providers this deployment's proxy is configured with.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct LlmProviderListDto {
+    pub items: Vec<LlmProviderDto>,
+    pub total: u32,
+}
+
 /* ── Handlers ── */
+
+async fn list_providers(
+    Extension(providers): Extension<Arc<Providers>>,
+) -> ApiResult<JsonBody<LlmProviderListDto>> {
+    let items: Vec<LlmProviderDto> = providers
+        .profile_key_slots()
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    let total = u32::try_from(items.len()).unwrap_or(u32::MAX);
+    Ok(Json(LlmProviderListDto { items, total }))
+}
 
 async fn list_keys(
     Extension(ctx): Extension<SecurityContext>,
@@ -366,6 +409,28 @@ pub fn register_routes(
         .require_license_features::<License>([])
         .handler(list_keys)
         .json_response_with_schema::<LlmKeyListDto>(openapi, StatusCode::OK, "The caller's keys")
+        .error_401(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::get("/studio-llm/v1/providers")
+        .operation_id("studio_llm.list_providers")
+        .summary("The model providers a member may keep a profile key for")
+        .description(
+            "The providers this proxy is configured with, in the order the chat tries \
+             them: each one's name, the credstore reference a member's profile key for it \
+             is saved under (a private secret of their own), and its chat model. The \
+             same for every caller; never a key, nor whether the caller has one (see keys).",
+        )
+        .tag("StudioLlm")
+        .authenticated()
+        .require_license_features::<License>([])
+        .handler(list_providers)
+        .json_response_with_schema::<LlmProviderListDto>(
+            openapi,
+            StatusCode::OK,
+            "The configured providers",
+        )
         .error_401(openapi)
         .error_500(openapi)
         .register(router, openapi);

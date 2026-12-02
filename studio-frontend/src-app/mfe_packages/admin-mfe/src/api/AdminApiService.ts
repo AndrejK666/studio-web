@@ -24,6 +24,8 @@ import {
   type ModelKeyList,
 } from '@constructor-studio/mfe-shared';
 import type {
+  ModelProviderList,
+  SecretSharing,
   AliasConfirmReport,
   AliasWrite,
   CatalogType,
@@ -300,12 +302,12 @@ export class AdminApiService extends BaseApiService {
 
   readonly createSecret = this.protocol(RestEndpointProtocol).mutation<
     unknown,
-    { reference: string; value: string; sharing: 'tenant'; type?: string }
+    { reference: string; value: string; sharing: SecretSharing; type?: string }
   >('POST', '/credstore/v1/secrets');
 
   /** Unconditional overwrite (`If-Match: *`, see the plugin above). */
   rotateSecret(reference: string) {
-    return this.rest.mutation<unknown, { value: string; sharing: 'tenant'; type?: string }>(
+    return this.rest.mutation<unknown, { value: string; sharing: SecretSharing; type?: string }>(
       'PUT',
       `/credstore/v1/secrets/${e(reference)}`
     );
@@ -317,6 +319,9 @@ export class AdminApiService extends BaseApiService {
 
   /** The caller's model keys (studio-llm-proxy, issue #1130): Profile › Connections shows the profile ones. */
   readonly myModelKeys = this.protocol(RestEndpointProtocol).query<ModelKeyList>('/studio-llm/v1/keys');
+
+  /** The providers a member may keep a profile key for, and the secret each is saved under. */
+  readonly modelProviders = this.protocol(RestEndpointProtocol).query<ModelProviderList>('/studio-llm/v1/providers');
 
   /** Unconditional (`If-Match: *`, see the plugin above). */
   deleteSecret(reference: string) {
