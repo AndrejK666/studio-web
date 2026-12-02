@@ -15,6 +15,7 @@ export type Intent =
   | { kind: "deploy"; environmentId: string | null; research: boolean }
   | { kind: "deployment"; id: string }
   | { kind: "url"; url: string }
+  | { kind: "rebuild" }
   | { kind: "none" };
 
 /** The screens a step leads to, by their routes. */
@@ -36,6 +37,8 @@ export function intentOf(a: Pick<PathAction, "kind"> & Partial<PathAction>, depl
     case "open_build":
     case "set_own_build":
       return { kind: "tab", tab: "build" };
+    case "rebuild":
+      return { kind: "rebuild" };
     case "deploy":
     case "retry":
       return { kind: "deploy", environmentId: a.environment_id ?? null, research: false };

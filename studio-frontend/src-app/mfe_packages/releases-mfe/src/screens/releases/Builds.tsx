@@ -184,6 +184,9 @@ export function ProjectBuilds({
         </Button>
       )}
       <ProductBuilds builds={builds} now={now} onImages={onImages} />
+      {/* Nothing to show from CI yet (no run, no build workflow chosen): the
+          section only puzzled people (Glasshouse, a Gitea repository). */}
+      {!(runs && runs.length === 0 && !config?.build && !runsError) && (
       <details className={styles.card} data-build-in-ci>
         <summary className={styles.summary}>
           <b>{t('build_in_ci_title')}</b>{' '}
@@ -202,6 +205,7 @@ export function ProjectBuilds({
           now={now}
         />
       </details>
+      )}
     </section>
   );
 }

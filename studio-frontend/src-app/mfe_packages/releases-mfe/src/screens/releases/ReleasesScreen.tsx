@@ -350,6 +350,10 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
       case 'url':
         window.open(intent.url, '_blank', 'noopener,noreferrer');
         return;
+      case 'rebuild':
+        if (clusterTarget) void buildInCluster();
+        else show('build');
+        return;
       default:
     }
   };
