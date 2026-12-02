@@ -234,6 +234,36 @@ impl TaskQueue for TaskService {
 pub trait RecentRuns: Send + Sync + 'static {
     /// Up to `limit` runs of `tenant`, newest first.
     async fn recent_runs(&self, tenant: Uuid, limit: u64) -> anyhow::Result<Vec<RunSummary>>;
+
+    /// Up to `limit` runs of one task type in `tenant`, newest first, with
+    /// what each ended with: for the gear that owns the task type and lists
+    /// its own work (the vendor's snapshots). The caller has already been
+    /// shown to reach `tenant`.
+    async fn runs_of_type(
+        &self,
+        tenant: Uuid,
+        task_type: &str,
+        limit: u64,
+    ) -> anyhow::Result<Vec<RunRecord>>;
+}
+
+/// One run of a task type, as [`RecentRuns::runs_of_type`] answers it.
+#[derive(Debug, Clone)]
+pub struct RunRecord {
+    pub id: Uuid,
+    /// `queued`, `running`, `succeeded`, `failed` or `cancelled`.
+    pub state: String,
+    /// What the handler was given; its shape belongs to the task type.
+    pub payload: serde_json::Value,
+    /// The phase the handler last reported.
+    pub progress: Option<String>,
+    pub summary: Option<String>,
+    /// The handler's structured result; its shape belongs to the task type.
+    pub result: Option<serde_json::Value>,
+    pub last_error: Option<String>,
+    pub requested_by: Uuid,
+    pub created_at: time::OffsetDateTime,
+    pub finished_at: Option<time::OffsetDateTime>,
 }
 
 /// One run, as [`RecentRuns`] answers it.
@@ -272,6 +302,38 @@ impl RecentRuns for TaskService {
                 payload: r.payload,
                 last_error: r.last_error,
                 created_at: r.created_at,
+            })
+            .collect())
+    }
+
+    async fn runs_of_type(
+        &self,
+        tenant: Uuid,
+        task_type: &str,
+        limit: u64,
+    ) -> anyhow::Result<Vec<RunRecord>> {
+        let ctx = service_context(tenant)?;
+        let query = service::RunQuery {
+            state: None,
+            task_type: Some(task_type.to_owned()),
+            project_id: None,
+            offset: 0,
+            limit,
+        };
+        let (rows, _) = TaskService::list(self, &ctx, &[tenant], &query).await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| RunRecord {
+                id: r.id,
+                state: r.state,
+                payload: r.payload,
+                progress: r.progress,
+                summary: r.summary,
+                result: r.result,
+                last_error: r.last_error,
+                requested_by: r.requested_by,
+                created_at: r.created_at,
+                finished_at: r.finished_at,
             })
             .collect())
     }

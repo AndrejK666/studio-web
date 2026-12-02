@@ -9,7 +9,10 @@
 //!   no vendor history, `main` first and `vendor` after;
 //! - `task`: the `vendor_code.snapshot` run, which makes the company's
 //!   repository when it is missing and records what it published;
-//! - `rest`: `POST /studio-vendor-code/v1/snapshots`.
+//! - `rest`: `POST /studio-vendor-code/v1/snapshots` (the run filed under the
+//!   vendor's organization) and `GET /studio-vendor-code/v1/snapshots?tenant=`,
+//!   that organization's snapshots read off its runs (Organization › Vendor
+//!   snapshots, `kits/vendor-code/mfe`).
 //!
 //! The company's `vendor-code` project is then made on that repository, with
 //! `vendor_repository` the source and `base_ref` the snapshot's ref
