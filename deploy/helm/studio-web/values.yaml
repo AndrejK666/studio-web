@@ -483,6 +483,9 @@ backend:
     # One idle Pod of the session image per node, so a deploy pulls it
     # everywhere and the first IDE after it does not wait for the pull
     # (templates/backend/session-image-prepull.yaml). replicas = worker nodes.
+    # Seconds before a session no browser has open is stopped, including one the
+    # portal started on project open that nobody opened. Empty: 900. 0: never.
+    idleSeconds: ""
     prepull:
       enabled: false
       replicas: 3

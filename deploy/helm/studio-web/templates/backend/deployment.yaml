@@ -430,6 +430,12 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
+            {{- if not (kindIs "invalid" .Values.backend.sessions.idleSeconds) }}
+            {{- if ne (toString .Values.backend.sessions.idleSeconds) "" }}
+            - name: STUDIO_SESSION_IDLE_SECS
+              value: {{ .Values.backend.sessions.idleSeconds | toString | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.backend.sessions.extraEnv }}
             {{- $entries := list }}
             {{- range $name, $value := . }}

@@ -29,7 +29,8 @@ use uuid::Uuid;
 
 use super::config::StudioSessionConfig;
 use super::driver::{
-    AdoptedSession, LaunchSpec, LaunchedSession, NoCapacity, SessionAddress, SessionDriver,
+    AdoptedSession, LaunchSpec, LaunchStage, LaunchedSession, NoCapacity, SessionAddress,
+    SessionDriver,
 };
 
 const SESSION_LABEL: &str = "cf.studio.session";
@@ -95,6 +96,45 @@ fn pod_is_live(pod: &Pod, now: k8s_openapi::jiff::Timestamp) -> bool {
             });
     !stuck
 }
+
+/// Where a starting session Pod is, as the portal's loader words it.
+///
+/// Read off the Pod alone: `PodScheduled` says it has a node, a container
+/// that is not running yet is still in `ContainerCreating` — which is where
+/// the kubelet attaches and mounts the workspace volume — and a running one
+/// is preparing the workspace and booting the IDE behind its gate. `None` for
+/// a Pod with no status at all (just created), read as scheduling upstream.
+fn pod_launch_stage(pod: &Pod) -> Option<LaunchStage> {
+    let status = pod.status.as_ref()?;
+    let scheduled = status
+        .conditions
+        .as_ref()
+        .and_then(|conditions| conditions.iter().find(|c| c.type_ == "PodScheduled"))
+        .is_some_and(|c| c.status == "True");
+    if !scheduled {
+        return Some(LaunchStage::Scheduling);
+    }
+    let running = status.container_statuses.as_ref().is_some_and(|all| {
+        all.iter()
+            .any(|c| c.state.as_ref().is_some_and(|s| s.running.is_some()))
+    });
+    Some(if running {
+        LaunchStage::StartingEditor
+    } else {
+        LaunchStage::AttachingVolume
+    })
+}
+
+/// How long a stopped session Pod is given to exit before it is killed.
+///
+/// The Kubernetes default is 30 s, and a session never used it: the
+/// container's PID 1 is `npm`, which does not hand SIGTERM on to the IDE, so
+/// every stop sat out the full 30 s. On a persistent workspace a relaunch
+/// waits for that Pod to be gone (its volume is ReadWriteOnce) — measured on
+/// Test on 2026-12-02, Stop then Open took 35 s, 30 of them this wait. Files
+/// are on the volume as soon as they are saved, so a shorter grace loses
+/// nothing that waiting would have kept.
+const SESSION_GRACE_SECONDS: i64 = 5;
 
 /// The Service that fronts a session Pod — same name (a session is one Pod),
 /// so destroy/adopt can derive one from the other.
@@ -493,6 +533,7 @@ impl SessionDriver for KubernetesDriver {
                 // node, and the backend is already holding it. This is the
                 // constraint an ReadWriteMany class would remove.
                 node_selector: node_selector.clone(),
+                termination_grace_period_seconds: Some(SESSION_GRACE_SECONDS),
                 image_pull_secrets,
                 containers: vec![Container {
                     name: spec.runtime.container_name.to_string(),
@@ -617,6 +658,13 @@ impl SessionDriver for KubernetesDriver {
         match self.pods().get_opt(handle).await {
             Ok(Some(pod)) => pod_is_live(&pod, k8s_openapi::jiff::Timestamp::now()),
             _ => false,
+        }
+    }
+
+    async fn launch_stage(&self, handle: &str) -> Option<LaunchStage> {
+        match self.pods().get_opt(handle).await {
+            Ok(Some(pod)) => Some(pod_launch_stage(&pod).unwrap_or(LaunchStage::Scheduling)),
+            _ => None,
         }
     }
 
@@ -839,10 +887,14 @@ fn classify_create(e: kube::Error) -> CreateRefusal {
 #[cfg(test)]
 mod tests {
     use super::{
-        CreateRefusal, STUCK_UNREADY_SECS, SessionAddress, StudioSessionConfig, classify_create,
-        pod_is_live, pod_phase_is_live, session_address, workspace_claim, workspace_claim_name,
+        CreateRefusal, LaunchStage, SESSION_GRACE_SECONDS, STUCK_UNREADY_SECS, SessionAddress,
+        StudioSessionConfig, classify_create, pod_is_live, pod_launch_stage, pod_phase_is_live,
+        session_address, workspace_claim, workspace_claim_name,
     };
-    use k8s_openapi::api::core::v1::{Pod, PodCondition, PodStatus};
+    use k8s_openapi::api::core::v1::{
+        ContainerState, ContainerStateRunning, ContainerStateWaiting, ContainerStatus, Pod,
+        PodCondition, PodStatus,
+    };
     use k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
     use k8s_openapi::jiff::{SignedDuration, Timestamp};
     use std::collections::BTreeMap;
@@ -995,6 +1047,74 @@ mod tests {
 
     fn labels() -> BTreeMap<String, String> {
         BTreeMap::from([("cf.studio.session".to_string(), "1".to_string())])
+    }
+
+    fn pod_with(scheduled: Option<&str>, container: Option<ContainerState>) -> Pod {
+        Pod {
+            status: Some(PodStatus {
+                phase: Some("Pending".to_string()),
+                conditions: scheduled.map(|status| {
+                    vec![PodCondition {
+                        type_: "PodScheduled".to_string(),
+                        status: status.to_string(),
+                        ..Default::default()
+                    }]
+                }),
+                container_statuses: container.map(|state| {
+                    vec![ContainerStatus {
+                        name: "theia".to_string(),
+                        state: Some(state),
+                        ..Default::default()
+                    }]
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// The loader's steps follow the Pod: no node yet, the volume and the
+    /// container on their way, then the IDE booting in a running container.
+    #[test]
+    fn a_starting_pod_says_how_far_it_has_come() {
+        assert_eq!(
+            pod_launch_stage(&pod_with(None, None)),
+            Some(LaunchStage::Scheduling)
+        );
+        assert_eq!(
+            pod_launch_stage(&pod_with(Some("False"), None)),
+            Some(LaunchStage::Scheduling)
+        );
+        let creating = ContainerState {
+            waiting: Some(ContainerStateWaiting {
+                reason: Some("ContainerCreating".to_string()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            pod_launch_stage(&pod_with(Some("True"), Some(creating))),
+            Some(LaunchStage::AttachingVolume)
+        );
+        assert_eq!(
+            pod_launch_stage(&pod_with(Some("True"), None)),
+            Some(LaunchStage::AttachingVolume)
+        );
+        let running = ContainerState {
+            running: Some(ContainerStateRunning::default()),
+            ..Default::default()
+        };
+        assert_eq!(
+            pod_launch_stage(&pod_with(Some("True"), Some(running))),
+            Some(LaunchStage::StartingEditor)
+        );
+        assert_eq!(pod_launch_stage(&Pod::default()), None);
+    }
+
+    /// A stop is not made to sit out Kubernetes' default 30 s (see the const).
+    #[test]
+    fn a_stopped_session_is_not_given_the_default_thirty_seconds() {
+        const { assert!(SESSION_GRACE_SECONDS > 0 && SESSION_GRACE_SECONDS < 30) };
     }
 
     /// An installation adds what its image needs (Glasshouse: Cargo on the

@@ -1234,6 +1234,11 @@ gears:
       # session sets itself. Expanded into this YAML string as text, so a
       # value holds no `"`, `\` or newline. Empty: none.
       k8s_session_extra_env: "${STUDIO_SESSION_EXTRA_ENV:-}"
+      # Stop a session no browser has had open this long, in seconds; one the
+      # portal started in the background when a project was opened and nobody
+      # then opened counts as idle since it started (Helm
+      # backend.sessions.idleSeconds). 0 never stops one for being idle.
+      idle_session_secs: ${STUDIO_SESSION_IDLE_SECS:-900}
       # Keep /workspace on a per-workspace PersistentVolumeClaim instead of
       # an emptyDir. Off by default: it turns session scratch space into
       # cluster storage that outlives the session, and nothing reclaims a

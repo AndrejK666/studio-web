@@ -321,6 +321,15 @@ pub struct SessionService {
     pull_notify: tokio::sync::Notify,
     /// How the reaper learns a session has gone without a browser.
     activity: Arc<dyn SessionActivity>,
+    /// One launch at a time per session id. The portal starts a project's
+    /// session in the background when the project is opened, and the person
+    /// may click Open IDE before that answer is back: two creates racing for
+    /// one name used to end with the second launch destroying the first's
+    /// Pod (the driver clears the name before it creates). Held from the
+    /// reuse check to the cache write, so the second create finds the first's
+    /// session and reuses it. Per process — the chart runs one replica while
+    /// sessions are on.
+    launching: std::sync::Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 fn now_secs() -> u64 {
@@ -351,7 +360,17 @@ impl SessionService {
             model_names: RwLock::new(None),
             pull_notify: tokio::sync::Notify::new(),
             activity,
+            launching: std::sync::Mutex::new(HashMap::new()),
         })
+    }
+
+    /// The lock one session's launches take turns on (see `launching`).
+    fn launch_lock(&self, session_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self
+            .launching
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(locks.entry(session_id).or_default())
     }
 
     /// Every session the runtime has, keyed by id.
@@ -914,6 +933,10 @@ impl SessionService {
         let runtime = crate::ide_runtime::resolve(self.cfg.ide.as_deref())?;
         let owner = (!runtime.can(crate::ide_runtime::Capability::SharedSession))
             .then(|| ctx.subject_id().to_string());
+        // Until this create has reused or launched: a second one for the same
+        // session waits here, then finds this one's session (`launching`).
+        let launch_lock = self.launch_lock(session_id_for_owner(workspace_id, owner.as_deref()));
+        let _launching = launch_lock.lock().await;
         {
             // Keyed by the workspace ALONE, because that is what a session is
             // keyed by everywhere else that decides: `session_id_for` derives
@@ -1479,6 +1502,14 @@ impl SessionService {
             // than re-inserting it.
             None => None,
         }
+    }
+
+    /// How far a starting session's runtime has come, for the readiness run's
+    /// phase; `None` when the session is unknown or its driver cannot say.
+    /// Like [`Self::probe`], no access decision: only that run asks.
+    pub async fn launch_stage(&self, id: Uuid) -> Option<super::driver::LaunchStage> {
+        let handle = self.snapshot().await.get(&id)?.handle.clone();
+        self.driver.launch_stage(&handle).await
     }
 
     /// Proxy lookup by session id ALONE. The browser opens the IDE in an
@@ -2130,6 +2161,8 @@ mod tests {
             Ok(())
         }
         async fn launch(&self, spec: &LaunchSpec) -> anyhow::Result<LaunchedSession> {
+            // A real launch waits on the runtime: give a racing create its turn.
+            tokio::task::yield_now().await;
             let workspace = spec.labels[super::WS_LABEL].parse()?;
             let launch = spec
                 .labels
@@ -2803,6 +2836,41 @@ mod tests {
         assert!(!existed, "a stopped session is launched again, not reused");
         assert_eq!(first.id, second.id, "one session per workspace, by name");
         assert_ne!(first.readiness_key(), second.readiness_key());
+    }
+
+    /// The portal's background start and the person's Open IDE can arrive
+    /// together: one launch, and the second create reuses it rather than
+    /// launching over it.
+    #[tokio::test]
+    async fn two_creates_at_once_launch_one_session() {
+        let root = std::env::temp_dir().join(format!("studio-session-race-{}", Uuid::new_v4()));
+        let runtime = Arc::new(LaunchingRuntime::default());
+        let service = SessionService::new(
+            StudioSessionConfig {
+                workspaces_root: root.to_string_lossy().into_owned(),
+                ..config()
+            },
+            runtime.clone(),
+        );
+        service
+            .set_workspace_access(Arc::new(Reachable(true)))
+            .await;
+        let ws = Uuid::from_u128(0xD6);
+
+        let (first_caller, second_caller) = (ctx(), ctx());
+        let (one, two) = tokio::join!(
+            service.create(&first_caller, ws, None, None, vec![]),
+            service.create(&second_caller, ws, None, None, vec![]),
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let (one, existed_one) = one.expect("the first create");
+        let (two, existed_two) = two.expect("the second create");
+
+        assert_eq!(runtime.launched.lock().unwrap().len(), 1);
+        assert!(runtime.destroyed.lock().unwrap().is_empty());
+        assert_eq!(one.id, two.id);
+        assert!(existed_one != existed_two, "one launched, the other reused");
+        assert_eq!(one.readiness_key(), two.readiness_key());
     }
 
     /// Repeated launches while one is starting follow the same probe.
