@@ -16,6 +16,8 @@ import { useAppSelector, useDomainExtensions, FRONTX_SCREEN_DOMAIN } from '@gear
 import { Menu } from 'lucide-react';
 import { APP_CONTEXT_SLICE_KEY, type AppContextState } from '@/app/slices/appContextSlice';
 import { placementOf, type StudioScreenExtension } from '@/app/mfe/screenLevels';
+import { EditorActions, useEditorShown } from '@/app/mfe/EditorActions';
+import { cn } from '@/app/lib/utils';
 import { useShellText } from '@/app/i18n/shellTranslations';
 import { ContextChain } from '../ContextChain';
 import { ProjectStatusSlot } from '../KitSlot';
@@ -176,6 +178,8 @@ export const ScreenBar: React.FC<ScreenBarProps> = ({ rail, narrow, drawerOpen, 
   const model = useLevelTabs(level);
   const search = useSearchEntry();
   const context = useAppSelector((state) => state[APP_CONTEXT_SLICE_KEY] as AppContextState | undefined);
+  // Over the editor: one slim line, the name folded into the path, actions as icons.
+  const editor = useEditorShown();
   useSearchShortcut(search.open, !!search.extension);
 
   const mounted = model.mounted;
@@ -195,7 +199,7 @@ export const ScreenBar: React.FC<ScreenBarProps> = ({ rail, narrow, drawerOpen, 
   const name = product ? mounted?.presentation?.label : (model.active?.presentation?.label ?? '');
 
   return (
-    <div className={styles.screenBar} data-screen-bar>
+    <div className={cn(styles.screenBar, editor && styles.screenBarSlim)} data-screen-bar data-slim={editor || undefined}>
       {narrow && (
         <button
           type="button"
@@ -226,7 +230,9 @@ export const ScreenBar: React.FC<ScreenBarProps> = ({ rail, narrow, drawerOpen, 
       <ProjectStatusSlot />
       {withScreen && !withPath && !product && (
         <div className={styles.screenActions}>
-          <LevelTabActions model={model} Item={ActionItem} />
+          <LevelTabActions model={model} Item={ActionItem} compact={editor} />
+          {/* Reload, Stop, the desktop hand-off: here rather than in a bar of their own. */}
+          {editor && <EditorActions />}
         </div>
       )}
     </div>

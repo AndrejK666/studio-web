@@ -12,6 +12,7 @@ import {
 import { Skeleton } from '@gears-frontx/ui-kit/skeleton';
 import { RotateCcw, Star } from 'lucide-react';
 import { placementOf } from '@/app/mfe/screenLevels';
+import { EditorActions, useEditorShown } from '@/app/mfe/EditorActions';
 import { useShellText } from '@/app/i18n/shellTranslations';
 import { moveTo } from '@/app/preferences/tab-order';
 import { cn } from '@/app/lib/utils';
@@ -35,9 +36,12 @@ export const LevelTabActions: React.FC<{
   Item: React.ComponentType<{ children: React.ReactNode }>;
   /** Whether Default order is offered: only where the tabs can be dragged. */
   reorder?: boolean;
-}> = ({ model, Item, reorder = true }) => {
+  /** Icons only, the names in their tooltips: the slim bar over the editor. */
+  compact?: boolean;
+}> = ({ model, Item, reorder = true, compact = false }) => {
   const t = useShellText();
   const { pin, pinned, togglePin, saveHidden, all, hidden, setPreview } = model;
+  const named = (label: string) => (compact ? <span className="sr-only">{label}</span> : label);
   return (
     <>
       {reorder && model.reordered && (
@@ -49,7 +53,7 @@ export const LevelTabActions: React.FC<{
             onClick={() => model.saveOrder(model.defaultOrder)}
           >
             <RotateCcw aria-hidden="true" className={styles.asideGlyph} />
-            {t('level_tabs_default_order')}
+            {named(t('level_tabs_default_order'))}
           </button>
         </Item>
       )}
@@ -67,7 +71,7 @@ export const LevelTabActions: React.FC<{
             onClick={() => togglePin(pin)}
           >
             <Star aria-hidden="true" className={styles.asideGlyph} fill={pinned ? 'currentColor' : 'none'} />
-            {pinned ? t('pin_pinned') : t('pin_pin')}
+            {named(pinned ? t('pin_pinned') : t('pin_pin'))}
           </button>
         </Item>
       )}
@@ -79,6 +83,7 @@ export const LevelTabActions: React.FC<{
             hidden={hidden}
             onSave={saveHidden}
             onPreview={setPreview}
+            compact={compact}
           />
         </Item>
       )}
@@ -96,6 +101,7 @@ export const LevelTabs: React.FC = () => {
   const t = useShellText();
   const level = useScreenLevel();
   const model = useLevelTabs(level);
+  const editor = useEditorShown();
   const { ordered, mounted, kitIcons } = model;
   const order = ordered.map((tab) => tab.id);
   const save = model.saveOrder;
@@ -205,7 +211,13 @@ export const LevelTabs: React.FC = () => {
             </NavigationMenuItem>
           );
         })}
-        <LevelTabActions model={model} Item={NavigationMenuItem} />
+        <LevelTabActions model={model} Item={NavigationMenuItem} compact={editor} />
+        {/* Over the editor: Reload, Stop, the desktop hand-off, in this row rather than a bar of their own. */}
+        {editor && (
+          <NavigationMenuItem>
+            <EditorActions />
+          </NavigationMenuItem>
+        )}
       </NavigationMenuList>
     </NavigationMenu>
   );

@@ -441,6 +441,44 @@
   margin-inline-start: auto;
 }
 
+/* Over the editor the bar is one slim line (36px): the path with the screen's
+   name folded into it, the level's actions and the editor's as icons. The IDE
+   takes the height back. */
+.screenBarSlim {
+  min-height: 2.25rem;
+  gap: var(--space-2);
+  padding-block: 0.125rem;
+  padding-inline: var(--space-3);
+}
+
+.screenBarSlim .screenTitle {
+  flex: 1 1 auto;
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+/* The path gives way before the name does. */
+.screenBarSlim .screenWhere {
+  flex: 0 100 auto;
+  min-width: 0;
+}
+
+.screenBarSlim .screenWhere::after {
+  content: ' /';
+}
+
+.screenBarSlim .screenName {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--text-label-size);
+}
+
+.screenBarSlim .screenActions {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+
 /* Under 900px the sidebar is a drawer over the screen. */
 .drawerBackdrop {
   position: fixed;
@@ -484,6 +522,15 @@
   .iconButton {
     width: 2.5rem;
     height: 2.5rem;
+  }
+
+  /* Over the editor on a phone the name alone; the path is in the drawer. */
+  .screenBarSlim {
+    padding-inline: var(--space-2);
+  }
+
+  .screenBarSlim .screenWhere {
+    display: none;
   }
 
   .drawer .link,

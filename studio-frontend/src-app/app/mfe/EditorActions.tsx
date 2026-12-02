@@ -1,8 +1,12 @@
 /**
- * The editor's bar: what the old prototype put beside an open IDE space —
+ * The editor's actions: what the old prototype put beside an open IDE space —
  * Reload (a fresh frame, the session keeps running), Stop (the session ends
  * and releases what it holds, asked first), and Desktop app (the project in the
  * desktop Studio, ADR-0027 §6) with where the project is open on desktops now.
+ *
+ * Compact icon buttons with tooltips, drawn in the bar the shell already has
+ * over the screen (the sidebar layout's screen bar, the top layout's tab row)
+ * rather than in a bar of their own: the IDE gets the height back.
  *
  * Not carried: "open in tab" — the session's address carries its gate's token,
  * which the shell keeps out of every address bar; and one tab per open
@@ -12,7 +16,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiRegistry, eventBus, useAppSelector } from '@gears-frontx/react';
 import { runWhenVisible } from '@constructor-studio/mfe-shared';
-import { Button } from '@gears-frontx/ui-kit/button';
+import { Check, Monitor, RotateCw, Square, X } from 'lucide-react';
 import { DesktopApiService } from '@/app/api/DesktopApiService';
 import { DESKTOP_DOWNLOAD_URL, NO_APP_AFTER_MS, desktopLink, desktopNames, type DesktopSession } from '@/app/desktop/desktopLink';
 import { DEFAULT_ISSUER } from '@/app/auth/keycloakOidcProvider';
@@ -80,7 +84,19 @@ function useDesktopLauncher(): { launch: (link: string) => void; missing: boolea
   return { launch, missing };
 }
 
-export function EditorBar() {
+/** Whether the editor is the screen on display: the bar over it is then the slim one. */
+export function useEditorShown(): boolean {
+  return useAppSelector((state) => !!(state[EDITOR_SESSION_SLICE_KEY] as EditorSessionState | undefined)?.shown);
+}
+
+/** One compact action: an icon, its name for a screen reader, its tooltip; a finger's size on a phone. */
+const ICON_BUTTON =
+  'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none ' +
+  'hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring ' +
+  'disabled:pointer-events-none disabled:opacity-40 max-[899px]:size-9';
+
+/** Reload, Stop and Desktop app as icons, for the bar over the editor; nothing off the editor. */
+export function EditorActions() {
   const t = useShellText();
   const session = useAppSelector((state) => state[EDITOR_SESSION_SLICE_KEY] as EditorSessionState | undefined);
   const project = useAppSelector(
@@ -100,6 +116,8 @@ export function EditorBar() {
     unnamed: t('editor_desktop_unnamed'),
     you: (device) => t('editor_desktop_you', { device }),
   });
+  const presence =
+    names.length > 0 ? t.count('editor_desktop_open_on', names.length, { names: names.join(', ') }) : null;
 
   const stop = async () => {
     setStopping(true);
@@ -113,46 +131,66 @@ export function EditorBar() {
     }
   };
 
+  if (confirming) {
+    return (
+      <span
+        className="inline-flex min-w-0 items-center gap-1 text-label"
+        role="group"
+        data-editor-actions
+        data-editor-stop-confirm
+      >
+        <span className="truncate text-muted-foreground max-[639px]:sr-only">{t('editor_stop_confirm')}</span>
+        <button
+          type="button"
+          className={`${ICON_BUTTON} text-destructive hover:text-destructive`}
+          disabled={stopping}
+          title={t('editor_stop_confirm')}
+          onClick={() => void stop()}
+        >
+          <Check aria-hidden="true" className="size-4" />
+          <span className="sr-only">{t('editor_stop')}</span>
+        </button>
+        <button
+          type="button"
+          className={ICON_BUTTON}
+          disabled={stopping}
+          title={t('editor_stop_cancel')}
+          onClick={() => setConfirming(false)}
+        >
+          <X aria-hidden="true" className="size-4" />
+          <span className="sr-only">{t('editor_stop_cancel')}</span>
+        </button>
+      </span>
+    );
+  }
+
   return (
-    <div
-      className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-1.5 text-label"
-      data-editor-bar
-    >
-      <Button
-        variant="ghost"
-        size="sm"
+    <span className="inline-flex min-w-0 items-center gap-0.5 text-label" role="group" data-editor-actions>
+      <button
+        type="button"
+        className={ICON_BUTTON}
         disabled={!up}
         title={t('editor_reload_title')}
         onClick={() => eventBus.emit('app/editor/session/reload')}
       >
-        {t('editor_reload')}
-      </Button>
-      {confirming ? (
-        <span className="inline-flex items-center gap-2" data-editor-stop-confirm>
-          <span className="text-muted-foreground">{t('editor_stop_confirm')}</span>
-          <Button variant="destructive" size="sm" disabled={stopping} onClick={() => void stop()}>
-            {t('editor_stop')}
-          </Button>
-          <Button variant="ghost" size="sm" disabled={stopping} onClick={() => setConfirming(false)}>
-            {t('editor_stop_cancel')}
-          </Button>
-        </span>
-      ) : (
-        <Button variant="ghost" size="sm" disabled={!up} title={t('editor_stop_title')} onClick={() => setConfirming(true)}>
-          {t('editor_stop')}
-        </Button>
-      )}
-      <span className="ml-auto inline-flex flex-wrap items-center gap-2">
-        {desktop && names.length > 0 && (
-          <span className="text-muted-foreground" data-desktop-presence>
-            {t.count('editor_desktop_open_on', names.length, { names: names.join(', ') })}
-          </span>
-        )}
-        {desktop && (
-        <Button
-          variant="outline"
-          size="sm"
-          title={t('editor_desktop_title')}
+        <RotateCw aria-hidden="true" className="size-4" />
+        <span className="sr-only">{t('editor_reload')}</span>
+      </button>
+      <button
+        type="button"
+        className={ICON_BUTTON}
+        disabled={!up}
+        title={t('editor_stop_title')}
+        onClick={() => setConfirming(true)}
+      >
+        <Square aria-hidden="true" className="size-3.5" />
+        <span className="sr-only">{t('editor_stop')}</span>
+      </button>
+      {desktop && (
+        <button
+          type="button"
+          className={`${ICON_BUTTON} relative`}
+          title={presence ? `${t('editor_desktop_title')}\n${presence}` : t('editor_desktop_title')}
           data-open-desktop
           onClick={() =>
             launch(
@@ -163,18 +201,27 @@ export function EditorBar() {
             )
           }
         >
-          {t('editor_desktop')}
-        </Button>
-        )}
-        {desktop && missing && (
-          <span className="text-muted-foreground" data-desktop-missing>
-            {t('editor_desktop_missing')}{' '}
-            <a className="underline" href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer">
-              {t('editor_desktop_get')}
-            </a>
-          </span>
-        )}
-      </span>
-    </div>
+          <Monitor aria-hidden="true" className="size-4" />
+          <span className="sr-only">{t('editor_desktop')}</span>
+          {/* Open on a desktop now: a dot here, the names in the tooltip. */}
+          {presence && (
+            <span className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" aria-hidden="true" />
+          )}
+        </button>
+      )}
+      {desktop && presence && (
+        <span className="sr-only" data-desktop-presence>
+          {presence}
+        </span>
+      )}
+      {desktop && missing && (
+        <span className="min-w-0 truncate text-muted-foreground" data-desktop-missing>
+          <span className="max-[639px]:sr-only">{t('editor_desktop_missing')} </span>
+          <a className="underline" href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer">
+            {t('editor_desktop_get')}
+          </a>
+        </span>
+      )}
+    </span>
   );
 }

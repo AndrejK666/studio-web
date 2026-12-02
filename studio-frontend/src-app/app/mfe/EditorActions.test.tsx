@@ -27,7 +27,7 @@ vi.mock('@/app/i18n/shellTranslations', () => ({
     ),
 }));
 
-import { EditorBar } from './EditorBar';
+import { EditorActions } from './EditorActions';
 
 function inEditor(
   phase: 'launching' | 'ready' | 'failed' | 'idle' = 'ready',
@@ -41,7 +41,7 @@ function inEditor(
   };
 }
 
-describe('EditorBar', () => {
+describe('EditorActions', () => {
   beforeEach(() => {
     desktops.mockResolvedValue({ items: [], total: 0 });
   });
@@ -55,13 +55,13 @@ describe('EditorBar', () => {
 
   it('draws nothing off the editor', () => {
     inEditor('ready', false);
-    const { container } = render(<EditorBar />);
+    const { container } = render(<EditorActions />);
     expect(container.innerHTML).toBe('');
   });
 
   it('reloads the IDE through the session, without stopping it', () => {
     inEditor('ready');
-    render(<EditorBar />);
+    render(<EditorActions />);
     fireEvent.click(screen.getByText('editor_reload'));
     expect(mockEmit).toHaveBeenCalledWith('app/editor/session/reload');
   });
@@ -71,7 +71,7 @@ describe('EditorBar', () => {
     mockEmit.mockImplementation((name: string, payload?: { done?: () => void }) => {
       if (name === 'app/editor/session/stop') payload?.done?.();
     });
-    render(<EditorBar />);
+    render(<EditorActions />);
     fireEvent.click(screen.getByText('editor_stop'));
     expect(mockEmit).not.toHaveBeenCalledWith('app/editor/session/stop', expect.anything());
     expect(screen.getByText('editor_stop_confirm')).toBeTruthy();
@@ -81,7 +81,7 @@ describe('EditorBar', () => {
 
   it('offers no Reload or Stop while there is no session', () => {
     inEditor('failed');
-    render(<EditorBar />);
+    render(<EditorActions />);
     expect((screen.getByText('editor_reload').closest('button') as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByText('editor_stop').closest('button') as HTMLButtonElement).disabled).toBe(true);
   });
@@ -95,7 +95,7 @@ describe('EditorBar', () => {
       ],
       total: 2,
     });
-    render(<EditorBar />);
+    render(<EditorActions />);
     await waitFor(() =>
       expect(document.querySelector('[data-desktop-presence]')?.textContent).toBe(
         'editor_desktop_open_on:2|editor_desktop_you:ThinkPad, Mac'
@@ -111,7 +111,7 @@ describe('EditorBar', () => {
     const location = window.location;
     Object.defineProperty(window, 'location', { configurable: true, value: { ...location, assign, origin: 'https://studio.example' } });
     try {
-      render(<EditorBar />);
+      render(<EditorActions />);
       fireEvent.click(screen.getByText('editor_desktop'));
       const link = new URL(assign.mock.calls[0][0] as string);
       expect(link.protocol).toBe('cfstudio:');
@@ -129,14 +129,14 @@ describe('EditorBar', () => {
 
   it('offers no desktop hand-off for an IDE without a desktop app (ADR-0080 §2)', () => {
     inEditor('ready', true, { id: 'vscode', capabilities: ['open_file', 'open_document'] });
-    render(<EditorBar />);
+    render(<EditorActions />);
     expect(screen.queryByText('editor_desktop')).toBeNull();
     expect(screen.getByText('editor_reload')).toBeTruthy();
   });
 
   it('offers it where the runtime says it has one', () => {
     inEditor('ready', true, { id: 'theia', capabilities: ['desktop'] });
-    render(<EditorBar />);
+    render(<EditorActions />);
     expect(screen.getByText('editor_desktop')).toBeTruthy();
   });
 });
