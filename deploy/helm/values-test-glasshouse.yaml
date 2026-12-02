@@ -19,8 +19,6 @@ backend:
   # The IDE only in Construct Browser (docs/glasshouse/construct-browser.md).
   sessions:
     requireConstructBrowser: true
-  # And the whole Studio: portal and API (STUDIO_REQUIRES_CONSTRUCT).
-  requireConstructBrowser: true
   builds:
     resources:
       requests: { cpu: "2", memory: 6Gi }
