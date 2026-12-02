@@ -16,6 +16,9 @@ backend:
   # never outgrows what this installation allows its own pods, and leaves
   # half a worker (8 CPU / ~15.5Gi) free. Enough for a Vite/Node frontend
   # such as frontx-showcase; a Rust gear wants 8 CPU / 14Gi (admin request).
+  # The IDE only in Construct Browser (docs/glasshouse/construct-browser.md).
+  sessions:
+    requireConstructBrowser: true
   builds:
     resources:
       requests: { cpu: "2", memory: 6Gi }
