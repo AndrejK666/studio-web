@@ -1942,11 +1942,20 @@ impl EnvironmentService {
         let secret_keys = super::gear_overrides::injected(secret_keys, &clashes);
         Ok(Config {
             infra,
-            values: list
-                .items
-                .into_iter()
-                .find(|b| b.profile == profile && b.environment_id == env.id)
-                .and_then(|b| b.values),
+            // The binding of this profile here; an own build has one implicit
+            // profile, so its environment's binding is it whatever the
+            // binding was saved under (the portal binds `prod`, the build
+            // says `own`).
+            values: {
+                let own = list.build.is_some();
+                let mut here = list.items.into_iter().filter(|b| b.environment_id == env.id);
+                let exact: Vec<_> = here.by_ref().collect();
+                exact
+                    .iter()
+                    .find(|b| b.profile == profile)
+                    .or_else(|| if own { exact.first() } else { None })
+                    .and_then(|b| b.values.clone())
+            },
             secret_keys,
             build_namespace: None,
             own: list.build,
