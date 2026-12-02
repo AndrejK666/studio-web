@@ -26,6 +26,18 @@ impl SessionModelNames for ProxySessionModels {
     async fn model_env(&self, ctx: &SecurityContext, workspace_id: Uuid) -> Vec<String> {
         let mut out = Vec::new();
         for provider in &self.providers {
+            // OpenCode (OpenChamber in the IDE) on the deployment's own
+            // provider, when the member keeps a key for it: Token Factory.
+            if provider.name == "token-factory" {
+                if let (Some(model), Ok(Some(_))) = (
+                    provider.chat_model.as_deref(),
+                    self.keys.key_for(ctx, provider, Some(workspace_id)).await,
+                ) {
+                    out.push("STUDIO_OPENCODE_PROVIDER=token-factory".to_owned());
+                    out.push(format!("STUDIO_OPENCODE_MODEL={model}"));
+                }
+                continue;
+            }
             let Some(flavour) = gateway::Flavour::parse(&provider.name) else {
                 continue;
             };
