@@ -1219,10 +1219,20 @@ fn file_in_scope(
     file.filter(|f| scope == Some(f.organization))
 }
 
+/// The commit of the project's product.gdl the record's gears were picked
+/// over (`save_project_product`); absent on a record never edited here.
+const EDITED_OVER: &str = "gears_edited_over";
+
 /// The product record as the project's own `product.gdl` says it: its gears,
 /// and where they were read (`from_file`). What the file does not say -- the
 /// profile, the configuration, the last preview -- stays the record's.
-fn from_product_file(
+///
+/// Gears picked here after the file was last read win until the file moves
+/// on: before 2026-11-30 the file always won, so a gear added, taken out or
+/// the product cleared on the Product page came back on the next read
+/// whenever the file was cached. A new commit of the file (an edit in the IDE
+/// or a merged pull request) is the newer word again.
+pub(crate) fn from_product_file(
     node: Option<GtsNode>,
     project_id: &str,
     file: &super::gearbox::ProjectFile,
@@ -1234,7 +1244,13 @@ fn from_product_file(
         "project_id".to_owned(),
         Value::String(project_id.to_owned()),
     );
-    value.insert("gears".to_owned(), serde_json::json!(file.gears));
+    let edited_here = value.contains_key("gears")
+        && value
+            .get(EDITED_OVER)
+            .is_some_and(|over| *over == serde_json::json!(file.commit));
+    if !edited_here {
+        value.insert("gears".to_owned(), serde_json::json!(file.gears));
+    }
     value.insert(
         "from_file".to_owned(),
         serde_json::json!({
@@ -1275,6 +1291,21 @@ async fn save_project_product(
             .filter(|g| !g.is_empty())
             .collect();
         patch.insert("gears".into(), serde_json::json!(gears));
+        // Gears picked here are kept over the project's own product.gdl
+        // until the file moves on: remember the file they were picked over
+        // (none: the record is the product anyway).
+        let scope = product.scope(&ctx, project_id, false).await;
+        let file = file_in_scope(
+            product
+                .gearbox
+                .as_ref()
+                .and_then(|g| g.project_file(project_id)),
+            scope,
+        );
+        patch.insert(
+            EDITED_OVER.into(),
+            file.map_or(Value::Null, |f| serde_json::json!(f.commit)),
+        );
     }
     if let Some(profile) = body.profile {
         if !super::gearbox::is_profile_id(&profile) {
@@ -3312,6 +3343,54 @@ mod tests {
         assert_eq!(
             product_path_for(Some(&outside), "shop"),
             "products/shop/product.gdl"
+        );
+    }
+}
+
+#[cfg(test)]
+mod product_file_tests {
+    use super::super::gearbox::ProjectFile;
+    use super::{EDITED_OVER, from_product_file};
+    use crate::catalog_graph::gts::project_product_node;
+    use serde_json::json;
+
+    fn file(commit: &str) -> ProjectFile {
+        ProjectFile {
+            organization: uuid::Uuid::nil(),
+            repo: "acme/web".into(),
+            branch: "main".into(),
+            path: "product.gdl".into(),
+            commit: Some(commit.into()),
+            gears: vec!["api-gateway".into(), "authn-resolver".into()],
+        }
+    }
+
+    fn gears_of(record: serde_json::Value, commit: &str) -> serde_json::Value {
+        let node = project_product_node("p1", record);
+        from_product_file(Some(node), "p1", &file(commit)).value["gears"].clone()
+    }
+
+    #[test]
+    fn gears_picked_here_win_until_the_file_moves_on() {
+        // Cleared here over commit c1: the file has not moved, the record speaks.
+        let cleared = json!({"gears": [], EDITED_OVER: "c1"});
+        assert_eq!(gears_of(cleared.clone(), "c1"), json!([]));
+        // The file moved on (an edit in the IDE): it is the newer word.
+        assert_eq!(
+            gears_of(cleared, "c2"),
+            json!(["api-gateway", "authn-resolver"])
+        );
+    }
+
+    #[test]
+    fn a_record_never_edited_here_reads_the_file() {
+        assert_eq!(
+            gears_of(json!({"gears": ["old"]}), "c1"),
+            json!(["api-gateway", "authn-resolver"])
+        );
+        assert_eq!(
+            gears_of(json!({}), "c1"),
+            json!(["api-gateway", "authn-resolver"])
         );
     }
 }

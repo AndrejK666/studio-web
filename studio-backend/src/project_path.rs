@@ -309,23 +309,28 @@ pub fn product_stage(
     let gears = plural(p.gears, "gear", "gears");
     // The verdict on the saved text when one was kept for it, else the last
     // preview of the product as configured.
+    // Which one speaks is said: the saved revision's check and the preview of
+    // the product as configured count different errors (Studio-web on the
+    // stand, 2026-11-30: 49 for revision 22, 8 as configured), and the page
+    // header shows the second.
     let verdict = match (check, revision) {
-        (Some(c), Some(r)) if c.revision == Some(r) => Some((c.ok, c.errors)),
-        _ => p.resolves.map(|ok| (ok, p.errors)),
+        (Some(c), Some(r)) if c.revision == Some(r) => Some((c.ok, c.errors, Some(r))),
+        _ => p.resolves.map(|ok| (ok, p.errors, None)),
     };
     let saved = revision.is_some() || p.written;
     if p.gears == 0 && !saved {
         return Stage::new("product", StageState::Todo, "No gears picked yet.")
             .with_action("open_product", "Compose the product");
     }
-    if let Some((false, errors)) = verdict {
+    if let Some((false, errors, of)) = verdict {
+        let errors = plural(errors, "error", "errors");
         return Stage::new(
             "product",
             StageState::Failed,
-            format!(
-                "{gears}, does not resolve ({}).",
-                plural(errors, "error", "errors")
-            ),
+            match of {
+                Some(r) => format!("{gears}; revision {r} as saved does not resolve ({errors})."),
+                None => format!("{gears} as configured, does not resolve ({errors})."),
+            },
         )
         .with_action("open_product", "Fix the product");
     }

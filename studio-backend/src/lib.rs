@@ -12,9 +12,11 @@ mod access_config; // the Studio access-config document: one shape, one reader, 
 mod api_contract; // the mechanical half of docs/api-conventions.md, as a ratchet
 mod artifact_ingest; // pull issues/PRs from a connector source into the graph as GTS nodes
 mod assembly; // studio-assembly: the gears this process linked, its build, its session image
+mod audit; // the audit port: who did what, where and when, recorded through the audit kit's recorder
 mod catalog_graph; // the catalogue graph: node vocabulary + store, shared by the catalogue and the product
 mod clone_outcomes; // how a clone of a project's source went: a core port its writers record through (#1071)
 mod components_catalog; // connector to crates.io: catalogue our published gears + versions in the graph
+mod composition; // which kits run in this deployment: the composition switch (ADR-0079 §5)
 mod connectors; // source connectors: driver plugins + tenant connection catalogue
 mod credstore_pg; // persistent credstore value store (issue #66)
 mod data_places; // where each gear keeps its records, as the architecture page shows it
@@ -30,13 +32,17 @@ mod graph_error; // a gear refusal said in full: CanonicalError plus its field v
 mod gts_audit; // `gts-audit`: diff the live registries against that inventory (ADR-0013)
 mod gts_inventory; // every GTS document the assembly registers, built offline for the drift test
 mod ide_bridge; // a workspace's IDE as the core reaches it: a port the IDE kit's gear fills (ADR-0079)
+mod ide_runtime; // the IDE a session runs: image, port, control endpoint, capabilities; a port IDE kits fill (ADR-0080)
+mod ide_theia; // the ide-theia kit's runtime: the Theia session image (ADR-0080)
+mod ide_vscode; // the ide-vscode kit's runtime: openvscode-server with the studio-bridge extension (ADR-0080)
 mod idempotency; // the Idempotency-Key request header every 202 operation takes, parsed once
 mod identity_directory; // platform-admin view of assigned and unassigned Keycloak identities
 mod insight; // integration seam to Constructor Insight (external decision-intelligence service)
 mod kit_registry; // Git-backed kit catalogue + project-scoped desired installations
 mod metering; // cost metering: what Studio meters and the port a use is recorded through (ADR-0079)
+mod mna;
 mod model_metadata; // tenant documents a gear keeps (account-management metadata), held as domain objects
-mod model_sweep; // moves every tenant's records into (or back out of) the domain model at start
+mod model_sweep; // moves every tenant's records into (or back out of) the domain model at start // M&A due diligence's function: a kit gear on the kit-runtime port (ADR-0079)
 // keycloak-idp-plugin is the official cf-gears-keycloak-idp-plugin (linked in
 // registered_gears.rs). The former in-crate implementation was removed once the
 // official plugin went green — see docs/keycloak-idp-migration.md.
@@ -53,6 +59,7 @@ mod plural; // "1 document", "2 documents": a count with its noun, never "docume
 mod presence; // studio-presence: who is in Studio now, and a note to reach them
 mod product; // studio-product: a project's product, its gear repository, and the Gearbox engine
 mod project_checkout; // a project's one checkout of each source, as the last sync left it: a core port the syncing kit fills
+mod project_lifecycle; // Project lifecycle's function, a project's phase: a kit gear on the kit-runtime port (ADR-0079)
 mod project_path; // a project's one path, sources to running product: the stages every tab draws
 mod project_sources; // a project's repositories: one record, project.config sources[]
 mod registered_gears;
@@ -67,7 +74,8 @@ mod spec_quality; // studio-spec-quality: authenticated wrapper over the externa
 mod studio_authz_plugin; // Studio PDP: the AuthZ resolver plugin (ADR-0009)
 mod studio_events; // studio-events: the assembly's one push channel to the portal (SSE + replay)
 mod studio_session; // Studio's own gear: per-workspace Theia IDE containers
-#[cfg(feature = "theia-bridge")]
+// The IDE kit's gear is behind `theia-bridge`; the module always is, for the
+// kit's registrations (`studio_theia/mod.rs`).
 mod studio_theia; // ADR-0022: backend-to-backend bridge to the Theia node backend (opt-in)
 mod tasks; // studio-tasks: durable background runs (queue + history + cancel)
 #[cfg(test)]
@@ -159,11 +167,6 @@ enum Commands {
     /// Built from the code alone, like `gts-types`. `scripts/product-gdl.mjs`
     /// gives the list to the Gearbox engine, which writes `product.gdl`.
     Gears,
-    /// Serve a stand-in for Constructor Research (ADR-0049): its sign-in,
-    /// account API, desk files and build logs, as Studio calls them. For a
-    /// deployment that cannot reach a real Research yet; see
-    /// `docs/research-emulator.md`.
-    ResearchEmulator(research_emulator::Args),
     /// Audit a running deployment: diff both live registries against the
     /// inventory this binary would register, and exit non-zero on any
     /// disagreement (ADR-0013 §6.3).
@@ -224,10 +227,6 @@ pub async fn run_cli() -> Result<()> {
         println!("{}", assembly::gears_json()?);
         return Ok(());
     }
-    // A process of its own: no profile, no database.
-    if let Some(Commands::ResearchEmulator(args)) = &cli.command {
-        return research_emulator::run(args).await;
-    }
     if matches!(cli.command, Some(Commands::GtsTypes)) {
         print!("{}", gts_inventory::to_pretty_json()?);
         return Ok(());
@@ -274,6 +273,9 @@ pub async fn run_cli() -> Result<()> {
     // -> CLI overrides.
     let mut config = load_config(cli.config.as_ref())?;
     config.apply_cli_overrides(cli.verbose);
+    // Which kits start is the deployment's choice (ADR-0079 §5), fixed
+    // before any gear does.
+    composition::configure(&config)?;
 
     if cli.print_config {
         println!("Effective configuration:\n{}", config.to_yaml()?);
@@ -302,7 +304,6 @@ pub async fn run_cli() -> Result<()> {
         Commands::ApiContract { .. }
         | Commands::GtsTypes
         | Commands::Gears
-        | Commands::ResearchEmulator(_)
         | Commands::GtsAudit { .. } => Ok(()),
     }
 }

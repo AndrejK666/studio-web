@@ -312,6 +312,13 @@ async fn filters_answer_the_same_from_postgres_as_from_the_graph() {
         json!({"status": {"_gt": "identified"}}),
         json!({"title": {"_contains": "db"}}),
         json!({"title": {"_contains": "OUTAGE"}}),
+        json!({"title": {"_ilike": "%DB%"}}),
+        json!({"title": {"_ilike": "db%"}}),
+        json!({"title": {"_nilike": "%outage%"}}),
+        json!({"impact": {"_ilike": "h_gh"}}),
+        json!({"status": {"_nilike": "C%"}}),
+        json!({"score": {"_ilike": "0.%"}}),
+        json!({"score": {"_nilike": "%5"}}),
         json!({"_or": [{"impact": {"_eq": "low"}}, {"score": {"_gte": 0.9}}]}),
         json!({"_and": [{"impact": {"_eq": "high"}}, {"_not": {"status": {"_is_null": true}}}]}),
         json!({"score": {"_eq": "unknown"}}),
@@ -346,6 +353,10 @@ async fn filters_answer_the_same_from_postgres_as_from_the_graph() {
         json!({"aliases": {"_contains": "kernel"}}),
         json!({"aliases": {"_contains": "KERNEL"}}),
         json!({"name": {"_contains": "or"}}),
+        json!({"name": {"_ilike": "c%"}}),
+        json!({"name": {"_ilike": "C_RE"}}),
+        json!({"aliases": {"_ilike": "%"}}),
+        json!({"aliases": {"_nilike": "%"}}),
         // A list holding a value does not equal it, in either reader.
         json!({"aliases": {"_eq": "kernel"}}),
         json!({"aliases": {"_in": ["kernel", "base"]}}),
@@ -1489,7 +1500,7 @@ async fn every_project_s_phase_answers_the_same_from_postgres_and_finds_subtypes
     ]))
     .await;
     p.fill().await;
-    let mut body = crate::kit_registry::port::project_phases_query();
+    let mut body = crate::project_lifecycle::phase::phases_query();
     let ty = body
         .as_object_mut()
         .and_then(|o| o.remove("type"))

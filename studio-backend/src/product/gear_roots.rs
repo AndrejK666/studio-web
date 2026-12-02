@@ -217,6 +217,15 @@ fn projects_reading() -> super::project_roots::UnreadableSource {
     }
 }
 
+/// Whether organization `org`'s projects' roots (a project's own gears,
+/// studio-web's on the stand) are still being read after a restart: until
+/// they are, a catalogue of the organization's scope lacks them.
+pub fn projects_still_reading(gearbox: &Gearbox, org: Uuid) -> bool {
+    gearbox.unreadable_sources_of(org).iter().any(|u| {
+        u.source == super::project_roots::ORGANIZATION_PROJECTS && u.reason == PROJECTS_READING
+    })
+}
+
 /// [`projects_reading`]'s reason.
 const PROJECTS_READING: &str =
     "still being read after a restart: the projects' own gears and product files show in a moment";

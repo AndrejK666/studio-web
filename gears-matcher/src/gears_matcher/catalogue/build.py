@@ -2,8 +2,9 @@
 
 import re
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 
 from gears_matcher.catalogue.aliases import EXTERNAL_NAMES, GDL_TO_MD
 from gears_matcher.catalogue.gdl import GdlGear, parse_gdl
@@ -425,3 +426,50 @@ def _issue(
     where: str | None = None,
 ) -> Issue:
     return Issue(severity=severity, kind=kind, message=message, where=where)
+
+
+class ExtraGearLike(Protocol):
+    """What `with_gears` reads of a caller's gear (`service.request.ExtraGear`)."""
+
+    @property
+    def id(self) -> str: ...
+    @property
+    def name(self) -> str: ...
+    @property
+    def category(self) -> str | None: ...
+    @property
+    def description(self) -> str | None: ...
+    @property
+    def capabilities(self) -> tuple[str, ...]: ...
+    @property
+    def crate(self) -> str | None: ...
+    @property
+    def path(self) -> str | None: ...
+
+
+def with_gears(catalogue: Catalogue, extra: Sequence[ExtraGearLike]) -> Catalogue:
+    """`catalogue` with the caller's own gears added for one run (`gears` of `POST /v1/runs`).
+
+    A gear whose id the catalogue already has keeps the catalogue's record: the caller adds what
+    the service cannot see (its organization's repositories), it does not rewrite the platform's.
+    Each is a gear.gdl-only gear, as one without a GEARS.md section is here: its description is its
+    responsibility, and it is usable when it names a crate.
+    """
+    have = {g.id for g in catalogue.gears}
+    added = tuple(
+        Gear(
+            id=e.id,
+            name=e.name,
+            category=e.category,
+            responsibility=e.description or e.name,
+            description=e.description,
+            capabilities=tuple(e.capabilities),
+            crate=e.crate,
+            sources=(SourceRef(kind="gear-gdl", path=e.path or e.id, line=1),),
+        )
+        for e in extra
+        if e.id not in have
+    )
+    if not added:
+        return catalogue
+    return catalogue.model_copy(update={"gears": catalogue.gears + added})

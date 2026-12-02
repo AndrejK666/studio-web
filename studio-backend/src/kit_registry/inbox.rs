@@ -59,6 +59,12 @@ impl KitInstaller {
         self.models_in_step(org).await?;
         let mut out = Vec::new();
         for kit in &installed.effective {
+            // A kit this deployment does not run has no source to answer:
+            // asked anyway, every overview said "Could not be read: … 404"
+            // for it (a minimal Studio, 2026-12-01).
+            if !crate::composition::kit_available(&kit.kit_slug) {
+                continue;
+            }
             let Ok(descriptor) = self.kit_for(org, &kit.kit_slug).await else {
                 continue;
             };
@@ -99,6 +105,7 @@ impl KitInstaller {
         // sources, which answer only where the kit applies.
         for kit in self.library().iter().filter(|k| {
             k.shelf == SHELF_BUILTIN
+                && crate::composition::kit_available(&k.slug)
                 && k.levels.iter().any(|l| l == LEVEL_PROJECT)
                 && !installed.effective.iter().any(|e| e.kit_slug == k.slug)
         }) {

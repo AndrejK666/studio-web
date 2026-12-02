@@ -20,7 +20,7 @@ from service_fakes import FakeRunner, get, serve_app
 from gears_matcher.service.app import create_app
 from gears_matcher.service.errors import ProblemError
 from gears_matcher.service.manager import RunManager
-from gears_matcher.service.request import Limits, body_digest
+from gears_matcher.service.request import RUN_PROVIDERS, Limits, body_digest
 from gears_matcher.service.settings import Settings, Values
 from gears_matcher.service.store import TERMINAL, RunStore
 
@@ -93,10 +93,29 @@ def test_an_override_changes_what_runs_use_and_one_model_fills_all_three_roles(
         "max_extract_calls": 100,
     }
     assert s.limits(Limits()).max_calls == 600
-    # A null field goes back to the config file's value; the override is replaced as a whole.
+    # A null field goes back to its default; the override is replaced as a whole. The models'
+    # default is the chosen provider's own: the config file's are its provider's.
     view = update(s, 1, provider="openai", models=None)
-    assert view["effective"]["models"] == list(CONFIG.models)
+    assert view["effective"]["models"] == list(RUN_PROVIDERS["openai"])
     assert view["effective"]["max_calls"] == CONFIG.max_calls
+    view = update(s, 2, provider=None)
+    assert view["effective"]["models"] == list(CONFIG.models)
+
+
+def test_another_provider_without_models_runs_on_its_own_models(pg_url: str) -> None:
+    # The stand on 2026-11-30: the config file is OpenAI's, LiteLLM was chosen with no models,
+    # and every call asked the gateway for gpt-5.4 (403, all requirements not assessed).
+    s = Settings(
+        Values("openai", ("gpt-5.4", "gpt-5.5", "gpt-5.4"), 400, 100),
+        ("openai", "litellm"),
+        keys("openai", "litellm"),
+        RunStore(pg_url),
+    )
+    view = update(s, 0, provider="litellm")
+    assert view["effective"]["models"] == list(RUN_PROVIDERS["litellm"])
+    # Models chosen by hand still win.
+    view = update(s, 1, provider="litellm", models=["glm-5.3"])
+    assert view["effective"]["models"] == ["glm-5.3", "glm-5.3", "glm-5.3"]
 
 
 def test_a_provider_without_its_key_is_refused_and_nothing_changes(pg_url: str) -> None:

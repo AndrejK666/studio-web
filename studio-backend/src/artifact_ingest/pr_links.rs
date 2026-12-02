@@ -137,6 +137,9 @@ pub(super) struct Linking<'a> {
     pub project_id: Option<&'a str>,
     /// Stop starting portions after this. `None`: link everything.
     pub deadline: Option<Instant>,
+    /// Whether the run was asked to stop: checked with the deadline, and
+    /// stops the same way.
+    pub stopped: &'a (dyn Fn() -> bool + Sync),
 }
 
 /// Link `pending` to the files this sync stored, a portion at a time, and
@@ -167,7 +170,7 @@ pub(super) async fn link(
     let mut rest = pending;
     let mut first = true;
     while !rest.is_empty() {
-        if !first && run.deadline.is_some_and(|d| Instant::now() >= d) {
+        if !first && ((run.stopped)() || run.deadline.is_some_and(|d| Instant::now() >= d)) {
             tally.left = rest.len();
             break;
         }

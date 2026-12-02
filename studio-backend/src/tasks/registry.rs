@@ -165,7 +165,13 @@ impl TaskContext {
                 sink.set(tenant, run_id, phase, detail).await;
             }
         });
-        (SyncReporter { tx }, drain)
+        (
+            SyncReporter {
+                tx,
+                stop: self.cancel.clone(),
+            },
+            drain,
+        )
     }
 
     /// Whether a person asked this run to stop -- read from the run, unlike
@@ -220,6 +226,9 @@ impl TaskContext {
 #[derive(Clone)]
 pub struct SyncReporter {
     tx: mpsc::UnboundedSender<(String, Option<Value>)>,
+    /// The run's token ([`TaskContext::cancelled`]), for walks that hold
+    /// only the reporter and must stop at their next safe point.
+    stop: CancellationToken,
 }
 
 impl SyncReporter {
@@ -238,11 +247,30 @@ impl SyncReporter {
         self.send(phase.into(), Some(detail));
     }
 
+    /// Whether the run was asked to stop (a person's cancel or a shutdown).
+    /// A walk checks it where it checks its deadline -- between pages and
+    /// portions, never inside a write -- and stops as if out of time, so
+    /// what it stored stays consistent and the next attempt goes on.
+    pub fn stop_asked(&self) -> bool {
+        self.stop.is_cancelled()
+    }
+
     /// A reporter nobody reads, for tests of code that reports progress.
     #[cfg(test)]
     pub fn detached() -> Self {
         let (tx, _rx) = mpsc::unbounded_channel();
-        Self { tx }
+        Self {
+            tx,
+            stop: CancellationToken::new(),
+        }
+    }
+
+    /// A [`Self::detached`] reporter whose run was asked to stop.
+    #[cfg(test)]
+    pub fn detached_stopped() -> Self {
+        let r = Self::detached();
+        r.stop.cancel();
+        r
     }
 
     fn send(&self, phase: String, detail: Option<Value>) {

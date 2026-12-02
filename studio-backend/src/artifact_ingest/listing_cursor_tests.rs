@@ -429,6 +429,51 @@ async fn a_walk_out_of_time_goes_on_from_its_page_and_ends_whole() {
     assert!(pages.contains(&("issues", 1)));
 }
 
+/// A cancel (or a shutdown) stops a sync with no deadline the way running out
+/// of time does: after a page, with the cursor stored, nothing after the
+/// listings run, and the next attempt ends it whole. Before 2026-11-30 the
+/// ingest never read its run's token, and a cancelled sync ran to its end.
+#[tokio::test]
+async fn a_stopped_sync_ends_partial_like_one_out_of_time_and_goes_on() {
+    let host = Arc::new(LongHost::new(250, 320, 180, 430));
+    let (svc, graph) = service(host.clone());
+    let stopped = svc
+        .run_sync_until(
+            None,
+            &ctx(),
+            PROVIDER,
+            None,
+            CONNECTOR,
+            REPO,
+            None,
+            "token",
+            None,
+            Some(WS),
+            None,
+            None,
+            &SyncReporter::detached_stopped(),
+        )
+        .await
+        .expect("the sync runs");
+    assert!(stopped.is_partial());
+    assert_eq!(stopped.listings_left, 4);
+    assert_eq!((stopped.issues, stopped.pull_requests), (100, 0));
+    assert_eq!(stopped.links_total, 0, "nothing after the listings runs");
+    assert_eq!(cursor_on_repo(&graph).await["issues"]["next"], 1);
+
+    // Not stopped any more: it goes on from the cursor and ends whole.
+    let mut last = sync(&svc, None).await;
+    for _ in 0..3 {
+        if !last.is_partial() {
+            break;
+        }
+        last = sync(&svc, None).await;
+    }
+    assert!(!last.is_partial());
+    assert_eq!(count(&graph, gts::ISSUE_TYPE).await, 250);
+    assert!(cursor_on_repo(&graph).await.is_null());
+}
+
 #[tokio::test]
 async fn a_sync_with_time_enough_asks_every_page_once_and_leaves_no_cursor() {
     let host = Arc::new(LongHost::new(150, 120, 30, 210));

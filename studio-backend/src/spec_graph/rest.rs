@@ -939,7 +939,7 @@ async fn get_profile(
     Ok(Json(SpecGraphAnswerDto { answer }))
 }
 
-async fn put_profile(
+async fn update_profile(
     Extension(ctx): Extension<SecurityContext>,
     Extension(st): Extension<Arc<State>>,
     Query(q): Query<ProjectQuery>,
@@ -980,7 +980,7 @@ async fn get_rules(
     Ok(Json(SpecGraphAnswerDto { answer }))
 }
 
-async fn put_rules(
+async fn update_rules(
     Extension(ctx): Extension<SecurityContext>,
     Extension(st): Extension<Arc<State>>,
     Query(q): Query<ProjectQuery>,
@@ -1001,7 +1001,7 @@ async fn put_rules(
     Ok(Json(SpecGraphAnswerDto { answer }))
 }
 
-async fn infer_profile(
+async fn analyze_profile(
     Extension(ctx): Extension<SecurityContext>,
     Extension(st): Extension<Arc<State>>,
     headers: HeaderMap,
@@ -1434,7 +1434,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .register(router, openapi);
 
     let router = OperationBuilder::put("/studio-spec-graph/v1/profile")
-        .operation_id("studio_spec_graph.put_profile")
+        .operation_id("studio_spec_graph.update_profile")
         .summary("Set a project's spec-graph profile overrides")
         .description(
             "Keeps the overrides for the project in the service (nothing is written to the \
@@ -1444,7 +1444,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .authenticated()
         .require_license_features::<License>([])
         .query_param("project_id", true, "The project")
-        .handler(put_profile)
+        .handler(update_profile)
         .json_request::<SpecGraphProfileRequest>(openapi, "The overrides")
         .json_response_with_schema::<SpecGraphAnswerDto>(
             openapi,
@@ -1477,7 +1477,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .register(router, openapi);
 
     let router = OperationBuilder::put("/studio-spec-graph/v1/rules")
-        .operation_id("studio_spec_graph.put_rules")
+        .operation_id("studio_spec_graph.update_rules")
         .summary("Set a project's spec-graph rule overrides")
         .description(
             "Keeps the overrides for the project in the service, for example a rule its labels \
@@ -1488,7 +1488,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .authenticated()
         .require_license_features::<License>([])
         .query_param("project_id", true, "The project")
-        .handler(put_rules)
+        .handler(update_rules)
         .json_request::<SpecGraphRulesRequest>(openapi, "The overrides")
         .json_response_with_schema::<SpecGraphAnswerDto>(
             openapi,
@@ -1502,7 +1502,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .register(router, openapi);
 
     let router = OperationBuilder::post("/studio-spec-graph/v1/profile/infer")
-        .operation_id("studio_spec_graph.infer_profile")
+        .operation_id("studio_spec_graph.analyze_profile")
         .summary("Work a project's spec-graph profile out from its repository")
         .description(
             "Reads the repository at its branch: the profile in force, a proposal on clear \
@@ -1514,7 +1514,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .authenticated()
         .require_license_features::<License>([])
         .query_param("project_id", true, "The project")
-        .handler(infer_profile)
+        .handler(analyze_profile)
         .json_request::<SpecGraphProfileInferRequest>(openapi, "Whether to measure the effect")
         .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The proposal")
         .error_400(openapi)

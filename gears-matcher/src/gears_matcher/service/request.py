@@ -18,7 +18,14 @@ GEAR = re.compile(r"^[a-z0-9][a-z0-9-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 PATH = re.compile(r"^(?!/)(?!.*(^|/)\.\.(/|$))[^\x00-\x1f\x7f\\]+\.md$")
 PATH_MAX = 300
-_FIELDS = {"product", "own_gears", "documents", "options"}
+_FIELDS = {"product", "own_gears", "documents", "options", "gears"}
+_GEAR_FIELDS = {"id", "name", "category", "description", "capabilities", "crate", "path"}
+# Gears the caller adds to the catalogue for one run (its organization's own repositories).
+GEARS_MAX = 1000
+GEAR_TEXT_MAX = 4000
+GEAR_NAME_MAX = 200
+GEAR_CAPS_MAX = 50
+GEAR_CAP_MAX = 100
 _DOC_FIELDS = {"path", "sha256", "content"}
 _OPTION_FIELDS = {"use_gears_bundle", "max_calls", "extract_max_calls", "provider"}
 # What a run may ask for itself, and the three models each uses (candidates, candidates, checks). A
@@ -65,6 +72,32 @@ class Document:
 
 
 @dataclass(frozen=True)
+class ExtraGear:
+    """A gear the caller's catalogue holds and this service's does not: its organization's own
+    repositories, read by the caller's engine (`gears` of `POST /v1/runs`). Judged like any
+    other for this run; a gear the service already has keeps the service's record."""
+
+    id: str  # `<source>/<gear id>`, as the service's own
+    name: str
+    category: str | None = None
+    description: str | None = None
+    capabilities: tuple[str, ...] = ()
+    crate: str | None = None  # none: described, not usable yet
+    path: str | None = None  # its gear.gdl in its repository
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "category": self.category,
+            "description": self.description,
+            "capabilities": list(self.capabilities),
+            "crate": self.crate,
+            "path": self.path,
+        }
+
+
+@dataclass(frozen=True)
 class RunRequest:
     product: str
     documents: tuple[Document, ...]
@@ -79,6 +112,7 @@ class RunRequest:
     models: tuple[str, str, str] | None = None
     # True when the caller chose them: the settings then do not replace them.
     chosen: bool = False
+    gears: tuple[ExtraGear, ...] = ()
 
     def settings_json(self) -> dict[str, Any] | None:
         if self.provider is None or self.models is None:
@@ -91,6 +125,7 @@ class RunRequest:
             "settings": self.settings_json(),
             "product": self.product,
             "own_gears": list(self.own_gears),
+            "gears": [g.to_json() for g in self.gears],
             "documents": [
                 {"path": d.path, "sha256": d.sha256, "content": d.content} for d in self.documents
             ],
@@ -112,6 +147,10 @@ class RunRequest:
             product=data["product"],
             documents=tuple(Document(**d) for d in data["documents"]),
             own_gears=tuple(data["own_gears"]),
+            gears=tuple(
+                ExtraGear(**{**g, "capabilities": tuple(g.get("capabilities") or ())})
+                for g in data.get("gears", [])  # absent in a run stored before they were sent
+            ),
             use_gears_bundle=options["use_gears_bundle"],
             max_calls=options["max_calls"],
             extract_max_calls=options["extract_max_calls"],
@@ -145,6 +184,7 @@ def parse_request(body: Any, limits: Limits) -> RunRequest:
         product=product,
         documents=documents,
         own_gears=_own_gears(body.get("own_gears", [])),
+        gears=_gears(body.get("gears", [])),
         use_gears_bundle=_bundle_flag(options.get("use_gears_bundle", False)),
         max_calls=_bound(options.get("max_calls"), "max_calls", limits.max_calls, limits.max_calls),
         extract_max_calls=_optional_bound(
@@ -193,6 +233,56 @@ def _own_gears(value: Any) -> tuple[str, ...]:
     if bad:
         raise unprocessable("unknown_own_gear", f"not Gear ids: {bad[:3]}")
     return tuple(dict.fromkeys(value))
+
+
+def _text_or_none(value: Any, name: str, cap: int) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > cap:
+        raise bad_request(f"gears: {name} must be text of at most {cap} characters")
+    return value
+
+
+def _gears(value: Any) -> tuple[ExtraGear, ...]:
+    """`gears`: the caller's own gears, each checked before anything is paid for."""
+    if not isinstance(value, list):
+        raise bad_request("gears must be a list")
+    if len(value) > GEARS_MAX:
+        raise too_large(f"at most {GEARS_MAX} gears")
+    out: list[ExtraGear] = []
+    seen: set[str] = set()
+    for g in value:
+        if not isinstance(g, dict) or set(g) - _GEAR_FIELDS or "id" not in g or "name" not in g:
+            raise bad_request("a gear needs id and name, and known fields only")
+        gid, name = g["id"], g["name"]
+        if not isinstance(gid, str) or not GEAR.match(gid):
+            raise unprocessable("bad_gear", f"not a Gear id: {str(gid)[:80]!r}")
+        if gid in seen:
+            raise bad_request(f"gears: {gid} appears twice")
+        seen.add(gid)
+        if not isinstance(name, str) or not name.strip() or len(name) > GEAR_NAME_MAX:
+            raise bad_request(f"gears: {gid}: name must be 1-{GEAR_NAME_MAX} characters")
+        caps = g.get("capabilities") or []
+        if (
+            not isinstance(caps, list)
+            or len(caps) > GEAR_CAPS_MAX
+            or not all(isinstance(c, str) and 0 < len(c) <= GEAR_CAP_MAX for c in caps)
+        ):
+            raise bad_request(
+                f"gears: {gid}: capabilities must be at most {GEAR_CAPS_MAX} short texts"
+            )
+        out.append(
+            ExtraGear(
+                id=gid,
+                name=name,
+                category=_text_or_none(g.get("category"), "category", 100),
+                description=_text_or_none(g.get("description"), "description", GEAR_TEXT_MAX),
+                capabilities=tuple(caps),
+                crate=_text_or_none(g.get("crate"), "crate", 200),
+                path=_text_or_none(g.get("path"), "path", PATH_MAX),
+            )
+        )
+    return tuple(out)
 
 
 def _bundle_flag(value: Any) -> bool:

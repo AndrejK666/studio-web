@@ -143,7 +143,7 @@ fn the_steps_word_what_is_left() {
     });
     assert_eq!(
         project_path(&f)[4].status,
-        "3 gears, does not resolve (2 errors)."
+        "3 gears as configured, does not resolve (2 errors)."
     );
     f.product = Some(ProductFacts {
         gears: 1,

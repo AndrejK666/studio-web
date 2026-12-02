@@ -9494,6 +9494,14 @@ pub struct SpecsPerSourceDto {
     /// Files in it that somebody DECIDED are documents. A scanner's guess is
     /// not a spec, and `not_a_document` is a decision that it never was.
     pub specs: u32,
+    /// Files in it that are writing at all, whatever they turned out to be:
+    /// a documentation extension (`md`, `markdown`, `txt`, `rst`, `adoc`,
+    /// `asciidoc`), outside tool configuration (`.claude/`, `.github/`,
+    /// `.cursor/` and the like, the root `CLAUDE.md`/`AGENTS.md`) and outside
+    /// a kit's templates and examples — the paths the classifier reads. What
+    /// `specs` is a share of: "0 specs · 68 doc files" says the writing is
+    /// there and none of it is bound yet.
+    pub doc_files: u32,
 }
 
 #[derive(Debug)]
@@ -9535,26 +9543,26 @@ async fn specs_per_source(
     // A workspace counts its projects' bindings too. A repository's files are
     // bound in the project that synced them, so the workspace's own rows alone
     // made every source on the workspace's Sources table read "0 specs".
-    let bindings = match service.parent_of(&ctx, scope_id).await {
-        Ok(Some(parent)) => service.all_bindings(&ctx, parent, Some(scope_id)).await,
-        _ => service.every_binding_under(&ctx, scope_id).await,
+    //
+    // Read as `(node_id, path, state)` groups, never as whole rows: the
+    // count needs nothing else, and reading 13k bindings whole took ten
+    // seconds under a repository sync and timed the Sources tab out.
+    let keys = match service.parent_of(&ctx, scope_id).await {
+        Ok(Some(parent)) => service.binding_keys(&ctx, parent, Some(scope_id)).await,
+        _ => service.binding_keys(&ctx, scope_id, None).await,
     }
     .map_err(internal)?;
-    // Only a file somebody decided about counts.
-    let decided: Vec<String> = bindings
-        .into_iter()
-        .filter(|b| matches!(b.state.as_str(), "confirmed" | "manual"))
-        .map(|b| b.node_id)
-        .collect();
+    // Only a file somebody decided about counts as a spec. Every file the
+    // classifier reads counts as a doc file (see `SpecsPerSourceDto::doc_files`),
+    // once however many scopes bound it. No file listing, no content.
+    let counting = super::service::SourceCounting::of(&keys);
 
     // Which repository each of those files came from, asked for those files
     // alone: the scope's whole file listing used to be read to join it here.
     // Absent means the count is UNKNOWN — a screen must not draw that as
     // zero, because "no specs here" and "nobody could tell me" are different
     // sentences.
-    let mut ids: Vec<String> = decided.clone();
-    ids.sort();
-    ids.dedup();
+    let ids = counting.files();
     let (repo_of, files_known) = match quality.files() {
         Some(files) => match files.repos_of_files(&ctx, scope, &ids).await {
             Ok(found) => (found, true),
@@ -9563,16 +9571,16 @@ async fn specs_per_source(
         None => (std::collections::HashMap::new(), false),
     };
 
-    let mut counts: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
-    for node_id in decided {
-        if let Some(repo) = repo_of.get(&node_id) {
-            *counts.entry(repo.clone()).or_insert(0) += 1;
-        }
-    }
+    // (specs, doc files) per repository.
+    let counts = counting.per_repository(&repo_of);
 
     let items: Vec<SpecsPerSourceDto> = counts
         .into_iter()
-        .map(|(repo, specs)| SpecsPerSourceDto { repo, specs })
+        .map(|(repo, (specs, doc_files))| SpecsPerSourceDto {
+            repo,
+            specs,
+            doc_files,
+        })
         .collect();
     Ok(Json(SpecsPerSourceListDto {
         total: u32::try_from(items.len()).unwrap_or(u32::MAX),

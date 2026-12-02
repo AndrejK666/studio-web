@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 259,
+  "open_violations": 257,
   "operations": [
     {
       "method": "DELETE",
@@ -565,6 +565,21 @@
       "summary": "Withdraw an invitation",
       "authenticated": true,
       "errors": [
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/studio-user/v1/platform/grants/{grant_id}",
+      "operation_id": "studio_user.delete_platform_grant",
+      "tag": "StudioUser",
+      "summary": "Take a grant back",
+      "authenticated": true,
+      "errors": [
+        "400",
         "401",
         "403",
         "404",
@@ -5120,6 +5135,38 @@
     },
     {
       "method": "GET",
+      "path": "/studio-user/v1/me/platform-roles",
+      "operation_id": "studio_user.get_my_platform_roles",
+      "tag": "StudioUser",
+      "summary": "The caller's platform roles",
+      "authenticated": true,
+      "responses": [
+        "MyPlatformRolesDto"
+      ],
+      "errors": [
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-user/v1/me/terms",
+      "operation_id": "studio_user.list_my_pending_terms",
+      "tag": "StudioUser",
+      "summary": "The terms the caller has yet to accept in an organization",
+      "authenticated": true,
+      "responses": [
+        "TermsListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-user/v1/me/ui-preferences",
       "operation_id": "studio_user.get_my_ui_preferences",
       "tag": "StudioUser",
@@ -5182,6 +5229,54 @@
         "401",
         "403",
         "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-user/v1/platform/grants",
+      "operation_id": "studio_user.list_platform_grants",
+      "tag": "StudioUser",
+      "summary": "Platform resources granted to organizations",
+      "authenticated": true,
+      "responses": [
+        "PlatformGrantListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-user/v1/platform/roles",
+      "operation_id": "studio_user.list_platform_roles",
+      "tag": "StudioUser",
+      "summary": "Everybody who holds a platform role",
+      "authenticated": true,
+      "responses": [
+        "PlatformRoleHolderListDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-user/v1/platform/terms",
+      "operation_id": "studio_user.list_terms",
+      "tag": "StudioUser",
+      "summary": "The latest version of each audience's terms",
+      "authenticated": true,
+      "responses": [
+        "TermsListDto"
+      ],
+      "errors": [
+        "401",
         "500"
       ]
     },
@@ -8209,7 +8304,7 @@
     {
       "method": "POST",
       "path": "/studio-spec-graph/v1/profile/infer",
-      "operation_id": "studio_spec_graph.infer_profile",
+      "operation_id": "studio_spec_graph.analyze_profile",
       "tag": "StudioSpecGraph",
       "summary": "Work a project's spec-graph profile out from its repository",
       "authenticated": true,
@@ -8455,6 +8550,24 @@
     },
     {
       "method": "POST",
+      "path": "/studio-theia/v1/workspaces/{workspace_id}/documents/open",
+      "operation_id": "studio_theia.open_document",
+      "tag": "StudioTheia",
+      "summary": "Open a portal document in the running IDE",
+      "authenticated": true,
+      "request": "OpenDocumentRequest",
+      "responses": [
+        "OpenDocumentDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-theia/v1/workspaces/{workspace_id}/open",
       "operation_id": "studio_theia.open_in_editor",
       "tag": "StudioTheia",
@@ -8596,6 +8709,22 @@
     },
     {
       "method": "POST",
+      "path": "/studio-user/v1/me/terms/acceptances",
+      "operation_id": "studio_user.create_my_terms_acceptance",
+      "tag": "StudioUser",
+      "summary": "Accept a version of an audience's terms in an organization",
+      "authenticated": true,
+      "request": "AcceptTermsRequest",
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-user/v1/merge",
       "operation_id": "studio_user.merge_users",
       "tag": "StudioUser",
@@ -8622,6 +8751,42 @@
       "request": "InviteRequest",
       "responses": [
         "InvitationCreatedDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-user/v1/platform/grants",
+      "operation_id": "studio_user.create_platform_grant",
+      "tag": "StudioUser",
+      "summary": "Grant a platform resource to an organization",
+      "authenticated": true,
+      "request": "CreatePlatformGrantRequest",
+      "responses": [
+        "PlatformGrantDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-user/v1/platform/terms",
+      "operation_id": "studio_user.create_terms",
+      "tag": "StudioUser",
+      "summary": "Publish the next version of an audience's terms",
+      "authenticated": true,
+      "request": "PublishTermsRequest",
+      "responses": [
+        "TermsDto"
       ],
       "errors": [
         "400",
@@ -9651,7 +9816,7 @@
     {
       "method": "PUT",
       "path": "/studio-spec-graph/v1/profile",
-      "operation_id": "studio_spec_graph.put_profile",
+      "operation_id": "studio_spec_graph.update_profile",
       "tag": "StudioSpecGraph",
       "summary": "Set a project's spec-graph profile overrides",
       "authenticated": true,
@@ -9687,7 +9852,7 @@
     {
       "method": "PUT",
       "path": "/studio-spec-graph/v1/rules",
-      "operation_id": "studio_spec_graph.put_rules",
+      "operation_id": "studio_spec_graph.update_rules",
       "tag": "StudioSpecGraph",
       "summary": "Set a project's spec-graph rule overrides",
       "authenticated": true,
@@ -9835,6 +10000,25 @@
       "errors": [
         "400",
         "401",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-user/v1/platform/roles/{person_id}",
+      "operation_id": "studio_user.update_platform_roles",
+      "tag": "StudioUser",
+      "summary": "Give a person exactly these platform roles",
+      "authenticated": true,
+      "request": "SetPlatformRolesRequest",
+      "responses": [
+        "PlatformRoleHolderDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },
