@@ -261,5 +261,10 @@
   "trace_none_hint": "documents, headings and links only; the graph and the rules leave the CPT layer out",
   "trace_chip": "Trace: {mode} ({how})",
   "trace_auto_short": "auto",
-  "trace_set_short": "set"
+  "trace_set_short": "set",
+  "build_realization": "and check how requirements are realized (model)",
+  "build_realization_hint": "A model reads the requirements DESIGN answers only in words, or names without a design element, and says which design elements realize them; its answers settle those findings. One question per requirement, each read by two models.",
+  "status_realizing": "Realization: {line}",
+  "status_realized": "Realization: {count} requirements confirmed at {revision}",
+  "status_realize_failed": "The realization run failed: {error}"
 }

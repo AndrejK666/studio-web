@@ -158,7 +158,8 @@ export const FindingGroup: React.FC<{
   const first = items[0].finding;
   const gate = items.some((x) => x.finding.gate === 'block') ? 'block' : 'advise';
   // an advisory group's reason is the same on every finding: say it once, apart from the message
-  const advisory = /\s*\(advisory: ([^)]*)\)\s*$/;
+  // the reason may hold parentheses of its own: `(advisory: … (trace mode mixed))`
+  const advisory = /\s*\(advisory: (.*)\)\s*$/;
   const note = advisory.exec(first.message)?.[1];
   const messages = new Set(items.map((x) => x.finding.message.replace(advisory, '')));
   // a finding about a whole document (no quote, line 1 at most) is named by the document, not a line

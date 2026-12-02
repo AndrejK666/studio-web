@@ -34,5 +34,26 @@ describe('GraphStatus', () => {
     fireEvent.click(await screen.findByText('run_cancel'));
     await waitFor(() => expect(cancel).toHaveBeenCalledWith('r1'));
   });
+
+  it('builds, then asks the realization judge when chosen, and says what it confirmed', async () => {
+    const start = vi.fn((..._a: unknown[]) => Promise.resolve({ run: { id: 'r2', state: 'queued' } }));
+    const done = { id: 'r9', job: 'realization', state: 'succeeded', error: null, revision: 'abcdef1234567890',
+                   result: { confirmed: 12, judged: 164 }, progress: null };
+    Object.assign(service, {
+      runs: ({ job }: { job: string }) => ({
+        fetch: () => Promise.resolve({ items: job === 'realization' ? [done] : [], total: 0 }),
+      }),
+      startRun: () => ({ fetch: start }),
+    });
+    render(<GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} t={t} />);
+    expect(await screen.findByText('status_realized')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('build_realization'));
+    fireEvent.click(screen.getByText('status_rebuild'));
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+    expect(start.mock.calls.map((c) => c[0])).toEqual([
+      { job: 'index', params: { facts: false, findings: true } },
+      { job: 'realization', params: {} },
+    ]);
+  });
 });
 

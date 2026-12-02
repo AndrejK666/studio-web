@@ -4,7 +4,9 @@
  * and the runs a person starts from here: **Build graph** (an index run: the
  * structure and every deterministic finding, no model; optionally the facts a
  * model extracts, and then a contradictions run over the whole corpus, whose
- * confirmed conflicts are stored as findings) and **Prepare model reviews** (the facts and
+ * confirmed conflicts are stored as findings; optionally a realization run, where a model checks
+ * the requirements DESIGN answers only in words or names without a design element, service 0.1.10+)
+ * and **Prepare model reviews** (the facts and
  * embeddings every review with the model reads, made once ahead of the first,
  * so a review then takes a minute rather than a quarter of an hour). A run
  * started elsewhere, or before a reload, is picked up and followed.
@@ -21,8 +23,8 @@ import { useSpecGraphTranslations } from '../../i18n';
 import styles from './SpecGraphScreen.module.css';
 
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
-type Job = 'index' | 'prepare' | 'contradictions';
-const JOBS: Job[] = ['index', 'prepare', 'contradictions'];
+type Job = 'index' | 'prepare' | 'contradictions' | 'realization';
+const JOBS: Job[] = ['index', 'prepare', 'contradictions', 'realization'];
 
 /** What Build graph runs beyond the structure: the model's facts, then the contradictions judge over them. */
 export interface BuildOptions {
@@ -30,6 +32,8 @@ export interface BuildOptions {
   contradictions: boolean;
   /** At most this many candidate pairs the contradictions judge reads (each a few model calls). */
   cap: number;
+  /** Then the realization judge: requirements DESIGN answers in words, or names without an element. */
+  realization?: boolean;
 }
 
 /** What one judged pair cost on insight (87 pairs, $0.64), and about how long. */
@@ -46,6 +50,7 @@ export async function startBuild(api: SpecGraphApiService, projectId: string, o:
   const facts = o.facts || o.contradictions;
   await api.startRun(projectId).fetch({ job: 'index', params: { facts, findings: true } });
   if (o.contradictions) await api.startRun(projectId).fetch({ job: 'contradictions', params: { cap: o.cap } });
+  if (o.realization) await api.startRun(projectId).fetch({ job: 'realization', params: {} });
 }
 
 const message = (e: unknown) => refusalText(e) ?? (e instanceof Error ? e.message : String(e));
@@ -69,13 +74,13 @@ export const GraphStatus: React.FC<{
   t: Text;
 }> = ({ projectId, nodes, onChanged, t }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
-  const [runs, setRuns] = useState<Record<Job, Run[]>>({ index: [], prepare: [], contradictions: [] });
+  const [runs, setRuns] = useState<Record<Job, Run[]>>({ index: [], prepare: [], contradictions: [], realization: [] });
   const [build, setBuild] = useState<BuildOptions>({ facts: false, contradictions: false, cap: DEFAULT_CAP });
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
   const fetchRuns = useCallback(async () => {
-    const [index, prepare, contradictions] = await Promise.all(
+    const [index, prepare, contradictions, realization] = await Promise.all(
       JOBS.map((job) =>
         api
           .runs({ projectId, job })
@@ -84,7 +89,7 @@ export const GraphStatus: React.FC<{
           .catch(() => [] as Run[]),
       ),
     );
-    return { index, prepare, contradictions };
+    return { index, prepare, contradictions, realization };
   }, [api, projectId]);
   const read = useCallback(async () => {
     const now = await fetchRuns();
@@ -101,12 +106,14 @@ export const GraphStatus: React.FC<{
   }, [fetchRuns]);
 
   // While a run goes on, read it every few seconds; when it ends, the graph changed.
-  const going = [...runs.index, ...runs.prepare, ...runs.contradictions].find((r) => !ended(r));
+  const going = [...runs.index, ...runs.prepare, ...runs.contradictions, ...runs.realization].find((r) => !ended(r));
   useEffect(() => {
     if (!going) return undefined;
     const id = window.setTimeout(() => {
       void read().then((now) => {
-        const still = [...now.index, ...now.prepare, ...now.contradictions].find((r) => r.id === going.id);
+        const still = [...now.index, ...now.prepare, ...now.contradictions, ...now.realization].find(
+          (r) => r.id === going.id,
+        );
         if (still && ended(still)) onChanged();
         setTick((n) => n + 1);
       });
@@ -149,6 +156,9 @@ export const GraphStatus: React.FC<{
   const judging = runs.contradictions.find((r) => !ended(r));
   const judged = lastSucceeded(runs.contradictions);
   const judgeFailed = runs.contradictions[0]?.state === 'failed' ? runs.contradictions[0] : null;
+  const realizing = runs.realization.find((r) => !ended(r));
+  const realized = lastSucceeded(runs.realization);
+  const realizeFailed = runs.realization[0]?.state === 'failed' ? runs.realization[0] : null;
   return (
     <div className={styles.status} aria-label={t('status_label')}>
       {nodes === null ? (
@@ -185,6 +195,22 @@ export const GraphStatus: React.FC<{
       )}
       {judgeFailed && !judging && (
         <span className={styles.error}>{t('status_judge_failed', { error: judgeFailed.error ?? '' })}</span>
+      )}
+      {realizing && (
+        <span className={styles.muted}>
+          {t('status_realizing', { line: runLine(realizing, t) })} {stop(realizing)}
+        </span>
+      )}
+      {!realizing && realized && (
+        <span className={styles.muted}>
+          {t('status_realized', {
+            count: realized.result?.confirmed ?? 0,
+            revision: (realized.revision ?? '').slice(0, 12),
+          })}
+        </span>
+      )}
+      {realizeFailed && !realizing && (
+        <span className={styles.error}>{t('status_realize_failed', { error: realizeFailed.error ?? '' })}</span>
       )}
       {failed && !indexing && <span className={styles.error}>{t('status_failed', { error: failed.error ?? '' })}</span>}
       {preparing ? (
@@ -234,6 +260,14 @@ export const BuildChoice: React.FC<{ value: BuildOptions; onChange: (v: BuildOpt
         onChange={(e) => onChange({ ...value, contradictions: e.target.checked })}
       />
       {t('build_contradictions')}
+    </label>
+    <label className={styles.radio} title={t('build_realization_hint')}>
+      <input
+        type="checkbox"
+        checked={!!value.realization}
+        onChange={(e) => onChange({ ...value, realization: e.target.checked })}
+      />
+      {t('build_realization')}
     </label>
     {value.contradictions && (
       <label className={styles.radio}>
