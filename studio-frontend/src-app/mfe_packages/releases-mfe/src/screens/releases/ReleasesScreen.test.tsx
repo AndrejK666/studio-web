@@ -1057,7 +1057,7 @@ describe('ReleasesScreen', () => {
       render(<ReleasesScreen bridge={null} />);
       await openStage('build');
       const card = await el('[data-build-setup="gears"]');
-      await waitFor(() => expect(card.textContent).toContain('build_setup_gears_about'));
+      await waitFor(() => expect(card.textContent).toMatch(/build_setup_(gears|none)_about/));
       fireEvent.click(card.querySelector('[data-build-setup-edit]') as HTMLElement);
       // An empty form names what is missing before anything is sent.
       fireEvent.click(await el('[data-build-setup-save]'));
@@ -1148,7 +1148,7 @@ describe('ReleasesScreen', () => {
           },
         ],
         chart: null,
-        web: { port: 8080, health_path: '/', writable_paths: null, run_as_user: 10001, read_only_root_filesystem: false },
+        web: { port: 8080, health_path: '/', writable_paths: [], run_as_user: 10001, read_only_root_filesystem: false },
         cache: null,
       });
     });

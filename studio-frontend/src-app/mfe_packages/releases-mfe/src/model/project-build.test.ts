@@ -74,7 +74,7 @@ describe("the build Studio read from the Dockerfile", () => {
         },
       ],
       chart: null,
-      web: { port: 8080, health_path: "/", writable_paths: null, run_as_user: 10001, read_only_root_filesystem: false },
+      web: { port: 8080, health_path: "/", writable_paths: [], run_as_user: 10001, read_only_root_filesystem: false },
       cache: null,
     });
     // Cleared again, its row goes.
