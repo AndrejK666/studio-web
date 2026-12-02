@@ -177,7 +177,7 @@ export function buildOf(form: BuildForm): { build: ProjectBuild; problem: null }
       ...w.kept,
       port: port ? Number(port) : null,
       health_path: w.healthPath.trim() || null,
-      writable_paths: paths.length ? paths : null,
+      writable_paths: paths,
       run_as_user: user ? Number(user) : null,
       read_only_root_filesystem: w.readOnlyRoot,
     };

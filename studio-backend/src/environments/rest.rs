@@ -298,6 +298,15 @@ pub struct ProjectEnvironmentListDto {
 }
 
 /// How a project builds (ADR-0054 §7).
+/// A list or map a client sends as `null` reads as empty, as when absent.
+fn null_as_default<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + serde::Deserialize<'de>,
+{
+    Ok(<Option<T> as serde::Deserialize>::deserialize(d)?.unwrap_or_default())
+}
+
 #[derive(Debug)]
 #[toolkit_macros::api_dto(request, response)]
 pub struct ProjectBuildDto {
@@ -305,7 +314,7 @@ pub struct ProjectBuildDto {
     /// Dockerfiles and Helm chart.
     pub kind: String,
     /// For `own`: one image per Dockerfile.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub images: Vec<OwnImageDto>,
     /// For `own`: the chart's folder in the repository. Absent: Studio's
     /// default chart runs the one image as a web app (Deployment, Service,
@@ -332,7 +341,7 @@ pub struct WebAppDto {
     #[serde(default)]
     pub health_path: Option<String>,
     /// Folders the container writes, each an `emptyDir` (`/data`).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub writable_paths: Vec<String>,
     /// The user and group it runs as, never 0; the image's when absent.
     #[serde(default)]
@@ -345,7 +354,7 @@ pub struct WebAppDto {
     #[serde(default)]
     pub resources: Option<WebResourcesDto>,
     /// Plain environment variables; secrets are configuration secrets.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub env: std::collections::BTreeMap<String, String>,
 }
 
@@ -452,7 +461,7 @@ pub struct OwnImageDto {
     pub secret_keys_path: Option<String>,
     /// The Dockerfile's `ARG`s (`GEAR: simple-user-settings`), passed as
     /// `--opt build-arg:K=V`: names `[A-Z0-9_]`, values on one line.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub build_args: std::collections::BTreeMap<String, String>,
     /// The stage of a multi-stage Dockerfile to build (`--opt target=`);
     /// the last stage when absent.
@@ -463,7 +472,7 @@ pub struct OwnImageDto {
     /// secret of the project in the environment built in (`npmrc: NPMRC`).
     /// Only the key is named here; the value stays in credstore and reaches
     /// BuildKit alone, as `--secret id=<id>,src=<file>`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub build_secrets: std::collections::BTreeMap<String, String>,
 }
 
