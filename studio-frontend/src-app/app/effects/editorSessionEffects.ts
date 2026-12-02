@@ -39,6 +39,8 @@ import {
 } from '@constructor-studio/mfe-shared';
 import { StudioSessionApiService, type StudioSession } from '@/app/api';
 import { ideRefusedHere } from '@/app/config/constructBrowser';
+import { env } from '@/app/config/env';
+import { ideUrlFor } from '@/app/config/ideLayout';
 import { shellPort } from '@/app/ports/shellPorts';
 import type { EditorChannel, EditorOpen, EditorRuntime, EditorTheme } from '@/app/ports/editorPort';
 import { liveChannel } from '@/app/live/liveChannel';
@@ -365,8 +367,9 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       const outcome = await reuseOrLaunch(projectId, orgId, retrying, superseded);
       if (!outcome || superseded()) return;
       if (outcome.ready) {
-        live = { sessionId: outcome.sessionId, url: outcome.url };
-        publishFrameUrl(app, outcome.url);
+        // On Glasshouse the IDE opens in its own layout; reload keeps the same address.
+        live = { sessionId: outcome.sessionId, url: ideUrlFor(outcome.url, env.edition) };
+        publishFrameUrl(app, live.url);
         // Up for the backend; ready once the IDE in the frame says so.
         awaitAnswer();
       } else {
