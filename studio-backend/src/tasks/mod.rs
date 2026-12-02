@@ -606,13 +606,15 @@ impl toolkit::contracts::RestApiCapability for StudioTasksGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        Ok(rest::register_routes(
-            router,
-            openapi,
-            self.service.get().cloned().flatten(),
-            // Whose runs an organization listing reads, and whether the caller
-            // reaches a tenant it names.
-            Some(ctx.client_hub()),
+        Ok(crate::studio_session::device::gate_api(
+            rest::register_routes(
+                router,
+                openapi,
+                self.service.get().cloned().flatten(),
+                // Whose runs an organization listing reads, and whether the caller
+                // reaches a tenant it names.
+                Some(ctx.client_hub()),
+            ),
         ))
     }
 }

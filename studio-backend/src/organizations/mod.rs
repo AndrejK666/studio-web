@@ -303,10 +303,12 @@ impl RestApiCapability for StudioOrganizationsGear {
         );
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): Project lifecycle's project types.
-        Ok(crate::kit_registry::port::with_claimed_routes(
-            router,
-            ctx.client_hub(),
-            "studio-organizations",
+        Ok(crate::studio_session::device::gate_api(
+            crate::kit_registry::port::with_claimed_routes(
+                router,
+                ctx.client_hub(),
+                "studio-organizations",
+            ),
         ))
     }
 }

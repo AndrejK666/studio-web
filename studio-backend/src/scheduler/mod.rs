@@ -298,10 +298,8 @@ impl toolkit::contracts::RestApiCapability for StudioSchedulerGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        Ok(rest::register_routes(
-            router,
-            openapi,
-            self.service.get().cloned().flatten(),
+        Ok(crate::studio_session::device::gate_api(
+            rest::register_routes(router, openapi, self.service.get().cloned().flatten()),
         ))
     }
 }

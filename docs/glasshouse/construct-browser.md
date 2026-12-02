@@ -19,6 +19,56 @@ One setting, read by the backend and the portal both:
 
 Off by default, and not implied by the `glasshouse` edition.
 
+### The whole Studio, not only the IDE
+
+A second, broader switch keeps the portal and its API in Construct Browser
+too. It implies the IDE one.
+
+| Where | Setting |
+|---|---|
+| Helm | `backend.requireConstructBrowser: true` (renders `STUDIO_REQUIRES_CONSTRUCT` into the backend and the frontend Deployments, and turns `STUDIO_IDE_REQUIRES_CONSTRUCT` on with it) |
+| Compose | `STUDIO_REQUIRES_CONSTRUCT=true` (backend and frontend services) |
+
+TEST's Glasshouse overlay (`deploy/helm/values-test-glasshouse.yaml`) sets
+both. With it on:
+
+- **Portal** (the frontend's nginx). A request to anything nginx serves itself
+  under `location /` (the page, each SPA route, `env.js`, the bundle) from a
+  browser, meaning `Mozilla/` in the User-Agent, without `Construct/<version>`
+  gets "Open Studio in Construct Browser" (`docker/construct-browser.html`,
+  self-contained, English with a Russian line) with status 403. A
+  `map $http_user_agent` and the refusal are rendered into the config only
+  when the switch is on (`docker/16-construct-gate.envsh`, sourced by the
+  image's entrypoint before `nginx.conf.template` is rendered). Not gated
+  there: `/cf/` and `/studio/` (the backend checks those itself),
+  `/.well-known/`, and anything that is not a browser: the image's
+  `HEALTHCHECK` (`wget`), kubelet's probes (`kube-probe`), curl. Keycloak
+  (`/auth`) and Gitea (`/gitea`) have their own ingress routes and never pass
+  this nginx. `scripts/check-construct-gate.sh` asserts the rendered config;
+  with `--live` it serves it from the image in a throwaway container and asks
+  it as Chrome, as Construct Browser and as `wget`.
+- **API** (the backend). A request from a browser without the token answers
+  403 `DEVICE_NOT_TRUSTED`, the IDE check's refusal
+  (`studio_session/device.rs`: `api_allowed`, `gate_api`). What is not a
+  browser passes: MCP clients, Git, curl, Theia's node backend, build Jobs,
+  webhooks, the platform's service-to-service calls. Health, readiness and
+  metrics pass whoever asks, and the IDE proxy keeps its own check.
+- **The portal in Construct Browser** works as before: env.js carries
+  `IDE_REQUIRES_CONSTRUCT` as with the IDE switch.
+
+Where the API check sits, and what it does not cover: the platform's
+api-gateway (a vendored gear) assembles the router and has no hook for a
+layer over every route. So the check is a layer each Studio gear puts on the
+router as the last step of its `register_rest`. A layer wraps every route
+registered before it, and gears register in an order that changes from start
+to start, so together the Studio gears cover all Studio routes and every
+platform route registered ahead of the last Studio gear; a platform route
+registered after every Studio gear (file storage, chat, account management,
+depending on the start) is not checked, nor is file storage's signed-URL
+listener (`/api/file-storage-data`, its own port). The portal page is refused anyway,
+so a person in another browser never gets as far as calling those. With the
+switch off no layer is added. Like the IDE check, it reads a spoofable header.
+
 ## What Studio checks
 
 - **Backend** (the decision). `POST /studio-session/v1/sessions` and every
@@ -112,5 +162,9 @@ header per request on the panel's session:
 
 - No run in Construct Browser against a stand with the check on: the
   coverage above is read from Construct's code and tests, the portal side is
-  unit-tested only.
+  unit-tested only. The whole-Studio switch is checked on the nginx image
+  (`scripts/check-construct-gate.sh --live`) and by the backend's unit tests,
+  not on a deployed stand.
+- Keycloak's sign-in pages (`/auth`) are not gated: they are served by
+  Keycloak through its own ingress, not by the portal's nginx.
 - The WebSocket row rests on Chromium's behaviour, not on a Construct test.

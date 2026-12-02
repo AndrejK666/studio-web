@@ -215,13 +215,15 @@ impl toolkit::contracts::RestApiCapability for StudioSessionGear {
         // still mount and answer 503 with a clear message.
         let service = self.service.get().cloned();
         let router = rest::register_routes(router, openapi, service, _ctx.client_hub());
-        Ok(desktop_rest::register_routes(
-            router,
-            openapi,
-            desktop_rest::Desktops {
-                leases: Arc::clone(&self.desktops),
-                access: self.desktop_access.get().cloned(),
-            },
+        Ok(crate::studio_session::device::gate_api(
+            desktop_rest::register_routes(
+                router,
+                openapi,
+                desktop_rest::Desktops {
+                    leases: Arc::clone(&self.desktops),
+                    access: self.desktop_access.get().cloned(),
+                },
+            ),
         ))
     }
 }

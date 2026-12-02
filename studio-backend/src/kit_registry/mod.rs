@@ -188,10 +188,8 @@ impl toolkit::contracts::RestApiCapability for StudioKitsGear {
         }
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): its own routes' and the kit functions' alike.
-        Ok(gate::with_claimed_routes(
-            router,
-            ctx.client_hub(),
-            "studio-kits",
+        Ok(crate::studio_session::device::gate_api(
+            gate::with_claimed_routes(router, ctx.client_hub(), "studio-kits"),
         ))
     }
 }

@@ -78,11 +78,8 @@ impl RestApiCapability for PresenceGear {
                 )
                 .ok(),
         );
-        Ok(rest::register_routes(
-            router,
-            openapi,
-            self.registry.clone(),
-            admins,
+        Ok(crate::studio_session::device::gate_api(
+            rest::register_routes(router, openapi, self.registry.clone(), admins),
         ))
     }
 }
