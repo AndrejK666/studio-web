@@ -331,6 +331,8 @@ async fn create_session(
     );
     // Map them to specs, resolving per-repo PATs from credstore under the
     // caller's tenant.
+    // The project's own sources' tokens are its organization's connections.
+    let in_org = svc.in_project_org(&ctx, req.workspace_id).await;
     let mut repos = Vec::with_capacity(planned.len());
     // What the launch says on the project's Sources tab, by clone URL.
     let mut clones = Vec::new();
@@ -350,7 +352,10 @@ async fn create_session(
         // repositories clone fine without it, and a private one fails later
         // with git's own message in the session log.
         let token = match r.token_ref.as_deref().filter(|t| !t.trim().is_empty()) {
-            Some(token_ref) => match svc.resolve_git_token(&ctx, token_ref.trim()).await {
+            Some(token_ref) => match svc
+                .resolve_git_token(if r.from_project { &in_org } else { &ctx }, token_ref.trim())
+                .await
+            {
                 Ok(t) => Some(t),
                 Err(e) => {
                     tracing::warn!(

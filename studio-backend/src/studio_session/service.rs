@@ -683,6 +683,22 @@ impl SessionService {
             .unwrap_or_default()
     }
 
+    /// The caller acting in the organization project `workspace_id` belongs
+    /// to: where its sources' connection tokens live. Credstore answers an
+    /// organization's connection token only in that organization, and a
+    /// member's home may be another one (the project's sources were read as
+    /// the caller just before, so the caller reaches it).
+    pub async fn in_project_org(&self, ctx: &SecurityContext, workspace_id: Uuid) -> SecurityContext {
+        let client = {
+            let guard = self.account_management.read().await;
+            match guard.as_ref() {
+                Some(client) => Arc::clone(client),
+                None => return ctx.clone(),
+            }
+        };
+        crate::org_scope::in_org_of(client.as_ref(), ctx, workspace_id).await
+    }
+
     /// Commit authorship for a session, read from the caller's IdP record.
     ///
     /// Without it the entrypoint falls back to `Constructor Studio
