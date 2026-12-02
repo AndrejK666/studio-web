@@ -136,7 +136,7 @@ fn default_developer_message_settings() -> String {
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 
 pub fn default_providers() -> Vec<ProviderConfig> {
-    vec![
+    let mut providers = vec![
         ProviderConfig {
             name: "anthropic".into(),
             base_url: "https://api.anthropic.com".into(),
@@ -164,7 +164,37 @@ pub fn default_providers() -> Vec<ProviderConfig> {
             chat_path: default_chat_path(),
             developer_message_settings: default_developer_message_settings(),
         },
-    ]
+    ];
+    providers.extend(token_factory_from_env(|name| std::env::var(name).ok()));
+    providers
+}
+
+/// A Token Factory (LiteLLM) provider when the deployment names its address,
+/// `STUDIO_TOKEN_FACTORY_BASE_URL`; its model `STUDIO_TOKEN_FACTORY_MODEL`.
+/// A member keeps their key as the private profile entry `token-factory-key`
+/// (or an AI connection of provider `token-factory`). The staging address
+/// has no trusted certificate yet: `STUDIO_TOKEN_FACTORY_STAGING_TLS=true`
+/// accepts it there, and only there ([`ProviderConfig::staging_tls_enabled`]).
+fn token_factory_from_env(var: impl Fn(&str) -> Option<String>) -> Option<ProviderConfig> {
+    let base_url = var("STUDIO_TOKEN_FACTORY_BASE_URL")?.trim().to_owned();
+    if base_url.is_empty() {
+        return None;
+    }
+    let on = |name: &str| {
+        var(name).is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+    };
+    Some(ProviderConfig {
+        name: "token-factory".into(),
+        base_url,
+        allow_invalid_staging_certificate: on("STUDIO_TOKEN_FACTORY_STAGING_TLS"),
+        secret_ref: "token-factory-key".into(),
+        key_header: KeyHeader::Bearer,
+        models_path: default_models_path(),
+        request_headers: BTreeMap::new(),
+        chat_model: var("STUDIO_TOKEN_FACTORY_MODEL").filter(|m| !m.trim().is_empty()),
+        chat_path: default_chat_path(),
+        developer_message_settings: default_developer_message_settings(),
+    })
 }
 
 /// Where a key comes from: a person's profile and connections in production
@@ -1222,6 +1252,23 @@ mod tests {
             upstream_url("https://api.openai.com/v1", "/responses", None),
             "https://api.openai.com/v1/responses"
         );
+    }
+
+    #[test]
+    fn token_factory_joins_the_defaults_only_when_its_address_is_set() {
+        let none = |_: &str| None;
+        assert!(token_factory_from_env(none).is_none());
+        let env = |name: &str| match name {
+            "STUDIO_TOKEN_FACTORY_BASE_URL" => Some("https://23.111.239.47/v1".to_owned()),
+            "STUDIO_TOKEN_FACTORY_MODEL" => Some("deepseek-v4.1-flash-1017".to_owned()),
+            "STUDIO_TOKEN_FACTORY_STAGING_TLS" => Some("true".to_owned()),
+            _ => None,
+        };
+        let p = token_factory_from_env(env).expect("configured");
+        assert_eq!(p.name, "token-factory");
+        assert_eq!(p.secret_ref, "token-factory-key");
+        assert_eq!(p.chat_model.as_deref(), Some("deepseek-v4.1-flash-1017"));
+        assert!(p.staging_tls_enabled());
     }
 
     #[test]
