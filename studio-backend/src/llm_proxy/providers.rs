@@ -69,6 +69,9 @@ pub struct ProviderConfig {
     /// connector provider id an AI connection of this provider carries.
     pub name: String,
     pub base_url: String,
+    /// Temporary certificate exception for the configured Token Factory staging provider.
+    #[serde(default)]
+    pub allow_invalid_staging_certificate: bool,
     /// The credstore reference of a member's profile key, read as the caller.
     pub secret_ref: String,
     pub key_header: KeyHeader,
@@ -97,6 +100,26 @@ pub struct ProviderConfig {
     pub developer_message_settings: String,
 }
 
+const TOKEN_FACTORY_STAGING: &str = "https://23.111.239.47/v1";
+
+impl ProviderConfig {
+    pub fn staging_tls_enabled(&self) -> bool {
+        self.allow_invalid_staging_certificate
+            && self.name == "token-factory"
+            && self.base_url.trim_end_matches('/') == TOKEN_FACTORY_STAGING
+    }
+
+    fn uses_staging_tls(&self, url: &str) -> bool {
+        self.staging_tls_enabled()
+            && url.strip_prefix(TOKEN_FACTORY_STAGING).is_some_and(|rest| {
+                matches!(
+                    rest.split('?').next(),
+                    Some("/models" | "/chat/completions")
+                )
+            })
+    }
+}
+
 fn default_models_path() -> String {
     "models".into()
 }
@@ -117,6 +140,7 @@ pub fn default_providers() -> Vec<ProviderConfig> {
         ProviderConfig {
             name: "anthropic".into(),
             base_url: "https://api.anthropic.com".into(),
+            allow_invalid_staging_certificate: false,
             secret_ref: "anthropic-key".into(),
             key_header: KeyHeader::XApiKey,
             models_path: "v1/models".into(),
@@ -131,6 +155,7 @@ pub fn default_providers() -> Vec<ProviderConfig> {
         ProviderConfig {
             name: "openai".into(),
             base_url: "https://api.openai.com/v1".into(),
+            allow_invalid_staging_certificate: false,
             secret_ref: "openai-key".into(),
             key_header: KeyHeader::Bearer,
             models_path: default_models_path(),
@@ -263,6 +288,7 @@ impl ProviderKey {
 
 pub struct Providers {
     pub client: reqwest::Client,
+    pub staging_client: Option<reqwest::Client>,
     pub list: Vec<ProviderConfig>,
     pub keys: Arc<dyn KeySource>,
     /// Whether a caller reaches the workspace a request names.
@@ -562,6 +588,14 @@ fn stream_back(provider: &str, answer: reqwest::Response, call: Option<Call>) ->
 }
 
 impl Providers {
+    fn client_for(&self, config: &ProviderConfig, url: &str) -> &reqwest::Client {
+        if config.uses_staging_tls(url) {
+            self.staging_client.as_ref().unwrap_or(&self.client)
+        } else {
+            &self.client
+        }
+    }
+
     /// A refusal when the request names a workspace the caller does not
     /// reach. "Not yours" and "not there" are one answer (404), and no key is
     /// looked for at all.
@@ -635,7 +669,7 @@ impl Providers {
         let url = upstream_url(key.base_url(config), rest, parts.uri.query());
         let method = reqwest::Method::from_bytes(parts.method.as_str().as_bytes())
             .unwrap_or(reqwest::Method::POST);
-        let mut upstream = self.client.request(method, url);
+        let mut upstream = self.client_for(config, &url).request(method, url);
         // A read (a model list, a batch's state) costs nothing to meter.
         let call = posted.then(|| Call::new(ctx, workspace, provider, &key, &self.usage));
         for (name, value) in upstream_headers(&parts.headers, key.key_header(config), &key.value) {
@@ -832,7 +866,7 @@ impl Providers {
             &choice.provider.chat_path,
             None,
         );
-        let mut upstream = self.client.post(url);
+        let mut upstream = self.client_for(choice.provider, &url).post(url);
         for (name, value) in
             upstream_headers(incoming, choice.key.chat_key_header(), &choice.key.value)
         {
@@ -899,7 +933,7 @@ impl ModelProviders for Providers {
             &config.models_path,
             None,
         );
-        let mut request = self.client.get(url);
+        let mut request = self.client_for(config, &url).get(url);
         for (name, value) in &config.request_headers {
             request = request.header(name.as_str(), value.as_str());
         }
@@ -987,7 +1021,7 @@ impl Providers {
             None,
         );
         let body = completion_body(&choice.model, request);
-        let mut upstream = self.client.post(url);
+        let mut upstream = self.client_for(choice.provider, &url).post(url);
         for (name, value) in upstream_headers(
             &HeaderMap::new(),
             choice.key.chat_key_header(),
@@ -1166,6 +1200,7 @@ mod tests {
     fn providers_with(list: Vec<ProviderConfig>, keys: Arc<Keys>, reach: bool) -> Providers {
         Providers {
             client: reqwest::Client::new(),
+            staging_client: None,
             list,
             keys,
             access: Arc::new(Reach(reach)),
@@ -1187,6 +1222,24 @@ mod tests {
             upstream_url("https://api.openai.com/v1", "/responses", None),
             "https://api.openai.com/v1/responses"
         );
+    }
+
+    #[test]
+    fn the_tls_exception_is_opt_in_and_limited_to_token_factory_staging() {
+        let mut provider = default_providers()[1].clone();
+        provider.name = "token-factory".into();
+        provider.base_url = "https://23.111.239.47/v1/".into();
+        let staging = "https://23.111.239.47/v1/chat/completions";
+        assert!(!provider.uses_staging_tls(staging));
+
+        provider.allow_invalid_staging_certificate = true;
+        assert!(provider.uses_staging_tls(staging));
+        assert!(provider.uses_staging_tls("https://23.111.239.47/v1/models"));
+        assert!(!provider.uses_staging_tls("https://23.111.239.47/v1/other"));
+        assert!(!provider.uses_staging_tls("https://23.111.239.48/v1/models"));
+
+        provider.name = "openai".into();
+        assert!(!provider.uses_staging_tls(staging));
     }
 
     #[test]
