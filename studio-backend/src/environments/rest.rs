@@ -306,14 +306,104 @@ pub struct ProjectBuildDto {
     /// For `own`: one image per Dockerfile.
     #[serde(default)]
     pub images: Vec<OwnImageDto>,
-    /// For `own`: the chart's folder in the repository.
+    /// For `own`: the chart's folder in the repository. Absent: Studio's
+    /// default chart runs the one image as a web app (Deployment, Service,
+    /// Ingress at the binding's `host`), as `web` says.
     #[serde(default)]
     pub chart: Option<String>,
+    /// For `own` without `chart`: how the default chart runs the image.
+    #[serde(default)]
+    pub web: Option<WebAppDto>,
     /// For `own`: keep BuildKit's state on a claim in the build namespace
     /// between builds (layers and `RUN --mount=type=cache`); absent, each
     /// build starts cold.
     #[serde(default)]
     pub cache: Option<BuildCacheDto>,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request, response)]
+pub struct WebAppDto {
+    /// The port the container listens on; `8080` by default.
+    #[serde(default)]
+    pub port: Option<u32>,
+    /// The path the probes `GET`; `/` by default.
+    #[serde(default)]
+    pub health_path: Option<String>,
+    /// Folders the container writes, each an `emptyDir` (`/data`).
+    #[serde(default)]
+    pub writable_paths: Vec<String>,
+    /// The user and group it runs as, never 0; the image's when absent.
+    #[serde(default)]
+    pub run_as_user: Option<u32>,
+    /// Mount the image's filesystem read-only.
+    #[serde(default)]
+    pub read_only_root_filesystem: Option<bool>,
+    /// Requests and limits, Kubernetes quantities; `50m`/`64Mi` asked,
+    /// `500m`/`256Mi` at most by default.
+    #[serde(default)]
+    pub resources: Option<WebResourcesDto>,
+    /// Plain environment variables; secrets are configuration secrets.
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request, response)]
+pub struct WebResourcesDto {
+    #[serde(default)]
+    pub cpu_request: Option<String>,
+    #[serde(default)]
+    pub memory_request: Option<String>,
+    #[serde(default)]
+    pub cpu_limit: Option<String>,
+    #[serde(default)]
+    pub memory_limit: Option<String>,
+}
+
+fn web_dto(w: super::default_chart::WebApp) -> WebAppDto {
+    WebAppDto {
+        port: Some(w.port),
+        health_path: Some(w.health_path),
+        writable_paths: w.writable_paths,
+        run_as_user: w.run_as_user,
+        read_only_root_filesystem: Some(w.read_only_root_filesystem),
+        resources: Some(WebResourcesDto {
+            cpu_request: Some(w.resources.cpu_request),
+            memory_request: Some(w.resources.memory_request),
+            cpu_limit: Some(w.resources.cpu_limit),
+            memory_limit: Some(w.resources.memory_limit),
+        }),
+        env: w.env,
+    }
+}
+
+fn web_app(w: WebAppDto) -> super::default_chart::WebApp {
+    let d = super::default_chart::WebApp::default();
+    let given =
+        |v: Option<String>, default: String| v.filter(|s| !s.trim().is_empty()).unwrap_or(default);
+    let r = w.resources.unwrap_or(WebResourcesDto {
+        cpu_request: None,
+        memory_request: None,
+        cpu_limit: None,
+        memory_limit: None,
+    });
+    super::default_chart::WebApp {
+        port: w.port.unwrap_or(d.port),
+        health_path: given(w.health_path, d.health_path),
+        writable_paths: w.writable_paths,
+        run_as_user: w.run_as_user,
+        read_only_root_filesystem: w
+            .read_only_root_filesystem
+            .unwrap_or(d.read_only_root_filesystem),
+        resources: super::default_chart::WebResources {
+            cpu_request: given(r.cpu_request, d.resources.cpu_request),
+            memory_request: given(r.memory_request, d.resources.memory_request),
+            cpu_limit: given(r.cpu_limit, d.resources.cpu_limit),
+            memory_limit: given(r.memory_limit, d.resources.memory_limit),
+        },
+        env: w.env,
+    }
 }
 
 #[derive(Debug)]
@@ -382,6 +472,7 @@ fn build_dto(b: Option<super::model::OwnBuild>) -> ProjectBuildDto {
             kind: "gears".into(),
             images: Vec::new(),
             chart: None,
+            web: None,
             cache: None,
         },
         Some(b) => ProjectBuildDto {
@@ -404,7 +495,8 @@ fn build_dto(b: Option<super::model::OwnBuild>) -> ProjectBuildDto {
                     build_secrets: i.build_secrets,
                 })
                 .collect(),
-            chart: Some(b.chart),
+            chart: b.chart,
+            web: b.web.map(web_dto),
             cache: b.cache.map(|c| BuildCacheDto {
                 size: Some(c.size),
                 storage_class: c.storage_class,
@@ -437,7 +529,8 @@ fn own_build(r: ProjectBuildDto) -> Result<Option<super::model::OwnBuild>, Canon
                     build_secrets: i.build_secrets,
                 })
                 .collect(),
-            chart: r.chart.unwrap_or_default(),
+            chart: r.chart,
+            web: r.web.map(web_app),
             cache: r.cache.map(|c| super::model::BuildCache {
                 size: c
                     .size

@@ -342,7 +342,7 @@ impl std::fmt::Display for Invalid {
     }
 }
 
-fn invalid(field: &'static str, reason: impl Into<String>) -> Invalid {
+pub(super) fn invalid(field: &'static str, reason: impl Into<String>) -> Invalid {
     Invalid {
         field,
         reason: reason.into(),
@@ -826,12 +826,20 @@ pub struct BindingList {
 }
 
 /// A project built without a product description (ADR-0054 §7): the
-/// repository's own Dockerfiles, one image each, and its own Helm chart.
+/// repository's own Dockerfiles, one image each, and its own Helm chart, or
+/// Studio's default chart for a repository that has none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnBuild {
     pub images: Vec<OwnImage>,
-    /// The chart's folder in the repository (`chart/shop`).
-    pub chart: String,
+    /// The chart's folder in the repository (`chart/shop`). Absent: Studio's
+    /// default chart ([`super::default_chart`]) runs the build's one image
+    /// as a web app, as [`Self::web`] says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart: Option<String>,
+    /// How the default chart runs the image; its defaults when absent. Only
+    /// without [`Self::chart`]: a repository's chart reads its own values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web: Option<super::default_chart::WebApp>,
     /// Keep BuildKit's state between builds on a claim in the build
     /// namespace, so a repeat build reuses its layers and every
     /// `RUN --mount=type=cache` (a Cargo target dir). Absent: each build
@@ -1280,15 +1288,52 @@ pub fn checked_own_build(mut b: OwnBuild) -> Result<OwnBuild, Invalid> {
     }
     b.chart = b
         .chart
-        .trim()
-        .trim_start_matches("./")
-        .trim_end_matches('/')
-        .to_owned();
-    if !is_repo_path(&b.chart) {
-        return Err(invalid(
-            "chart",
-            "the chart is the folder of a Helm chart in the repository, e.g. chart/shop",
-        ));
+        .take()
+        .map(|c| {
+            c.trim()
+                .trim_start_matches("./")
+                .trim_end_matches('/')
+                .to_owned()
+        })
+        .filter(|c| !c.is_empty());
+    match &b.chart {
+        Some(chart) => {
+            if !is_repo_path(chart) {
+                return Err(invalid(
+                    "chart",
+                    "the chart is the folder of a Helm chart in the repository, e.g. chart/shop",
+                ));
+            }
+            if b.web.is_some() {
+                return Err(invalid(
+                    "web",
+                    "web sets how Studio's default chart runs the image; the repository's \
+                     chart reads its own values: drop web, or the chart",
+                ));
+            }
+        }
+        None => {
+            if b.images.len() != 1 {
+                return Err(invalid(
+                    "chart",
+                    "without a chart of the repository's, Studio's default chart runs exactly \
+                     one image: name one, or the repository's chart",
+                ));
+            }
+            if !b.images[0].values.is_default() {
+                return Err(invalid(
+                    "images",
+                    format!(
+                        "{}: Studio's default chart reads the image at {0}.image.repository and \
+                         {0}.image.tag; values paths are for a repository's own chart",
+                        b.images[0].app
+                    ),
+                ));
+            }
+            b.web = Some(super::default_chart::checked_web_app(
+                b.web.take().unwrap_or_default(),
+            )?);
+        }
     }
     Ok(b)
 }
@@ -2659,7 +2704,8 @@ mod tests {
                 ),
                 own_image("worker", ValuesPaths::default()),
             ],
-            chart: "chart/shop".into(),
+            chart: Some("chart/shop".into()),
+            web: None,
             cache: None,
         };
         let images = [
@@ -2693,7 +2739,8 @@ mod tests {
     fn an_own_builds_values_paths_are_checked() {
         let build = |values: ValuesPaths| OwnBuild {
             images: vec![own_image("api", values)],
-            chart: "chart".into(),
+            chart: Some("chart".into()),
+            web: None,
             cache: None,
         };
         let ok = checked_own_build(build(ValuesPaths {
@@ -3034,32 +3081,37 @@ mod tests {
         };
         let ok = checked_own_build(OwnBuild {
             images: vec![image("api", "./api/Dockerfile", "./")],
-            chart: "./chart/shop/".into(),
+            chart: Some("./chart/shop/".into()),
+            web: None,
             cache: None,
         })
         .unwrap();
         assert_eq!(ok.images[0].dockerfile, "api/Dockerfile");
         assert_eq!(ok.images[0].context, ".");
-        assert_eq!(ok.chart, "chart/shop");
+        assert_eq!(ok.chart.as_deref(), Some("chart/shop"));
         for bad in [
             OwnBuild {
                 images: vec![],
-                chart: "chart".into(),
+                chart: Some("chart".into()),
+                web: None,
                 cache: None,
             },
             OwnBuild {
                 images: vec![image("api", "../Dockerfile", ".")],
-                chart: "chart".into(),
+                chart: Some("chart".into()),
+                web: None,
                 cache: None,
             },
             OwnBuild {
                 images: vec![image("api", "Dockerfile", "/etc")],
-                chart: "chart".into(),
+                chart: Some("chart".into()),
+                web: None,
                 cache: None,
             },
             OwnBuild {
                 images: vec![image("API", "Dockerfile", ".")],
-                chart: "chart".into(),
+                chart: Some("chart".into()),
+                web: None,
                 cache: None,
             },
             OwnBuild {
@@ -3067,17 +3119,111 @@ mod tests {
                     image("api", "Dockerfile", "."),
                     image("api", "x/Dockerfile", "."),
                 ],
-                chart: "chart".into(),
+                chart: Some("chart".into()),
+                web: None,
                 cache: None,
             },
             OwnBuild {
                 images: vec![image("api", "Dockerfile", ".")],
-                chart: "../chart".into(),
+                chart: Some("../chart".into()),
+                web: None,
                 cache: None,
             },
         ] {
             assert!(checked_own_build(bad).is_err());
         }
+    }
+
+    #[test]
+    fn an_own_build_written_before_the_default_chart_still_reads() {
+        let old = r#"{"images":[{"app":"api","name":"shop-api","dockerfile":"Dockerfile"}],
+                      "chart":"chart/shop"}"#;
+        let b: OwnBuild = serde_json::from_str(old).unwrap();
+        assert_eq!(b.chart.as_deref(), Some("chart/shop"));
+        assert_eq!(b.web, None);
+        // Written back in the shape it was read in: no `web`, `chart` a string.
+        let again = serde_json::to_value(&b).unwrap();
+        assert_eq!(again["chart"], "chart/shop");
+        assert!(again.get("web").is_none());
+        // Without a chart: none, and nothing written for it.
+        let none: OwnBuild = serde_json::from_str(
+            r#"{"images":[{"app":"web","name":"showcase","dockerfile":"Dockerfile"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(none.chart, None);
+        assert!(serde_json::to_value(&none).unwrap().get("chart").is_none());
+    }
+
+    #[test]
+    fn an_own_build_without_a_chart_runs_one_image_on_studios_default_chart() {
+        let image = |app: &str| OwnImage {
+            app: app.into(),
+            name: "showcase".into(),
+            dockerfile: "Dockerfile".into(),
+            context: ".".into(),
+            values: ValuesPaths::default(),
+            build_args: [(
+                "SITE_ORIGIN".to_owned(),
+                "https://showcase.example".to_owned(),
+            )]
+            .into(),
+            target: None,
+            build_secrets: Default::default(),
+        };
+        let build = |images: Vec<OwnImage>, chart: Option<&str>, web| OwnBuild {
+            images,
+            chart: chart.map(str::to_owned),
+            web,
+            cache: None,
+        };
+        // No chart, or a blank one: the default chart, with its defaults.
+        for chart in [None, Some("  "), Some("./")] {
+            let ok = checked_own_build(build(vec![image("web")], chart, None)).unwrap();
+            assert_eq!(ok.chart, None, "{chart:?}");
+            assert_eq!(ok.web, Some(super::super::default_chart::WebApp::default()));
+        }
+        // Its section is checked.
+        let web = super::super::default_chart::WebApp {
+            writable_paths: vec!["/data/".into(), "/config".into()],
+            run_as_user: Some(10001),
+            read_only_root_filesystem: true,
+            ..Default::default()
+        };
+        let ok = checked_own_build(build(vec![image("web")], None, Some(web.clone()))).unwrap();
+        assert_eq!(ok.web.unwrap().writable_paths, ["/data", "/config"]);
+        let bad_web = super::super::default_chart::WebApp {
+            port: 0,
+            ..Default::default()
+        };
+        assert_eq!(
+            checked_own_build(build(vec![image("web")], None, Some(bad_web)))
+                .unwrap_err()
+                .field,
+            "web"
+        );
+        // One image only.
+        assert_eq!(
+            checked_own_build(build(vec![image("web"), image("api")], None, None))
+                .unwrap_err()
+                .field,
+            "chart"
+        );
+        // The default chart reads the convention's paths, no others.
+        let mut moved = image("web");
+        moved.values.repository = Some("app.image.repository".into());
+        assert_eq!(
+            checked_own_build(build(vec![moved], None, None))
+                .unwrap_err()
+                .field,
+            "images"
+        );
+        // A repository's chart and a web section are not both.
+        assert_eq!(
+            checked_own_build(build(vec![image("web")], Some("chart"), Some(web)))
+                .unwrap_err()
+                .field,
+            "web"
+        );
     }
 
     #[test]
@@ -3090,7 +3236,8 @@ mod tests {
                     .collect(),
                 ..own_image("gear", ValuesPaths::default())
             }],
-            chart: "chart".into(),
+            chart: Some("chart".into()),
+            web: None,
             cache: None,
         };
         let ok = checked_own_build(build(&[
@@ -3137,7 +3284,8 @@ mod tests {
                     .collect(),
                 ..own_image("web", ValuesPaths::default())
             }],
-            chart: "chart".into(),
+            chart: Some("chart".into()),
+            web: None,
             cache: None,
         };
         let ok = checked_own_build(build(&[
@@ -3185,7 +3333,8 @@ mod tests {
                 target: target.map(str::to_owned),
                 ..own_image("api", ValuesPaths::default())
             }],
-            chart: "chart".into(),
+            chart: Some("chart".into()),
+            web: None,
             cache: None,
         };
         let target = |t| checked_own_build(build(Some(t))).map(|b| b.images[0].target.clone());
@@ -3208,7 +3357,8 @@ mod tests {
     fn an_own_builds_cache_is_a_claim_of_whole_gibibytes() {
         let build = |size: &str, class: Option<&str>| OwnBuild {
             images: vec![own_image("gear", ValuesPaths::default())],
-            chart: "chart".into(),
+            chart: Some("chart".into()),
+            web: None,
             cache: Some(BuildCache {
                 size: size.into(),
                 storage_class: class.map(str::to_owned),

@@ -40,6 +40,7 @@ mod cli; // the build Job's steps on the command line (the command-line port, AD
 /// connector-driver port (ADR-0079).
 pub(crate) mod cluster_driver;
 mod database;
+mod default_chart; // the chart an own build without one of its own deploys with (ADR-0054 §7)
 mod deploy;
 mod failure; // why a build or a deploy failed, and the action that fixes it (#1054)
 mod gear_overrides; // a configuration secret that sets a gear's field the description sets
