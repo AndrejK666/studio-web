@@ -19,8 +19,10 @@ pub struct BuildRefs {
     /// The checkout has been synced: without one, `branches` is empty and
     /// `suggested` the base branch.
     pub synced: bool,
-    /// Newest tip first.
+    /// Newest tip first, at most [`MAX_BRANCHES`].
     pub branches: Vec<RemoteBranch>,
+    /// How many the checkout holds, before the cut.
+    pub total: usize,
 }
 
 /// The most branches answered: a repository with hundreds lists its newest.
@@ -34,7 +36,7 @@ pub const MAX_BRANCHES: usize = 100;
 /// code, and is not proposed.
 pub fn suggested_ref(base: &str, head: Option<&str>, branches: &[RemoteBranch]) -> String {
     let proposable = |name: &str| name != base && !super::build::is_product_branch(name);
-    if let Some(head) = head.map(str::trim).filter(|h| proposable(*h))
+    if let Some(head) = head.map(str::trim).filter(|h| proposable(h))
         && branches.iter().any(|b| b.name == head)
     {
         return head.to_owned();
@@ -55,8 +57,10 @@ pub fn build_refs(
     let synced = read.is_some();
     let (mut branches, head) = read.unwrap_or_default();
     let suggested = suggested_ref(&base_branch, head.as_deref(), &branches);
+    let total = branches.len();
     branches.truncate(MAX_BRANCHES);
     BuildRefs {
+        total,
         repository,
         base_branch,
         suggested,

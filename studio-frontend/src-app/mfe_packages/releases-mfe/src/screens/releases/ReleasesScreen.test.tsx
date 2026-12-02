@@ -215,7 +215,8 @@ function setUp({
       base_branch: 'main',
       suggested: 'feature/form',
       synced: true,
-      branches: [
+      total: 2,
+      items: [
         { name: 'feature/form', commit: 'abcdef1234567890', committed_at: '2026-12-02T10:00:00Z', subject: 'Fix the form' },
         { name: 'main', commit: '1234567abcdef', committed_at: '2026-12-01T10:00:00Z', subject: null },
       ],

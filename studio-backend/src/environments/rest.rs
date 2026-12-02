@@ -808,7 +808,10 @@ pub struct BuildRefsDto {
     pub synced: bool,
     /// The repository's branches as the checkout last fetched them, newest
     /// tip first, at most 100.
-    pub branches: Vec<BuildRefBranchDto>,
+    pub items: Vec<BuildRefBranchDto>,
+    /// How many branches the checkout holds; more than `items` when it
+    /// holds over 100.
+    pub total: u32,
 }
 
 #[derive(Debug)]
@@ -1346,7 +1349,8 @@ async fn get_project_build_refs(
         base_branch: r.base_branch,
         suggested: r.suggested,
         synced: r.synced,
-        branches: r
+        total: total(r.total),
+        items: r
             .branches
             .into_iter()
             .map(|b| BuildRefBranchDto {

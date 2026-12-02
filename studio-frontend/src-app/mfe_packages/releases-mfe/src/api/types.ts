@@ -572,7 +572,8 @@ export interface BuildRefs {
   /** The server's checkout was synced; without it, no branches. */
   synced: boolean;
   /** Newest tip first. */
-  branches: BuildRefBranch[];
+  items: BuildRefBranch[];
+  total: number;
 }
 
 export interface StudioBuildStarted {

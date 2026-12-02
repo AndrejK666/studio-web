@@ -1036,7 +1036,10 @@ mod tests {
     fn repo_beside_write_packages_is_the_narrowest_ghcr_push_token() {
         let pair = ["repo".to_owned(), "write:packages".to_owned()];
         assert!(too_broad(&pair).is_empty());
-        assert_eq!(too_broad(&["repo".to_owned(), "read:packages".to_owned()]), vec!["repo"]);
+        assert_eq!(
+            too_broad(&["repo".to_owned(), "read:packages".to_owned()]),
+            vec!["repo"]
+        );
     }
 
     #[test]

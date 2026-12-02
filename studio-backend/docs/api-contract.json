@@ -2943,6 +2943,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-environments/v1/project-build/refs",
+      "operation_id": "studio_environments.list_project_build_refs",
+      "tag": "",
+      "summary": "The refs a build of the project can take",
+      "authenticated": true,
+      "responses": [
+        "BuildRefsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-environments/v1/project-environments",
       "operation_id": "studio_environments.list_project_environments",
       "tag": "",

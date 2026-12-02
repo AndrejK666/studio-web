@@ -4283,6 +4283,16 @@ response	GET /studio-environments/v1/project-build/file	web.resources.memory_lim
 response	GET /studio-environments/v1/project-build/file	web.resources.memory_request	String	optional
 response	GET /studio-environments/v1/project-build/file	web.run_as_user	u32	optional
 response	GET /studio-environments/v1/project-build/file	web.writable_paths	Vec<String>	optional
+response	GET /studio-environments/v1/project-build/refs	base_branch	String	always
+response	GET /studio-environments/v1/project-build/refs	items	Vec<{}>	always
+response	GET /studio-environments/v1/project-build/refs	items.commit	String	always
+response	GET /studio-environments/v1/project-build/refs	items.committed_at	String	optional
+response	GET /studio-environments/v1/project-build/refs	items.name	String	always
+response	GET /studio-environments/v1/project-build/refs	items.subject	String	optional
+response	GET /studio-environments/v1/project-build/refs	repository	String	always
+response	GET /studio-environments/v1/project-build/refs	suggested	String	always
+response	GET /studio-environments/v1/project-build/refs	synced	bool	always
+response	GET /studio-environments/v1/project-build/refs	total	u32	always
 response	GET /studio-environments/v1/project-environments	items	Vec<{}>	always
 response	GET /studio-environments/v1/project-environments	items.allow_broad_registry_token	bool	always
 response	GET /studio-environments/v1/project-environments	items.build_namespace	String	optional
@@ -10210,6 +10220,7 @@ route	GET /studio-environments/v1/infra-services/{}/keycloak-realm
 route	GET /studio-environments/v1/namespace-assignments
 route	GET /studio-environments/v1/project-build
 route	GET /studio-environments/v1/project-build/file
+route	GET /studio-environments/v1/project-build/refs
 route	GET /studio-environments/v1/project-environments
 route	GET /studio-environments/v1/project-path
 route	GET /studio-environments/v1/registries

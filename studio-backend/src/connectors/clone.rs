@@ -472,7 +472,7 @@ fn fetch_other_branches(checkout: &Path, safe: &str, username: &str, token: &str
     if let Err(e) = run(fetch, "fetch branches") {
         tracing::warn!(
             dir = %checkout.display(), error = %format!("{e:#}"),
-            "studio-artifact-ingest: the repository's other branches could not be fetched"
+            "studio-connector: the repository's other branches could not be fetched"
         );
     }
 }

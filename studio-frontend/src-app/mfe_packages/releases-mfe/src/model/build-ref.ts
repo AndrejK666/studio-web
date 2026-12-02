@@ -20,7 +20,7 @@ export interface RefOption {
 /** The branches to pick from, newest first as the server read them; the base among them even before any sync. */
 export function refOptions(refs: BuildRefs | null): RefOption[] {
   if (!refs) return [];
-  const options: RefOption[] = refs.branches.map((b) => ({
+  const options: RefOption[] = refs.items.map((b) => ({
     name: b.name,
     shortSha: b.commit.slice(0, 7),
     committedAt: b.committed_at ?? null,

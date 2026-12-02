@@ -7,7 +7,8 @@ const refs = (over: Partial<BuildRefs> = {}): BuildRefs => ({
   base_branch: 'main',
   suggested: 'feature/form',
   synced: true,
-  branches: [
+  total: 2,
+  items: [
     { name: 'feature/form', commit: 'abcdef1234567890', committed_at: '2026-12-02T10:00:00Z', subject: 'Fix the form' },
     { name: 'main', commit: '1234567abcdef', committed_at: '2026-12-01T10:00:00Z', subject: null },
   ],
@@ -23,7 +24,7 @@ describe('build ref', () => {
   });
 
   it('offers the base branch when the checkout was never synced', () => {
-    const options = refOptions(refs({ synced: false, branches: [], suggested: 'main' }));
+    const options = refOptions(refs({ synced: false, items: [], total: 0, suggested: 'main' }));
     expect(options).toEqual([{ name: 'main', shortSha: '', committedAt: null, subject: null, base: true }]);
     expect(refOptions(null)).toEqual([]);
   });
