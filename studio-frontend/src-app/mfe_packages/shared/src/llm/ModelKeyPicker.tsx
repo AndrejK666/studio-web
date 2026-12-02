@@ -7,9 +7,13 @@
  */
 
 import React from 'react';
+import { Button } from '@gears-frontx/ui-kit';
 import { createScreenTranslations } from '../i18n/screenText';
 import type { TranslationModules } from '../i18n/screenTranslations';
 import { keyInUse, type ModelKey } from './modelKeys';
+import styles from './ModelKeyPicker.module.css';
+
+const join = (...names: (string | undefined)[]) => names.filter(Boolean).join(' ');
 
 const useText = createScreenTranslations(
   'shared',
@@ -28,6 +32,8 @@ export interface ModelKeyPickerProps {
   onChange: (id: string | null) => void;
   disabled?: boolean;
   className?: string;
+  /** With no key: "Add a key" beside the note, most often `openProfileModelKeys(bridge)`. */
+  onAddKey?: () => void;
 }
 
 // Nothing is drawn, and no dictionary loaded, until the keys are read: a
@@ -43,12 +49,22 @@ const KeyPicker: React.FC<ModelKeyPickerProps & { keys: readonly ModelKey[] }> =
   onChange,
   disabled,
   className,
+  onAddKey,
 }) => {
   const { t } = useText();
   if (keys.length === 0) {
+    // One line, wrapping inside the header rather than running under its neighbours.
     return (
-      <span className={className} data-model-key-none="">
-        {t('none')}
+      <span className={join(styles.none, className)} data-model-key-none="">
+        <span>{t('none')}</span>
+        {onAddKey && (
+          <>
+            <span aria-hidden="true">—</span>
+            <Button type="button" variant="link" size="sm" onClick={onAddKey} title={t('add_title')} data-model-key-add="">
+              {t('add')}
+            </Button>
+          </>
+        )}
       </span>
     );
   }
@@ -60,7 +76,7 @@ const KeyPicker: React.FC<ModelKeyPickerProps & { keys: readonly ModelKey[] }> =
     return first ? `${text} · ${t('default')}` : text;
   };
   return (
-    <label className={className} title={t('title')} data-model-key-picker="" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+    <label className={join(styles.picker, className)} title={t('title')} data-model-key-picker="">
       <span>{t('label')}</span>
       <select
         aria-label={t('label')}

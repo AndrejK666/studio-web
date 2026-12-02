@@ -61,6 +61,7 @@
   "prof_key_saved": "saved in your profile",
   "prof_key_remove_hint": "Remove this key from your profile: your calls then go out on your connections",
   "prof_key_add": "Add a key",
+  "prof_keys": "Model keys",
   "prof_key_add_hint": "Save a model provider key in your profile: your calls use it before any connection",
   "prof_key_provider": "Provider",
   "prof_key_provider_saved": "{provider} (replaces the saved key)",

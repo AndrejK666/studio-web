@@ -18,7 +18,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => {
 });
 
 import { ModelKeyPicker } from './ModelKeyPicker';
-import { keyInUse, keyToSend, type ModelKey } from './modelKeys';
+import { isNoKeyRefusal, keyInUse, keyToSend, type ModelKey } from './modelKeys';
 
 afterEach(cleanup);
 
@@ -59,7 +59,28 @@ describe('ModelKeyPicker', () => {
     const { container, rerender } = render(<ModelKeyPicker keys={null} value={null} onChange={() => undefined} />);
     expect(container.innerHTML).toBe('');
     rerender(<ModelKeyPicker keys={[]} value={null} onChange={() => undefined} />);
-    expect(screen.getByText(/No model key/)).toBeTruthy();
+    expect(screen.getByText('No model key yet')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add a key' })).toBeNull();
+  });
+
+  it('offers "Add a key" beside the note when the screen can open the profile', () => {
+    const onAddKey = vi.fn();
+    render(<ModelKeyPicker keys={[]} value={null} onChange={() => undefined} onAddKey={onAddKey} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a key' }));
+    expect(onAddKey).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('isNoKeyRefusal', () => {
+  it("knows the proxy's no-key refusal and nothing else", () => {
+    expect(
+      isNoKeyRefusal(
+        'No anthropic, openai or token-factory key for you: add one to your Studio profile, or connect one (for yourself or this workspace) under Connections.'
+      )
+    ).toBe(true);
+    expect(isNoKeyRefusal('No openai key for you: add one to your Studio profile, or connect one')).toBe(true);
+    expect(isNoKeyRefusal('rate limited')).toBe(false);
+    expect(isNoKeyRefusal(null)).toBe(false);
   });
 });
 

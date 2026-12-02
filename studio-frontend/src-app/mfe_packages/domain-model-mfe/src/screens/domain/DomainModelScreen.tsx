@@ -18,9 +18,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@gears-frontx/ui-kit';
 import {
+  isNoKeyRefusal,
   keyToSend,
   kitAbsent,
   ModelKeyPicker,
+  openProfileModelKeys,
   openScreen,
   useModelKeys,
   usePollWhileVisible,
@@ -442,7 +444,11 @@ export function DomainModelScreen() {
   );
   const index = catalogue && 'index' in catalogue ? catalogue.index : null;
   const gears = useMemo(() => (index ? gearRefs(index, ownGears) : null), [index, ownGears]);
-  const line = model ? buildLine(model.build) : '';
+  // No key at all: the picker says so once, with "Add a key"; the build's
+  // "no key for you" refusal would only say it again.
+  const noKey = modelKeys !== null && modelKeys.length === 0;
+  const stopped = model && !(noKey && isNoKeyRefusal(model.build.error)) ? model.build.error : null;
+  const line = model ? buildLine({ ...model.build, error: stopped }) : '';
   const accepted = (f: SpecModelFact) => reviewByKey.get(keyOf(f)) === 'accepted';
   const kindCount = (kinds: string[]) => facts.filter((f) => kinds.includes(f.kind)).length;
   const reqTotal = requirements && 'items' in requirements ? requirements.total : 0;
@@ -512,7 +518,7 @@ export function DomainModelScreen() {
           <>
             {model && <span>{t.count('documents', model.documents.length)}</span>}
             {line && (
-              <StatusChip tone={running ? 'running' : model?.build.error ? 'danger' : 'ok'} data-build-line="">
+              <StatusChip tone={running ? 'running' : stopped ? 'danger' : 'ok'} data-build-line="">
                 {line}
               </StatusChip>
             )}
@@ -526,25 +532,36 @@ export function DomainModelScreen() {
         }
         actions={
           <>
-            <ModelKeyPicker keys={modelKeys} value={chosenKey} onChange={setChosenKey} disabled={running || starting} />
-            <Button
-              type="button"
-              disabled={running || starting || model?.documents.length === 0}
-              onClick={() => void startBuild()}
-              title={
-                t('build_title') +
-                (estimate && estimate.documents > 0
-                  ? ` (${tokensLabel(estimate.input_tokens)}; ${estimate.measured ? t('timed_earlier') : t('first_guess')})`
-                  : '')
-              }
-              data-build-button
-            >
-              {running
-                ? t('building')
-                : estimate && estimate.documents > 0
-                  ? t('build_estimate', { estimate: estimateLabel(estimate) })
-                  : t('build')}
-            </Button>
+            <ModelKeyPicker
+              keys={modelKeys}
+              value={chosenKey}
+              onChange={setChosenKey}
+              disabled={running || starting}
+              onAddKey={() => openProfileModelKeys(bridge)}
+            />
+            {/* A disabled button shows no tooltip in every browser: the span carries it. */}
+            <span title={noKey ? t('build_no_key_title') : undefined} data-build-no-key={noKey || undefined}>
+              <Button
+                type="button"
+                disabled={noKey || running || starting || model?.documents.length === 0}
+                onClick={() => void startBuild()}
+                title={
+                  noKey
+                    ? t('build_no_key_title')
+                    : t('build_title') +
+                      (estimate && estimate.documents > 0
+                        ? ` (${tokensLabel(estimate.input_tokens)}; ${estimate.measured ? t('timed_earlier') : t('first_guess')})`
+                        : '')
+                }
+                data-build-button
+              >
+                {running
+                  ? t('building')
+                  : estimate && estimate.documents > 0
+                    ? t('build_estimate', { estimate: estimateLabel(estimate) })
+                    : t('build')}
+              </Button>
+            </span>
           </>
         }
       >
@@ -585,7 +602,7 @@ export function DomainModelScreen() {
           <NeedsScreen
             facts={facts}
             onOpenFile={onOpenFile}
-            readStopped={model.build.error}
+            readStopped={stopped}
             accepted={accepted}
             onAddMaterial={
               workspaceId

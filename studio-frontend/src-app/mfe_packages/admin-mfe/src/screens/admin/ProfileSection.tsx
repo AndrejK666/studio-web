@@ -25,6 +25,7 @@ import {
 import {
   AccountsApiService,
   openScreen,
+  PROFILE_MODEL_KEYS_VIEW,
   responseStatus,
   screenView,
   useOrganization,
@@ -523,12 +524,20 @@ function ProfileKeys() {
   const [adding, setAdding] = useState(false);
   const [provider, setProvider] = useState('');
   const [value, setValue] = useState('');
+  // Opened by "Add a key" beside a build (`openProfileModelKeys`): scroll to
+  // the keys and, when the person has none, open the form at once.
+  const toKeys = useRef(screenView(window.location.search) === PROFILE_MODEL_KEYS_VIEW);
 
   const read = useCallback(
     () =>
       Promise.resolve()
         .then(() => api.myModelKeys.fetch({ staleTime: 0 }))
-        .then((list) => setKeys((list?.items ?? []).filter((k) => k.scope === 'profile')))
+        .then((list) => {
+          const own = (list?.items ?? []).filter((k) => k.scope === 'profile');
+          setKeys(own);
+          // Sent here by "Add a key" with none saved: the form is open already.
+          if (toKeys.current && own.length === 0) setAdding(true);
+        })
         // A backend without the list: nothing to show here.
         .catch(() => setKeys([])),
     [api]
@@ -557,6 +566,15 @@ function ProfileKeys() {
     setValue('');
     setError(null);
   };
+
+  // Sent here by "Add a key": scroll to the keys once they are drawn.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!toKeys.current || keys === null || (keys.length === 0 && choices.length === 0)) return;
+    toKeys.current = false;
+    box.current?.scrollIntoView?.({ block: 'center' });
+    box.current?.focus({ preventScroll: true });
+  }, [keys, choices.length]);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -603,7 +621,7 @@ function ProfileKeys() {
 
   if (!keys || (keys.length === 0 && choices.length === 0)) return null;
   return (
-    <div data-profile-keys>
+    <div data-profile-keys ref={box} tabIndex={-1} aria-label={t('prof_keys')}>
       {keys.length > 0 && (
         <ul className={styles.rows}>
           {keys.map((k) => (

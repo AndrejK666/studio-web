@@ -7,7 +7,8 @@
  */
 
 import { useEffect, useState } from 'react';
-import { BaseApiService, RestEndpointProtocol, RestProtocol, apiRegistry } from '@gears-frontx/react';
+import { BaseApiService, RestEndpointProtocol, RestProtocol, apiRegistry, type ChildMfeBridge } from '@gears-frontx/react';
+import { openScreen } from '../host/hostActions';
 
 export const LLM_API_BASE_URL = '/cf/studio-llm/v1';
 
@@ -76,4 +77,21 @@ export function keyInUse(keys: readonly ModelKey[], chosen: string | null | unde
 export function keyToSend(keys: readonly ModelKey[], chosen: string | null | undefined): string | undefined {
   const used = keyInUse(keys, chosen);
   return used && used !== keys[0] ? used.id : undefined;
+}
+
+/** Profile's view that scrolls to the person's model keys and opens "Add a key". */
+export const PROFILE_MODEL_KEYS_VIEW = 'model-keys';
+
+/** Open Profile › Model keys, where a person adds a key of their own. */
+export function openProfileModelKeys(bridge: ChildMfeBridge | null): void {
+  openScreen(bridge, '/profile', PROFILE_MODEL_KEYS_VIEW);
+}
+
+/**
+ * Whether a build stopped only because the person has no key
+ * (`llm_proxy::providers::no_key_message`): the key picker already says so,
+ * with a way to add one, so a screen leaves it out rather than say it twice.
+ */
+export function isNoKeyRefusal(error: string | null | undefined): boolean {
+  return !!error && /^No [\w ,.-]+ key for you: add one to your Studio profile/.test(error);
 }

@@ -435,6 +435,9 @@ export { onFrameMessage } from './frames/frameMessages';
 export {
   LLM_API_BASE_URL,
   ModelKeysApiService,
+  PROFILE_MODEL_KEYS_VIEW,
+  isNoKeyRefusal,
+  openProfileModelKeys,
   keyInUse,
   keyToSend,
   useModelKeys,
