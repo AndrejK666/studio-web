@@ -4253,6 +4253,53 @@ response	GET /studio-environments/v1/project-build	web.resources.memory_limit	St
 response	GET /studio-environments/v1/project-build	web.resources.memory_request	String	optional
 response	GET /studio-environments/v1/project-build	web.run_as_user	u32	optional
 response	GET /studio-environments/v1/project-build	web.writable_paths	Vec<String>	optional
+response	GET /studio-environments/v1/project-build/detected	build	{}	optional
+response	GET /studio-environments/v1/project-build/detected	build.cache	{}	optional
+response	GET /studio-environments/v1/project-build/detected	build.cache.size	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.cache.storage_class	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.chart	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.images	Vec<{}>	optional
+response	GET /studio-environments/v1/project-build/detected	build.images.app	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.images.build_args	BTreeMap<String,String>	optional
+response	GET /studio-environments/v1/project-build/detected	build.images.build_secrets	BTreeMap<String,String>	optional
+response	GET /studio-environments/v1/project-build/detected	build.images.context	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.images.dockerfile	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.images.image_path	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.images.name	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.images.repository_path	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.images.secret_keys_path	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.images.secret_name_path	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.images.tag_path	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.images.target	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.kind	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.web	{}	optional
+response	GET /studio-environments/v1/project-build/detected	build.web.env	BTreeMap<String,String>	optional
+response	GET /studio-environments/v1/project-build/detected	build.web.health_path	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.web.port	u32	optional
+response	GET /studio-environments/v1/project-build/detected	build.web.read_only_root_filesystem	bool	optional
+response	GET /studio-environments/v1/project-build/detected	build.web.resources	{}	optional
+response	GET /studio-environments/v1/project-build/detected	build.web.resources.cpu_limit	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.web.resources.cpu_request	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.web.resources.memory_limit	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.web.resources.memory_request	String	optional
+response	GET /studio-environments/v1/project-build/detected	build.web.run_as_user	u32	optional
+response	GET /studio-environments/v1/project-build/detected	build.web.writable_paths	Vec<String>	optional
+response	GET /studio-environments/v1/project-build/detected	dockerfiles	Vec<{}>	always
+response	GET /studio-environments/v1/project-build/detected	dockerfiles.health_path	String	optional
+response	GET /studio-environments/v1/project-build/detected	dockerfiles.path	String	always
+response	GET /studio-environments/v1/project-build/detected	dockerfiles.port	u32	optional
+response	GET /studio-environments/v1/project-build/detected	dockerfiles.required_args	Vec<{}>	always
+response	GET /studio-environments/v1/project-build/detected	dockerfiles.required_args.comment	String	optional
+response	GET /studio-environments/v1/project-build/detected	dockerfiles.required_args.enforced	bool	always
+response	GET /studio-environments/v1/project-build/detected	dockerfiles.required_args.name	String	always
+response	GET /studio-environments/v1/project-build/detected	dockerfiles.run_as_user	u32	optional
+response	GET /studio-environments/v1/project-build/detected	dockerfiles.stages	Vec<String>	always
+response	GET /studio-environments/v1/project-build/detected	dockerfiles.user	String	optional
+response	GET /studio-environments/v1/project-build/detected	notes	Vec<String>	always
+response	GET /studio-environments/v1/project-build/detected	required_args	Vec<{}>	always
+response	GET /studio-environments/v1/project-build/detected	required_args.comment	String	optional
+response	GET /studio-environments/v1/project-build/detected	required_args.enforced	bool	always
+response	GET /studio-environments/v1/project-build/detected	required_args.name	String	always
 response	GET /studio-environments/v1/project-build/file	cache	{}	optional
 response	GET /studio-environments/v1/project-build/file	cache.size	String	optional
 response	GET /studio-environments/v1/project-build/file	cache.storage_class	String	optional
@@ -5277,6 +5324,11 @@ response	GET /studio-llm/v1/keys	items.model	String	optional
 response	GET /studio-llm/v1/keys	items.provider	String	always
 response	GET /studio-llm/v1/keys	items.scope	String	always
 response	GET /studio-llm/v1/keys	total	u32	always
+response	GET /studio-llm/v1/providers	items	Vec<{}>	always
+response	GET /studio-llm/v1/providers	items.chat_model	String	optional
+response	GET /studio-llm/v1/providers	items.name	String	always
+response	GET /studio-llm/v1/providers	items.secret_ref	String	always
+response	GET /studio-llm/v1/providers	total	u32	always
 response	GET /studio-llm/v1/workspaces/{}/client-config	developer_message_settings	String	always
 response	GET /studio-llm/v1/workspaces/{}/client-config	model	String	optional
 response	GET /studio-llm/v1/workspaces/{}/client-config	provider	String	optional
@@ -10219,6 +10271,7 @@ route	GET /studio-environments/v1/infra-services
 route	GET /studio-environments/v1/infra-services/{}/keycloak-realm
 route	GET /studio-environments/v1/namespace-assignments
 route	GET /studio-environments/v1/project-build
+route	GET /studio-environments/v1/project-build/detected
 route	GET /studio-environments/v1/project-build/file
 route	GET /studio-environments/v1/project-build/refs
 route	GET /studio-environments/v1/project-environments
@@ -10263,6 +10316,7 @@ route	GET /studio-kits/v1/projects/{}/repositories
 route	GET /studio-llm/v1/client-config
 route	GET /studio-llm/v1/keys
 route	GET /studio-llm/v1/models
+route	GET /studio-llm/v1/providers
 route	GET /studio-llm/v1/providers/{}/{}
 route	GET /studio-llm/v1/workspaces/{}/client-config
 route	GET /studio-llm/v1/workspaces/{}/models

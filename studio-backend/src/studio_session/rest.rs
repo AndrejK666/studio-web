@@ -353,7 +353,10 @@ async fn create_session(
         // with git's own message in the session log.
         let token = match r.token_ref.as_deref().filter(|t| !t.trim().is_empty()) {
             Some(token_ref) => match svc
-                .resolve_git_token(if r.from_project { &in_org } else { &ctx }, token_ref.trim())
+                .resolve_git_token(
+                    if r.from_project { &in_org } else { &ctx },
+                    token_ref.trim(),
+                )
                 .await
             {
                 Ok(t) => Some(t),

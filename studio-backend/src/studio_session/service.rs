@@ -688,7 +688,11 @@ impl SessionService {
     /// organization's connection token only in that organization, and a
     /// member's home may be another one (the project's sources were read as
     /// the caller just before, so the caller reaches it).
-    pub async fn in_project_org(&self, ctx: &SecurityContext, workspace_id: Uuid) -> SecurityContext {
+    pub async fn in_project_org(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+    ) -> SecurityContext {
         let client = {
             let guard = self.account_management.read().await;
             match guard.as_ref() {

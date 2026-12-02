@@ -2926,6 +2926,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-environments/v1/project-build/detected",
+      "operation_id": "studio_environments.get_project_build_detected",
+      "tag": "",
+      "summary": "An own build proposed from the project's repository",
+      "authenticated": true,
+      "responses": [
+        "DetectedBuildDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-environments/v1/project-build/file",
       "operation_id": "studio_environments.get_project_build_file",
       "tag": "",
@@ -3616,6 +3633,21 @@
       "tag": "StudioLlm",
       "summary": "OpenAI-compatible model list: the chat model this caller gets",
       "authenticated": true,
+      "errors": [
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-llm/v1/providers",
+      "operation_id": "studio_llm.list_providers",
+      "tag": "StudioLlm",
+      "summary": "The model providers a member may keep a profile key for",
+      "authenticated": true,
+      "responses": [
+        "LlmProviderListDto"
+      ],
       "errors": [
         "401",
         "500"

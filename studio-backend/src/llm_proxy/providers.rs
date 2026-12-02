@@ -181,7 +181,12 @@ fn token_factory_from_env(var: impl Fn(&str) -> Option<String>) -> Option<Provid
         return None;
     }
     let on = |name: &str| {
-        var(name).is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        var(name).is_some_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
     };
     Some(ProviderConfig {
         name: "token-factory".into(),
