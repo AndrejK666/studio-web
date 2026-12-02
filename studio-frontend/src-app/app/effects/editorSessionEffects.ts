@@ -56,6 +56,7 @@ import {
   editorSessionFailed,
   editorSessionLaunching,
   editorSessionReady,
+  editorSessionReloaded,
   editorSessionReset,
   editorSessionRuntime,
   editorSessionShown,
@@ -79,6 +80,16 @@ const MAX_READ_FAILURES = 5;
  * of seconds before the IDE loads and answers.
  */
 const ANSWER_DEADLINE_MS = 2 * 60_000;
+/**
+ * How long the IDE in the frame may stay silent before the frame is drawn
+ * again, once per launch, on a session asked for anew. A warm Theia answers
+ * in about ten seconds from its container's start (Test, 2026-12-02); a frame
+ * still silent after this sits on a session that went away under it (a
+ * launch that reused one being stopped) or on a load the bridge missed.
+ * The relaunch is the same idempotent `POST`: a live session comes back as it
+ * is, a gone one is started again with a fresh address.
+ */
+const RELOAD_AFTER_MS = 40_000;
 
 /**
  * The frame the editor's bridge attaches to: the one whose address is the
@@ -179,6 +190,9 @@ export function createEditorSession(app: FrontXApp): EditorSession {
   let runtime: EditorRuntime | null = null;
   let answered = false;
   let answerTimer: ReturnType<typeof setTimeout> | undefined;
+  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  /** This launch has drawn its frame again once already (`RELOAD_AFTER_MS`); never twice. */
+  let reloadedOnce = false;
   let token: string | undefined;
   /** The session the frame shows, and its address: kept for Reload and Stop, never in the store. */
   let live: { sessionId: string; url: string } | null = null;
@@ -394,8 +408,13 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     return waited.ready ? { ready: true, url, sessionId } : waited;
   };
 
-  const launch = async (projectId: string, orgId: string, retrying: boolean): Promise<void> => {
+  const launch = async (projectId: string, orgId: string, retrying: boolean, reloading = false): Promise<void> => {
     if (!apiRegistry.has(StudioSessionApiService)) return;
+    // A launch somebody asked for may reload its frame once again; the reload's own launch may not.
+    if (!reloading) {
+      reloadedOnce = false;
+      if (readEditorSession(app).reloaded) dispatch(editorSessionReloaded(false));
+    }
     generation += 1;
     const mine = generation;
     const superseded = (): boolean => generation !== mine;
@@ -431,7 +450,27 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     }
   };
 
-  const clearAnswerTimer = (): void => clearTimeout(answerTimer);
+  const clearAnswerTimer = (): void => {
+    clearTimeout(answerTimer);
+    clearTimeout(reloadTimer);
+  };
+
+  /**
+   * Once per launch: the frame is taken away, the session asked for again
+   * (the launch `POST` is idempotent: a live one answers as it is, a gone one
+   * starts anew with a fresh address and token), and a new frame drawn on
+   * what comes back. The loader says so. Before this, a frame on a session
+   * that went away under it showed "Opening" until the two-minute deadline,
+   * and a frame whose first load the bridge missed was never greeted at all.
+   */
+  const reloadOnce = (why: string): void => {
+    if (answered || inFlight || reloadedOnce || !project || !org) return;
+    reloadedOnce = true;
+    console.warn(`[editor-session] ${why}; opening the IDE once more`);
+    dispatch(editorSessionReloaded(true));
+    publishFrameUrl(app, null);
+    void launch(project, org, false, true);
+  };
 
   const armAnswerTimer = (): void => {
     clearAnswerTimer();
@@ -440,6 +479,25 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       if (answered || inFlight) return;
       dispatch(editorSessionFailed({ kind: 'unanswered' }));
     }, ANSWER_DEADLINE_MS);
+    if (!reloadedOnce) {
+      reloadTimer = setTimeout(() => reloadOnce(`no answer from the IDE in ${RELOAD_AFTER_MS / 1000} s`), RELOAD_AFTER_MS);
+    }
+  };
+
+  /**
+   * A frame that loaded without its IDE answering: whether its session is
+   * still there. A 404 or a stopped record means the frame shows the proxy's
+   * "no such IDE session" or "upstream unreachable", which no wait mends.
+   */
+  const checkSessionUnder = async (sessionId: string, mine: () => boolean): Promise<void> => {
+    let gone = false;
+    try {
+      const record = await sessions().session({ sessionId }).fetch({ staleTime: 0 });
+      gone = record?.state === 'stopped';
+    } catch (error) {
+      gone = isNotFound(error);
+    }
+    if (gone && mine() && !answered) reloadOnce('the session under the frame is gone');
   };
 
   // @cpt-begin:cpt-studiofrontend-flow-editor-bridge-open:p1:inst-3
@@ -586,6 +644,7 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       // A disposed bridge reports nothing, so these come from the current frame only.
       onAnswer: () => {
         answered = true;
+        reloadedOnce = false;
         clearAnswerTimer();
         stopCloneReads();
         dispatch(editorSessionReady());
@@ -623,8 +682,16 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     // A frame that has just been made has not answered yet.
     dispatch(editorSessionLaunching());
     armAnswerTimer();
+    // Each load before the answer: is the session the frame shows still there?
+    const shownSession = live?.sessionId;
+    const onLoad = (): void => {
+      if (answered || !shownSession) return;
+      void checkSessionUnder(shownSession, () => bridge === mine);
+    };
+    element.addEventListener('load', onLoad);
 
     return () => {
+      element.removeEventListener('load', onLoad);
       unsubscribeTheme();
       unsubscribeAuth?.();
       mine.dispose();
@@ -644,6 +711,7 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       abandon();
       project = projectId;
       entered = false;
+      reloadedOnce = false;
       dispatch(editorSessionReset());
     }
     org = orgId;

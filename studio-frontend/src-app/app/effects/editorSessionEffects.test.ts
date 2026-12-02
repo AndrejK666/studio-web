@@ -68,6 +68,10 @@ const OPENS: ReadonlyMap<string, 'path' | 'workspace'> = new Map([
 const PROFILE = { id: 'u1', displayName: 'Ada Lovelace', email: 'ada@acme.test' };
 const VIEWER = { sub: 'u1', name: 'Ada Lovelace', email: 'ada@acme.test', kind: 'person' };
 const ANSWER_DEADLINE_MS = 2 * 60_000;
+/** Silence after which the frame is drawn again, once, on a session asked for anew. */
+const RELOAD_AFTER_MS = 40_000;
+/** The whole wait on a frame that never answers: the reload, then the deadline on the new frame. */
+const NEVER_ANSWERS_MS = RELOAD_AFTER_MS + ANSWER_DEADLINE_MS;
 
 const EDITOR_URL_PROPERTY = 'gts.frontx.mfes.comm.shared_property.v1~constructor_studio.space.mfe.frame_url.v1~';
 const entry = (id: string, urlProperty = EDITOR_URL_PROPERTY): MfeEntryIframe => ({
@@ -1443,19 +1447,33 @@ describe('createEditorSession', () => {
       beforeEach(() => vi.useFakeTimers());
       afterEach(() => vi.useRealTimers());
 
-      it('fails as unanswered two minutes after the address, and a late answer still opens the editor', async () => {
+      it('opens the IDE once more after 40 s of silence and says so, then fails as unanswered two minutes later; a late answer still opens it', async () => {
         const h = harness();
         h.ide.answers = false;
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
         h.launch.mockResolvedValue(session('running'));
         h.open();
         await vi.waitFor(() => expect(published()).toEqual([ADDRESS]));
 
+        await vi.advanceTimersByTimeAsync(RELOAD_AFTER_MS - 1_000);
+        expect(h.launch).toHaveBeenCalledTimes(1);
+        expect(h.state().reloaded).toBe(false);
+        await vi.advanceTimersByTimeAsync(1_000);
+        // The session asked for again, and a new frame on what came back.
+        expect(h.launch).toHaveBeenCalledTimes(2);
+        expect(published()).toEqual([ADDRESS, null, ADDRESS]);
+        expect(h.frames).toHaveLength(2);
+        expect(h.state()).toMatchObject({ phase: 'launching', reloaded: true });
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('opening the IDE once more'));
+
+        // Only once.
         await vi.advanceTimersByTimeAsync(ANSWER_DEADLINE_MS - 1_000);
+        expect(h.launch).toHaveBeenCalledTimes(2);
         expect(h.state().phase).toBe('launching');
         await vi.advanceTimersByTimeAsync(1_000);
         expect(h.state().failure).toEqual({ kind: 'unanswered' });
 
-        answered(h);
+        answered(h, 1);
         expect(h.state().phase).toBe('ready');
       });
 
@@ -1478,7 +1496,7 @@ describe('createEditorSession', () => {
         expect(h.state().phase).toBe('launching');
 
         relaunch.resolve(session('running'));
-        await vi.advanceTimersByTimeAsync(ANSWER_DEADLINE_MS);
+        await vi.advanceTimersByTimeAsync(NEVER_ANSWERS_MS);
         expect(h.state().failure).toEqual({ kind: 'unanswered' });
       });
 
@@ -1499,7 +1517,7 @@ describe('createEditorSession', () => {
 
         h.open();
         h.mount();
-        await vi.advanceTimersByTimeAsync(ANSWER_DEADLINE_MS);
+        await vi.advanceTimersByTimeAsync(NEVER_ANSWERS_MS);
         expect(h.state().failure).toEqual({ kind: 'unanswered' });
       });
 
@@ -1513,7 +1531,7 @@ describe('createEditorSession', () => {
         h.frames[0]?.load();
         expect(h.state().phase).toBe('launching');
 
-        await vi.advanceTimersByTimeAsync(ANSWER_DEADLINE_MS);
+        await vi.advanceTimersByTimeAsync(NEVER_ANSWERS_MS);
         expect(h.state().failure).toEqual({ kind: 'unanswered' });
       });
 
@@ -1523,15 +1541,38 @@ describe('createEditorSession', () => {
         h.launch.mockResolvedValue(session('running'));
         h.open();
         await vi.waitFor(() => expect(published()).toEqual([ADDRESS]));
-        await vi.advanceTimersByTimeAsync(ANSWER_DEADLINE_MS);
+        await vi.advanceTimersByTimeAsync(NEVER_ANSWERS_MS);
         expect(h.state().failure).toEqual({ kind: 'unanswered' });
 
         h.ide.answers = true;
         h.editor.retry();
         await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
-        expect(published()).toEqual([ADDRESS, null, ADDRESS]);
-        expect(h.frames).toHaveLength(2);
+        // The one reload, then Try again's frame; the notice goes with the answer.
+        expect(published()).toEqual([ADDRESS, null, ADDRESS, null, ADDRESS]);
+        expect(h.frames).toHaveLength(3);
+        expect(h.state().reloaded).toBe(false);
+      });
+
+      it('opens the IDE once more at once when the session under the frame is gone, on the fresh address', async () => {
+        const h = harness();
+        h.ide.answers = false;
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        // A launch that reused a session being stopped: up, then gone under the frame (proxy 404).
+        h.launch.mockResolvedValueOnce(session('running'));
+        h.sessions.session.mockReturnValue({ fetch: () => Promise.reject(refusal(404)) });
+        const FRESH = 'https://ide.test/studio/s1/?token=fresh';
+        h.launch.mockResolvedValueOnce({ ...session('running'), url: FRESH });
+        h.open();
+        await vi.waitFor(() => expect(published()).toEqual([ADDRESS, null, FRESH]));
+        expect(h.state().reloaded).toBe(true);
+
+        // The fresh frame answers: no second reload, the notice gone.
+        h.sessions.session.mockReturnValue({ fetch: () => Promise.resolve(session('running')) });
+        answered(h, 1);
+        expect(h.state()).toMatchObject({ phase: 'ready', reloaded: false });
+        await vi.advanceTimersByTimeAsync(NEVER_ANSWERS_MS);
+        expect(h.launch).toHaveBeenCalledTimes(2);
       });
     });
   });

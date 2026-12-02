@@ -63,6 +63,12 @@ fn pod_phase_is_live(phase: Option<&str>) -> bool {
     matches!(phase, Some("Running" | "Pending"))
 }
 
+/// Whether the Pod has been asked to go (`metadata.deletionTimestamp`): it
+/// still runs out its grace period, but nothing should be handed to it.
+fn pod_is_terminating(pod: &Pod) -> bool {
+    pod.metadata.deletion_timestamp.is_some()
+}
+
 /// How often the liveness probe looks, and how many misses restart the
 /// container: a minute with nothing on the session's port.
 const LIVENESS_PERIOD_SECONDS: i32 = 10;
@@ -78,7 +84,15 @@ const STUCK_UNREADY_SECS: i64 = 10 * 60;
 ///
 /// Phase alone said yes to a Pod whose gate had died: `Running`, unreachable,
 /// and reused on every open until somebody deleted it by hand.
+///
+/// A Pod being deleted is not live whatever its phase: it stays `Running` for
+/// its grace period (5 s) after a stop, and a launch in that window used to
+/// reuse it — the portal got the old address and token, the Pod went away
+/// under the frame, and the IDE sat on "Opening" (Test, 2026-12-02).
 fn pod_is_live(pod: &Pod, now: k8s_openapi::jiff::Timestamp) -> bool {
+    if pod_is_terminating(pod) {
+        return false;
+    }
     let status = pod.status.as_ref();
     let phase = status.and_then(|s| s.phase.as_deref());
     if !pod_phase_is_live(phase) {
@@ -724,7 +738,10 @@ impl SessionDriver for KubernetesDriver {
                 continue;
             };
             let name = pod.metadata.name.clone().unwrap_or_default();
-            let running = pod_phase_is_live(pod.status.as_ref().and_then(|s| s.phase.as_deref()));
+            // A Pod being deleted is listed `Stopped`, so no create reuses it
+            // (see `pod_is_live`): the launch waits it out instead.
+            let running = !pod_is_terminating(&pod)
+                && pod_phase_is_live(pod.status.as_ref().and_then(|s| s.phase.as_deref()));
             // Recover what the Pod was started with — visible to anyone who can
             // read Pods in this namespace, so it hands out nothing new.
             let env = pod
@@ -888,8 +905,8 @@ fn classify_create(e: kube::Error) -> CreateRefusal {
 mod tests {
     use super::{
         CreateRefusal, LaunchStage, SESSION_GRACE_SECONDS, STUCK_UNREADY_SECS, SessionAddress,
-        StudioSessionConfig, classify_create, pod_is_live, pod_launch_stage, pod_phase_is_live,
-        session_address, workspace_claim, workspace_claim_name,
+        StudioSessionConfig, classify_create, pod_is_live, pod_is_terminating, pod_launch_stage,
+        pod_phase_is_live, session_address, workspace_claim, workspace_claim_name,
     };
     use k8s_openapi::api::core::v1::{
         ContainerState, ContainerStateRunning, ContainerStateWaiting, ContainerStatus, Pod,
@@ -1043,6 +1060,23 @@ mod tests {
             ..Default::default()
         };
         assert!(pod_is_live(&pending, now), "a Pending Pod has no Ready yet");
+    }
+
+    /// A stopped session's Pod runs out its grace period `Running` and Ready;
+    /// a launch in that window must start a new one, not reuse it.
+    #[test]
+    fn a_pod_being_deleted_is_not_live() {
+        let now = Timestamp::now();
+        let mut going = running_unready(now, 0);
+        if let Some(conditions) = going.status.as_mut().and_then(|s| s.conditions.as_mut()) {
+            conditions[0].status = "True".to_string();
+        }
+        assert!(pod_is_live(&going, now));
+        assert!(!pod_is_terminating(&going));
+
+        going.metadata.deletion_timestamp = Some(Time(now));
+        assert!(pod_is_terminating(&going));
+        assert!(!pod_is_live(&going, now));
     }
 
     fn labels() -> BTreeMap<String, String> {

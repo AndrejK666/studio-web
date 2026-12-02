@@ -5,6 +5,7 @@
   "editor_launch_step_clone": "Cloning the sources",
   "editor_launch_step_cloning": "Cloning {repository} ({index} of {total})",
   "editor_launch_step_editor": "Starting the editor",
+  "editor_launch_reloaded": "The IDE did not answer — opening it once more",
   "editor_launch_step_opening": "Opening",
   "editor_clone_cloned": "{repository} cloned",
   "editor_clone_waiting": "{repository} not cloned yet",

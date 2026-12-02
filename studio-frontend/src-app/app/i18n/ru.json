@@ -5,6 +5,7 @@
   "editor_launch_step_clone": "Клонируем исходники",
   "editor_launch_step_cloning": "Клонируем {repository} ({index} из {total})",
   "editor_launch_step_editor": "Запускаем редактор",
+  "editor_launch_reloaded": "IDE не ответила — открываем её ещё раз",
   "editor_launch_step_opening": "Открываем",
   "editor_clone_cloned": "{repository} склонирован",
   "editor_clone_waiting": "{repository} ещё не склонирован",
