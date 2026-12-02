@@ -2,7 +2,16 @@
 # only TEST needs on top of editions/glasshouse.yaml
 # (docs/glasshouse/test-rollout.md). Rollback: helm rollback studio <rev>.
 backend:
+  # Virtuozzo Token Factory staging (LiteLLM), its model for the IDE agents.
+  tokenFactory:
+    baseUrl: https://23.111.239.47/v1
+    model: deepseek-v4.1-flash-1017
+    stagingTls: true
   sessions:
+    # OpenChamber/OpenCode on Token Factory through the Studio proxy.
+    extraEnv:
+      STUDIO_OPENCODE_PROVIDER: token-factory
+      STUDIO_OPENCODE_MODEL: deepseek-v4.1-flash-1017
     # The image TEST pulls today (pull secret `ghcr-pull`); the deploy
     # workflow replaces the prefix with its STUDIO_IMAGE_PREFIX.
     image:

@@ -426,6 +426,13 @@ backend:
   # Implies sessions.requireConstructBrowser. Off by default; demo-grade, a
   # User-Agent is spoofable (docs/glasshouse/construct-browser.md).
   requireConstructBrowser: false
+  # A Token Factory (LiteLLM) provider for agents and chat; a member keeps
+  # their key as the profile entry token-factory-key. Empty baseUrl: none.
+  tokenFactory:
+    baseUrl: ""
+    model: ""
+    # Accept the staging address's untrusted certificate (only there).
+    stagingTls: false
   sessions:
     enabled: false
     # Open an IDE only from Construct Browser, which adds `Construct/<version>`

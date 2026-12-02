@@ -375,6 +375,17 @@ spec:
               value: {{ or .Values.backend.sessions.requireConstructBrowser .Values.backend.requireConstructBrowser | default false | quote }}
             - name: STUDIO_REQUIRES_CONSTRUCT
               value: {{ .Values.backend.requireConstructBrowser | default false | quote }}
+            {{- with .Values.backend.tokenFactory }}
+            {{- if .baseUrl }}
+            # A Token Factory (LiteLLM) provider beside the defaults (llm_proxy).
+            - name: STUDIO_TOKEN_FACTORY_BASE_URL
+              value: {{ .baseUrl | quote }}
+            - name: STUDIO_TOKEN_FACTORY_MODEL
+              value: {{ .model | default "" | quote }}
+            - name: STUDIO_TOKEN_FACTORY_STAGING_TLS
+              value: {{ .stagingTls | default false | quote }}
+            {{- end }}
+            {{- end }}
             # The session Pods pull with the release's first pull secret.
             - name: STUDIO_SESSION_IMAGE_PULL_SECRET
               value: {{ (first (default (list) .Values.imagePullSecrets) | default dict).name | default "" | quote }}
