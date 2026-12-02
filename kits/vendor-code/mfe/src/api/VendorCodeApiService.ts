@@ -13,12 +13,14 @@ import {
   CONNECTORS_API_BASE_URL,
   GATEWAY_BASE_URL,
   STUDIO_TASKS_API_BASE_URL,
+  connectionTestPath,
   connectionsPath,
   mePath,
   organizationsPath,
   repositoriesPath,
   tenantPath,
   type ConnectionListDto,
+  type ConnectionTestDto,
   type Me,
   type Page,
   type RemoteRepoListDto,
@@ -84,6 +86,17 @@ export class VendorCodeApiService extends BaseApiService {
   readonly connections = this.protocol(RestEndpointProtocol).queryWith<ConnectionListDto, { tenantId: string }>(
     (p) => `${under(CONNECTORS_API_BASE_URL)}${connectionsPath(p)}`
   );
+
+  /**
+   * Whether a connection can be used, as Connections' "Test again" asks it:
+   * the provider is called with the stored token. A refusal says why.
+   */
+  connectionTest(params: { connectionId: string; tenantId: string }) {
+    return this.protocol(RestEndpointProtocol).mutation<ConnectionTestDto, void>(
+      'POST',
+      `${under(CONNECTORS_API_BASE_URL)}${connectionTestPath(params)}`
+    );
+  }
 
   /** The repositories a connection reaches. */
   readonly repositories = this.protocol(RestEndpointProtocol).queryWith<
