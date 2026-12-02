@@ -65,6 +65,34 @@ describe('SpecGraphScreen', () => {
     });
   });
 
+  it('shows a judge finding from the last run among the findings now, and counts the stale ones', async () => {
+    const judged = { ...finding('fp-j', 'advise', 'contradiction.value'), judged_at: '34ef07bfbc5d' };
+    Object.assign(service, {
+      project: query({
+        project_id: 'p1',
+        registered: true,
+        project: { scope: '--docs-root docs --name insight .', repository: { url: 'u', ref: 'main' } },
+        service: null,
+      }),
+      check: () => ({
+        fetch: () =>
+          Promise.resolve({
+            revision: 'abc',
+            count: 2,
+            blocking: 1,
+            dismissed: 0,
+            documents: [{ path: 'a.md', detector: 'spec_graph', findings: [finding('fp-d', 'block', 'link.resolves'), judged] }],
+            judged: { shown: 1, stale: 3, revision: ['34ef07bfbc5d'] },
+          }),
+      }),
+    });
+    render(<SpecGraphScreen bridge={bridge()} />);
+    expect(await screen.findByText('judged_at {"revision":"34ef07b"}')).toBeTruthy();
+    expect(screen.getByText('judged_stale {"count":3}')).toBeTruthy();
+    // the deterministic finding carries no judge's mark
+    expect(screen.getAllByText(/^judged_at /)).toHaveLength(1);
+  });
+
   it('asks for a project when none is open', () => {
     scope.project = null;
     render(<SpecGraphScreen bridge={bridge()} />);

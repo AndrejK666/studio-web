@@ -60,6 +60,11 @@ export const FindingRow: React.FC<{
         </Badge>
         <strong>{f.title}</strong>
         <code className={styles.rule}>{f.rule}</code>
+        {f.judged_at && (
+          <Badge variant="outline" title={t('judged_at_hint')}>
+            {t('judged_at', { revision: f.judged_at.slice(0, 7) })}
+          </Badge>
+        )}
       </div>
       <p className={styles.message}>{f.message}</p>
       <p className={styles.place}>

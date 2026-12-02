@@ -24,6 +24,8 @@ export interface Finding {
   suggestion: { path: string; line_start: number; line_end: number; text: string } | null;
   /** Findings of one cause in one place share it; a list shows them as one row (service 0.1.6+). */
   group?: string | null;
+  /** A judge's stored finding shown with the findings now: the revision it was judged at (service 0.1.18+). */
+  judged_at?: string | null;
 }
 
 /** One document's findings, as one spec_finding node. */
@@ -90,6 +92,8 @@ export interface SpecGraphCheck {
   blocking: number;
   dismissed: number;
   documents: DocumentFindings[];
+  /** The judges' stored findings: how many still hold and are shown, how many are stale. */
+  judged?: { shown: number; stale: number; revision?: string[] } | null;
 }
 
 export interface SpecGraphFindingList {

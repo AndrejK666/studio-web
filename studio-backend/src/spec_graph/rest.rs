@@ -288,6 +288,8 @@ pub struct SpecGraphCheckDto {
     pub blocking: u32,
     pub dismissed: u32,
     pub documents: Vec<Value>,
+    /// The judges' stored findings among them: `{shown, stale, revision}` (service 0.1.18+).
+    pub judged: Option<Value>,
 }
 
 /// The findings stored in the project's graph, one entry per document.
@@ -589,6 +591,7 @@ async fn run_check(
         blocking: u32_of(&v, "blocking"),
         dismissed: u32_of(&v, "dismissed"),
         documents: items_of(&v, "documents"),
+        judged: v.get("judged").cloned(),
     }))
 }
 

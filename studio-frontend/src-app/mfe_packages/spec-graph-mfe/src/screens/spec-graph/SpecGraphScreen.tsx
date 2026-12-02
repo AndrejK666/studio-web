@@ -21,7 +21,7 @@ import {
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
 import { STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT, refusalText, useScreenAvailability } from '@constructor-studio/mfe-shared';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
-import type { Decision, DocumentFindings, Finding, Ontology, SpecGraphProject, Verdict } from '../../api/types';
+import type { Decision, DocumentFindings, Finding, Ontology, SpecGraphCheck, SpecGraphProject, Verdict } from '../../api/types';
 import { counts, documentsInOrder, grouped, onlyRules, ruleCounts, without } from '../../model/findings';
 import { familyColour, familyOf } from '../../model/picture';
 import { documentsOf, invalid, scopeOf, TRACE_MODES, type Documents } from '../../model/scope';
@@ -55,6 +55,7 @@ interface Reading {
   docs: DocumentFindings[] | null;
   revision?: string;
   dismissed: number;
+  judged?: SpecGraphCheck['judged'];
 }
 
 // The gear's own sentence (a 503 names what to configure), not the transport's status line.
@@ -159,7 +160,14 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
         ? api
             .check(projectId)
             .fetch({})
-            .then((c) => ({ view, asked, docs: c.documents, revision: c.revision, dismissed: c.dismissed }))
+            .then((c) => ({
+              view,
+              asked,
+              docs: c.documents,
+              revision: c.revision,
+              dismissed: c.dismissed,
+              judged: c.judged,
+            }))
         : api
             .findings({ projectId })
             .fetch({ staleTime: 0 })
@@ -259,6 +267,11 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
                 mode: t(`trace_${trace.mode}`),
                 how: trace.asked === 'auto' ? t('trace_auto_short') : t('trace_set_short'),
               })}
+            </Badge>
+          )}
+          {view === 'now' && (current?.judged?.stale ?? 0) > 0 && (
+            <Badge variant="outline" title={t('judged_stale_hint')}>
+              {t('judged_stale', { count: current?.judged?.stale ?? 0 })}
             </Badge>
           )}
           {(current?.dismissed ?? 0) > 0 && (

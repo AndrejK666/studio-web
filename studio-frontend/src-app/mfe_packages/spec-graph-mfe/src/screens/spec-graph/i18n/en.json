@@ -5,7 +5,7 @@
   "view_stored": "Stored",
   "refresh": "Read again",
   "reading": "Reading…",
-  "now_hint": "Every deterministic finding at the project's branch: traceability, links and anchors, superseded decisions, the repository's own rules. These may gate a pull request.",
+  "now_hint": "Every deterministic finding at the project's branch: traceability, links and anchors, superseded decisions, the repository's own rules. These may gate a pull request. The judges' findings from the last run come too, as advice, while their passages are unchanged.",
   "stored_hint": "What the project's runs stored in its graph: every deterministic finding at the indexed revision (an index replaces them, so a fixed one leaves), the contradictions the judge confirmed, with both passages, and the other judges' findings. A model's judgment is advisory until its rule is calibrated.",
   "blocking_one": "{count} blocking",
   "blocking_many": "{count} blocking",
@@ -290,5 +290,9 @@
   "quality_make_advice": "Make it advice",
   "quality_make_block": "Let it block again",
   "quality_set_here": "Lowered for this project.",
-  "quality_reset": "As built"
+  "quality_reset": "As built",
+  "judged_at": "Judged at {revision}",
+  "judged_at_hint": "A judge's finding from the project's last run, at that revision. Its passages are still in the documents word for word, so it is shown with the findings now; a model's judgment is advice.",
+  "judged_stale": "{count} judge findings out of date",
+  "judged_stale_hint": "Findings of the last judge run whose passages have changed since. Build the graph again with contradictions to judge them anew."
 }
