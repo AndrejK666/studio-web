@@ -77,6 +77,12 @@ export interface EditorSessionState {
    * answered; `null` until then, and for a backend that does not say.
    */
   runtime: EditorRuntime | null;
+  /**
+   * The IDE in the frame did not answer in time, or its session was gone
+   * under it, and the frame was drawn again once on a session asked for anew:
+   * the loader says so while it waits. Cleared by an answer and a new launch.
+   */
+  reloaded: boolean;
 }
 
 const SLICE_KEY = 'app/editor-session' as const;
@@ -88,6 +94,7 @@ const initialState: EditorSessionState = {
   clones: [],
   stage: null,
   runtime: null,
+  reloaded: false,
 };
 
 const {
@@ -100,6 +107,7 @@ const {
   editorSessionClones,
   editorSessionRuntime,
   editorSessionStage,
+  editorSessionReloaded,
 } = createSlice({
   name: SLICE_KEY,
   initialState,
@@ -110,6 +118,10 @@ const {
       state.clones = [];
       state.stage = null;
       state.runtime = null;
+      state.reloaded = false;
+    },
+    editorSessionReloaded: (state: EditorSessionState, action: ReducerPayload<boolean>) => {
+      state.reloaded = action.payload;
     },
     editorSessionRuntime: (state: EditorSessionState, action: ReducerPayload<EditorRuntime | null>) => {
       state.runtime = action.payload;
@@ -127,6 +139,7 @@ const {
     editorSessionReady: (state: EditorSessionState) => {
       state.phase = 'ready';
       state.failure = null;
+      state.reloaded = false;
     },
     editorSessionFailed: (state: EditorSessionState, action: ReducerPayload<EditorSessionFailure>) => {
       state.phase = 'failed';
@@ -148,6 +161,7 @@ export function readEditorSession(app: Pick<FrontXApp, 'store'>): EditorSessionS
 export const editorSessionSlice = slice;
 export {
   editorSessionStage,
+  editorSessionReloaded,
   editorSessionReset,
   editorSessionLaunching,
   editorSessionReady,

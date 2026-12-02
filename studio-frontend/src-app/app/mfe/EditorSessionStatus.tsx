@@ -189,6 +189,11 @@ function Launching({ session, t }: { session: EditorSessionState; t: ScreenText 
             </li>
           ))}
         </ol>
+        {session.reloaded && (
+          <div className="text-label text-muted-foreground" data-editor-launch-reloaded>
+            {t('editor_launch_reloaded')}
+          </div>
+        )}
         <SourceChecklist clones={clones} t={t} />
       </div>
     </div>

@@ -21,7 +21,7 @@ import DICTIONARY from '@/app/i18n/en.json';
 
 function show(state: Partial<EditorSessionState>): void {
   store.state = {
-    [EDITOR_SESSION_SLICE_KEY]: { phase: 'idle', failure: null, shown: true, clones: [], stage: null, runtime: null, ...state } satisfies EditorSessionState,
+    [EDITOR_SESSION_SLICE_KEY]: { phase: 'idle', failure: null, shown: true, clones: [], stage: null, runtime: null, reloaded: false, ...state } satisfies EditorSessionState,
   };
 }
 
@@ -70,6 +70,17 @@ describe('EditorSessionStatus', () => {
     for (const key of ['editor_launch_step_workspace', 'editor_launch_step_volume', 'editor_launch_step_editor', 'editor_launch_step_opening']) {
       expect(DICTIONARY).toHaveProperty(key);
     }
+  });
+
+  it('says so while the IDE is opened once more after it did not answer, and only then', () => {
+    show({ phase: 'launching', stage: 'opening' });
+    const { rerender } = render(<EditorSessionStatus />);
+    expect(document.querySelector('[data-editor-launch-reloaded]')).toBeNull();
+
+    show({ phase: 'launching', stage: 'opening', reloaded: true });
+    rerender(<EditorSessionStatus />);
+    expect(document.querySelector('[data-editor-launch-reloaded]')?.textContent).toBe('editor_launch_reloaded');
+    expect(DICTIONARY).toHaveProperty('editor_launch_reloaded');
   });
 
   it('counts the time the launch has taken', () => {
