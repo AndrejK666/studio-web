@@ -1,0 +1,23 @@
+# Edition `glasshouse`: the delta on top of any environment's values
+# (values-<env>.example.yaml), common to every environment. What only one
+# environment needs is in glasshouse-<env>.yaml beside this file.
+# Edition `studio` has no overlay: the base values are that edition.
+# Order: -f values-<env>.example.yaml -f editions/glasshouse.yaml
+#        [-f editions/glasshouse-<env>.yaml]  (edition-values.sh prints it)
+# docs/deploy/editions.md.
+backend:
+  # The Glasshouse kits (ADR-0079 §5): STUDIO_EDITION=glasshouse,
+  # STUDIO_KITS_ENABLED=all; vendor-code exists only in this edition.
+  kits:
+    edition: glasshouse
+    enabled: all
+    disabled: []
+  # The IDE runs the glasshouse session image (theia/Dockerfile target
+  # `glasshouse`: Node 24, the glasshouse scripts), and only in Construct
+  # Browser (docs/glasshouse/construct-browser.md). The deploy workflow sets
+  # the repository to its own registry prefix; this is the upstream name.
+  sessions:
+    enabled: true
+    requireConstructBrowser: true
+    image:
+      repository: ghcr.io/constructorfabric/studio-web/cf-studio-theia-glasshouse

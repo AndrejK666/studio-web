@@ -64,6 +64,7 @@ repository.
 - [project-domain-model.md](project-domain-model.md) — a proposal: the project domain model (what a project's documents say; not the Studio domain model), and where the documents disagree about it.
 - [glasshouse-plan.md](glasshouse-plan.md) — a proposal: Glasshouse (a vendor opens its code to partner companies) as a Studio installation with partnership kits, and what the core is missing for it.
 - [glasshouse/run.md](glasshouse/run.md) — the runbook: the Glasshouse demo locally (compose stand + kind cluster, local registry, traefik, `scripts/glasshouse/local-cluster.sh` and `local-setup.sh`) and in the cluster (`install.sh`), one build-and-deploy path, the same demo steps, the checklist still to run.
+- [glasshouse/test-rollout.md](glasshouse/test-rollout.md) — TEST switched to edition `glasshouse`: what TEST runs, Gitea beside it, the upgrade, connections, the frontx-showcase demo, rollback and the cluster-admin request.
 - [glasshouse/demo-b.md](glasshouse/demo-b.md) — Glasshouse demo B in our cluster: session sizing and Cargo cache, the deploy through the delivery kit, what a cluster administrator does, rehearsal and reset.
 - [glasshouse/construct-browser.md](glasshouse/construct-browser.md) — the IDE only in Construct Browser: the setting, what the backend and the portal check, and whether Construct's Glasshouse panel sends `Construct/<version>` on iframes, fetch and WebSockets.
 - [glasshouse/token-factory.md](glasshouse/token-factory.md) — Token Factory as Glasshouse's LLM provider: the model-gateway connection Studio has for it, and what we need from the Token Factory team (base URL, API flavour, auth header, model names, rate limits, usage in the answer).
@@ -98,6 +99,7 @@ not maintained.
 - [glasshouse/demo-a.md](glasshouse/demo-a.md) — the Glasshouse demo on one host: the Rust IDE image, pre-warm, `gear-demo-deploy`, fallback and reset.
 - [research-emulator.md](research-emulator.md) — a stand-in for Constructor Research (ADR-0049) until a stand can reach a real one: what it answers, the gateway check, running it in compose and on Kubernetes.
 - [desktop-contributing.md](desktop-contributing.md) — the rules for changing the desktop Studio.
+- [deploy/editions.md](deploy/editions.md) — deploying edition `studio` or `glasshouse` to DEV or TEST from GitHub Actions: the edition overlays, the glasshouse session image build, the registry variables, the guardrails, and the same by hand.
 - [deploy-k8s-cicd.md](deploy-k8s-cicd.md) — an earlier Kubernetes and CI/CD proposal; the current procedure is [`deploy/README.md`](../deploy/README.md) and [`deploy/PIPELINES.md`](../deploy/PIPELINES.md).
 - [verifying-the-collaboration-work.md](verifying-the-collaboration-work.md) — how to check the collaborative editing work end to end.
 

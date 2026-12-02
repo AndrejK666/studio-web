@@ -1,19 +1,10 @@
-# TEST (studio-test, release `studio`) as a Glasshouse installation: ONLY the
-# delta on top of what TEST runs (docs/glasshouse/test-rollout.md).
-# Rollback: helm rollback studio <rev>.
+# TEST (studio-test, release `studio`) as a Glasshouse installation: what
+# only TEST needs on top of editions/glasshouse.yaml
+# (docs/glasshouse/test-rollout.md). Rollback: helm rollback studio <rev>.
 backend:
-  # The Glasshouse kits (ADR-0079 §5): STUDIO_EDITION=glasshouse,
-  # STUDIO_KITS_ENABLED=all; vendor-code exists only in this edition.
-  kits:
-    edition: glasshouse
-    enabled: all
-    disabled: []
-  # The IDE: the glasshouse session image (Node 24, Claude Code, Codex), only
-  # in Construct Browser (docs/glasshouse/construct-browser.md). A session
-  # lives in studio-test, so it fits its LimitRange max (4 CPU / 8Gi).
   sessions:
-    enabled: true
-    requireConstructBrowser: true
+    # The image TEST pulls today (pull secret `ghcr-pull`); the deploy
+    # workflow replaces the prefix with its STUDIO_IMAGE_PREFIX.
     image:
       repository: ghcr.io/andrejk666/studio-web/cf-studio-theia-glasshouse
     prepull:
@@ -24,6 +15,7 @@ backend:
     networkPolicy:
       enabled: true
       egressCidrs: ["0.0.0.0/0"]
+    # A session lives in studio-test: within its LimitRange max (4 CPU / 8Gi).
     resources:
       requests: { cpu: "1", memory: 3Gi }
       limits: { cpu: "4", memory: 8Gi }

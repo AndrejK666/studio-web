@@ -76,9 +76,15 @@ bash scripts/glasshouse/test-gitea.sh status
 
 ## 2. Upgrade TEST to edition glasshouse
 
+From GitHub Actions: Studio Delivery, `Deploy existing images`, environment
+`test`, edition `glasshouse` (the session image first built with
+`session_images: studio,glasshouse`); the variables it needs are in
+[docs/deploy/editions.md](../deploy/editions.md). By hand:
+
 ```sh
 helm --kube-context webstudio -n studio-test upgrade studio deploy/helm/studio-web \
-  --reuse-values -f deploy/helm/values-test-glasshouse.yaml \
+  --reuse-values \
+  -f deploy/helm/editions/glasshouse.yaml -f deploy/helm/editions/glasshouse-test.yaml \
   --set backend.image.tag=sha-<commit>-nonroot \
   --set frontend.image.tag=sha-<commit>-nonroot \
   [--set backend.builds.builderImage=ghcr.io/andrejk666/studio-web/studio-builder@sha256:<digest>] \
@@ -91,8 +97,10 @@ The overlay changes only `STUDIO_EDITION=glasshouse`,
 without the overlay, differs in exactly those lines). The chart itself may
 have moved since rev 46, so before running it compare
 `helm get manifest studio` with `helm template studio deploy/helm/studio-web
--f <(helm get values studio -o yaml) -f deploy/helm/values-test-glasshouse.yaml`
-plus the same `--set`s.
+-f <(helm get values studio -o yaml) -f deploy/helm/editions/glasshouse.yaml
+-f deploy/helm/editions/glasshouse-test.yaml` plus the same `--set`s. (The
+two files replace the former `values-test-glasshouse.yaml`; they render the
+same.)
 
 Check: the backend pod Ready; its env shows the edition; the portal shows
 Glasshouse; `GET /cf/studio-vendor-code/...` answers instead of

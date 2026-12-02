@@ -29,8 +29,9 @@ too. It implies the IDE one.
 | Helm | `backend.requireConstructBrowser: true` (renders `STUDIO_REQUIRES_CONSTRUCT` into the backend and the frontend Deployments, and turns `STUDIO_IDE_REQUIRES_CONSTRUCT` on with it) |
 | Compose | `STUDIO_REQUIRES_CONSTRUCT=true` (backend and frontend services) |
 
-TEST's Glasshouse overlay (`deploy/helm/values-test-glasshouse.yaml`) sets
-both. With it on:
+The Glasshouse edition overlay (`deploy/helm/editions/glasshouse.yaml`) sets
+the IDE one only; the whole-Studio one is set where an installation wants it.
+With the whole-Studio one on:
 
 - **Portal** (the frontend's nginx). A request to anything nginx serves itself
   under `location /` (the page, each SPA route, `env.js`, the bundle) from a
