@@ -228,7 +228,7 @@ pub fn build_resources() -> BuildResources {
 
 /// `500m`, `8`, `1.5`, `12Gi`, `512Mi`: digits with at most one `.`, then a
 /// unit or none.
-fn is_quantity(v: &str) -> bool {
+pub(super) fn is_quantity(v: &str) -> bool {
     let number = v.trim_end_matches(|c: char| c.is_ascii_alphabetic());
     let unit = &v[number.len()..];
     !number.is_empty()
@@ -2746,15 +2746,15 @@ pub fn prepare_own(
     std::fs::write(work.join("tag"), format!("sha-{short}"))?;
     // The commit the images are labelled with (`org.opencontainers.image.revision`).
     std::fs::write(work.join("commit"), &commit)?;
-    let chart_dir = repo.join(&own.chart);
+    let (chart_dir, chart_at) = own_chart_dir(work, &repo, &own)?;
     let chart_yaml = std::fs::read_to_string(chart_dir.join("Chart.yaml"))
-        .with_context(|| format!("{} has no Chart.yaml", own.chart))?;
+        .with_context(|| format!("{chart_at} has no Chart.yaml"))?;
     let product = chart_yaml
         .lines()
         .find_map(|l| l.strip_prefix("name:"))
         .map(|n| n.trim().trim_matches('"').trim_matches('\'').to_owned())
         .filter(|n| !n.is_empty())
-        .ok_or_else(|| anyhow!("{}/Chart.yaml names no chart", own.chart))?;
+        .ok_or_else(|| anyhow!("{chart_at}/Chart.yaml names no chart"))?;
     let prepared = Prepared {
         product,
         profile: "own".to_owned(),
@@ -2778,6 +2778,34 @@ pub fn prepare_own(
         prepared.product
     );
     Ok(())
+}
+
+/// The folder of the chart an own build publishes, and how a message names
+/// it: the repository's, or, when the build names none, Studio's default
+/// chart written into the work folder (beside the clone, never inside it),
+/// which `publish` then packages and pushes like any other.
+fn own_chart_dir(
+    work: &Path,
+    repo: &Path,
+    own: &super::model::OwnBuild,
+) -> anyhow::Result<(PathBuf, String)> {
+    if let Some(chart) = &own.chart {
+        return Ok((repo.join(chart), chart.clone()));
+    }
+    let image = own
+        .images
+        .first()
+        .ok_or_else(|| anyhow!("the build names no image"))?;
+    let name = super::default_chart::chart_name(&image.app, &image.name);
+    let dir = work.join("default-chart").join(&name);
+    let web = own.web.clone().unwrap_or_default();
+    super::default_chart::write(&dir, &name, &image.app, &web)
+        .context("Studio's default chart could not be written")?;
+    println!(
+        "the repository names no chart: Studio's default chart {name} runs {} on port {}",
+        image.app, web.port
+    );
+    Ok((dir, "Studio's default chart".to_owned()))
 }
 
 /// [`prepare`] with the repository's credentials given, not read from the
@@ -3815,7 +3843,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                 target: None,
                 build_secrets: Default::default(),
             }],
-            chart: "chart/csharp-hello".into(),
+            chart: Some("chart/csharp-hello".into()),
+            web: None,
             cache: None,
         });
         let job = job_manifest(&p, true);
@@ -3828,6 +3857,96 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
             serde_json::from_str(args[at + 1].as_str().unwrap()).unwrap();
         assert_eq!(own, p.own.unwrap());
         assert!(BUILD_SCRIPT.contains("--opt filename=\"${filename:-Dockerfile}\""));
+    }
+
+    /// A build of frontx-showcase: one image, no chart in the repository.
+    fn showcase_build() -> super::super::model::OwnBuild {
+        let own = super::super::model::OwnBuild {
+            images: vec![super::super::model::OwnImage {
+                app: "showcase".into(),
+                name: "showcase".into(),
+                dockerfile: "Dockerfile".into(),
+                context: ".".into(),
+                values: Default::default(),
+                build_args: [(
+                    "SITE_ORIGIN".to_owned(),
+                    "https://showcase.example".to_owned(),
+                )]
+                .into(),
+                target: None,
+                build_secrets: Default::default(),
+            }],
+            chart: None,
+            web: Some(super::super::default_chart::WebApp {
+                writable_paths: vec!["/data".into(), "/config".into()],
+                run_as_user: Some(10001),
+                read_only_root_filesystem: true,
+                ..Default::default()
+            }),
+            cache: None,
+        };
+        super::super::model::checked_own_build(own).unwrap()
+    }
+
+    #[test]
+    fn a_build_without_a_chart_hands_prepare_its_web_section() {
+        let mut p = payload();
+        p.own = Some(showcase_build());
+        let job = job_manifest(&p, true);
+        let args = job["spec"]["template"]["spec"]["initContainers"][0]["args"]
+            .as_array()
+            .unwrap()
+            .clone();
+        let at = args.iter().position(|a| a == "--own").unwrap();
+        let text = args[at + 1].as_str().unwrap();
+        assert!(!text.contains("\"chart\""), "{text}");
+        let own: super::super::model::OwnBuild = serde_json::from_str(text).unwrap();
+        assert_eq!(own, p.own.unwrap());
+    }
+
+    #[test]
+    fn a_build_without_a_chart_publishes_studios_default_chart() {
+        let work = std::env::temp_dir().join(format!("studio-own-chart-{}", Uuid::new_v4()));
+        let repo = work.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let (dir, named) = own_chart_dir(&work, &repo, &showcase_build()).unwrap();
+        // Beside the clone, never inside the repository's tree.
+        assert_eq!(dir, work.join("default-chart").join("showcase"));
+        assert!(!dir.starts_with(&repo));
+        assert_eq!(named, "Studio's default chart");
+        // What prepare reads of it, and so what publish packages and pushes:
+        // `oci://<prefix>/charts/showcase`, version `0.1.0-sha.<commit>`.
+        let chart_yaml = std::fs::read_to_string(dir.join("Chart.yaml")).unwrap();
+        assert!(chart_yaml.lines().any(|l| l == "name: showcase"));
+        assert_eq!(chart_base_version(&chart_yaml), "0.1.0");
+        assert_eq!(
+            chart_version(
+                &chart_base_version(&chart_yaml),
+                "0123456789abcdef",
+                None,
+                None
+            ),
+            "0.1.0-sha.0123456789ab"
+        );
+        let values: serde_json::Value =
+            serde_yaml::from_str(&std::fs::read_to_string(dir.join("values.yaml")).unwrap())
+                .unwrap();
+        assert_eq!(values["showcase"]["runAsUser"], 10001);
+        assert_eq!(values["showcase"]["readOnlyRootFilesystem"], true);
+        assert_eq!(
+            values["showcase"]["writablePaths"],
+            serde_json::json!(["/data", "/config"])
+        );
+        let template = std::fs::read_to_string(dir.join("templates/app.yaml")).unwrap();
+        assert!(template.contains(r#"index .Values "showcase""#));
+        // A repository's chart is read where it is; nothing is written.
+        let mut theirs = showcase_build();
+        theirs.chart = Some("deploy/chart".into());
+        theirs.web = None;
+        let (dir, named) = own_chart_dir(&work, &repo, &theirs).unwrap();
+        assert_eq!(dir, repo.join("deploy/chart"));
+        assert_eq!(named, "deploy/chart");
+        let _ = std::fs::remove_dir_all(&work);
     }
 
     #[test]
@@ -3899,7 +4018,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                     build_secrets: Default::default(),
                 },
             ],
-            chart: "deploy/glasshouse/chart".into(),
+            chart: Some("deploy/glasshouse/chart".into()),
+            web: None,
             cache,
         }
     }
