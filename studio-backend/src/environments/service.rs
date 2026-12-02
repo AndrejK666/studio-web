@@ -1189,6 +1189,43 @@ impl EnvironmentService {
             .map(|(_, b)| b)
     }
 
+    /// The text of a JSON file in the project's repository that describes
+    /// its own build (`deploy/studio/project-build.json`), read from the
+    /// server's checkout (never the provider), for the portal to fill its
+    /// form from. Only a `.json` path; nothing is saved.
+    pub async fn project_build_file(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        path: &str,
+    ) -> Result<String> {
+        self.organization_of_project(ctx, project).await?;
+        let path = path.trim().trim_start_matches("./");
+        if !model::is_repo_path(path) || !path.ends_with(".json") {
+            return Err(Refusal::Invalid(format!(
+                "'{path}' is not a .json file in the repository"
+            )));
+        }
+        let files = self
+            .hub
+            .get::<dyn crate::product::port::ProjectFiles>()
+            .map_err(|_| {
+                Refusal::Unavailable(
+                    "the project's repository is not available in this deployment".into(),
+                )
+            })?;
+        files
+            .read(ctx, &project.to_string(), path)
+            .await
+            .map_err(|e| Refusal::Invalid(format!("{e:#}")))?
+            .ok_or_else(|| {
+                Refusal::NotFound(
+                    path.to_owned(),
+                    format!("the project's repository has no {path}"),
+                )
+            })
+    }
+
     /// Say which of the organization's clusters its projects may put
     /// environments of their own on (ADR-0054 §2). Administrators only.
     pub async fn put_open_clusters(

@@ -4229,6 +4229,24 @@ response	GET /studio-environments/v1/project-build	images.secret_name_path	Strin
 response	GET /studio-environments/v1/project-build	images.tag_path	String	optional
 response	GET /studio-environments/v1/project-build	images.target	String	optional
 response	GET /studio-environments/v1/project-build	kind	String	always
+response	GET /studio-environments/v1/project-build/file	cache	{}	optional
+response	GET /studio-environments/v1/project-build/file	cache.size	String	optional
+response	GET /studio-environments/v1/project-build/file	cache.storage_class	String	optional
+response	GET /studio-environments/v1/project-build/file	chart	String	optional
+response	GET /studio-environments/v1/project-build/file	images	Vec<{}>	always
+response	GET /studio-environments/v1/project-build/file	images.app	String	always
+response	GET /studio-environments/v1/project-build/file	images.build_args	BTreeMap<String,String>	always
+response	GET /studio-environments/v1/project-build/file	images.build_secrets	BTreeMap<String,String>	always
+response	GET /studio-environments/v1/project-build/file	images.context	String	optional
+response	GET /studio-environments/v1/project-build/file	images.dockerfile	String	always
+response	GET /studio-environments/v1/project-build/file	images.image_path	String	optional
+response	GET /studio-environments/v1/project-build/file	images.name	String	always
+response	GET /studio-environments/v1/project-build/file	images.repository_path	String	optional
+response	GET /studio-environments/v1/project-build/file	images.secret_keys_path	String	optional
+response	GET /studio-environments/v1/project-build/file	images.secret_name_path	String	optional
+response	GET /studio-environments/v1/project-build/file	images.tag_path	String	optional
+response	GET /studio-environments/v1/project-build/file	images.target	String	optional
+response	GET /studio-environments/v1/project-build/file	kind	String	always
 response	GET /studio-environments/v1/project-environments	items	Vec<{}>	always
 response	GET /studio-environments/v1/project-environments	items.allow_broad_registry_token	bool	always
 response	GET /studio-environments/v1/project-environments	items.build_namespace	String	optional
@@ -10117,6 +10135,7 @@ route	GET /studio-environments/v1/infra-services
 route	GET /studio-environments/v1/infra-services/{}/keycloak-realm
 route	GET /studio-environments/v1/namespace-assignments
 route	GET /studio-environments/v1/project-build
+route	GET /studio-environments/v1/project-build/file
 route	GET /studio-environments/v1/project-environments
 route	GET /studio-environments/v1/project-path
 route	GET /studio-environments/v1/registries

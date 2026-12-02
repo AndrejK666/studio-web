@@ -1160,7 +1160,7 @@ fn set_path(values: &mut serde_json::Value, path: &str, v: serde_json::Value) {
 }
 
 /// A path inside the repository: relative, no `..`, no backslash.
-fn is_repo_path(p: &str) -> bool {
+pub(crate) fn is_repo_path(p: &str) -> bool {
     !p.is_empty()
         && !p.starts_with('/')
         && !p.contains('\\')

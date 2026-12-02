@@ -23,6 +23,7 @@ import type {
   EnvironmentBinding,
   EnvironmentList,
   Items,
+  ProjectBuild,
   ProjectBuildConfig,
   ProjectImage,
   ProjectTargets,
@@ -159,6 +160,22 @@ export class ReleasesApiService extends BaseApiService {
       `${ENV}/builds/${enc(buildId)}/deploy?${project(projectId)}`
     );
   }
+
+  /** How the project builds (ADR-0054 §7): on gears, or from its repository's own Dockerfiles and chart. */
+  readonly projectBuild = this.protocol(RestEndpointProtocol).queryWith<ProjectBuild, ProjectParams>(
+    ({ projectId }) => `${ENV}/project-build?${project(projectId)}`
+  );
+
+  /** Set how the project builds; `{ kind: 'gears' }` goes back to the product description. */
+  saveProjectBuild(projectId: string) {
+    return this.rest.mutation<ProjectBuild, ProjectBuild>('PUT', `${ENV}/project-build?${project(projectId)}`);
+  }
+
+  /** A build as a `.json` file in the project's repository writes it, read from the
+   *  server's checkout to fill the form; nothing is saved. 404 when there is none. */
+  readonly projectBuildFile = this.protocol(RestEndpointProtocol).queryWith<ProjectBuild, ProjectParams & { path: string }>(
+    ({ projectId, path }) => `${ENV}/project-build/file?${project(projectId)}&path=${enc(path)}`
+  );
 
   /** The organization's environments: read here only for `may_manage`, whether the caller decides deploys. */
   readonly environments = this.protocol(RestEndpointProtocol).queryWith<EnvironmentList, { organizationId: string }>(

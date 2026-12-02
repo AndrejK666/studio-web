@@ -1184,6 +1184,30 @@ async fn get_project_build(
     Ok(Json(build_dto(b)))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ProjectBuildFileQuery {
+    project_id: Uuid,
+    path: String,
+}
+
+async fn get_project_build_file(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(envs): Extension<Environments>,
+    Query(q): Query<ProjectBuildFileQuery>,
+) -> ApiResult<JsonBody<ProjectBuildDto>> {
+    let text = envs
+        .0
+        .project_build_file(&ctx, q.project_id, &q.path)
+        .await
+        .map_err(problem)?;
+    let dto: ProjectBuildDto = serde_json::from_str(&text).map_err(|e| {
+        StudioEnvironmentsError::invalid_argument()
+            .with_constraint(format!("{} is not a project build: {e}", q.path.trim()))
+            .create()
+    })?;
+    Ok(Json(dto))
+}
+
 async fn update_project_build(
     Extension(ctx): Extension<SecurityContext>,
     Extension(envs): Extension<Environments>,
@@ -2292,6 +2316,25 @@ pub fn register_routes(
         .query_param_typed("project_id", true, "The project", "string")
         .handler(get_project_build)
         .json_response_with_schema::<ProjectBuildDto>(openapi, StatusCode::OK, "How it builds")
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::get("/studio-environments/v1/project-build/file")
+        .operation_id("studio_environments.get_project_build_file")
+        .summary("A project build as a file in its repository writes it")
+        .description(
+            "For `?project_id=` and `?path=` (a `.json` file from the repository's root,              e.g. `deploy/studio/project-build.json`): the file's build, read from the              server's checkout of the project's repository at its last sync, to fill a              form from. Nothing is saved or checked beyond its shape; 404 when the              repository has no such file.",
+        )
+        .tag(TAG)
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param_typed("project_id", true, "The project", "string")
+        .query_param_typed("path", true, "The file, from the repository's root", "string")
+        .handler(get_project_build_file)
+        .json_response_with_schema::<ProjectBuildDto>(openapi, StatusCode::OK, "The file's build")
+        .error_400(openapi)
         .error_401(openapi)
         .error_404(openapi)
         .error_500(openapi)

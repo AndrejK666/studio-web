@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+
+import type { ProjectBuild } from "../api/types";
+import { DEFAULT_CACHE_GIB, buildOf, emptyImage, formOf, gibOf, isOwnBuild } from "./project-build";
+
+const learn: ProjectBuild = {
+  kind: "own",
+  images: [
+    {
+      app: "preview",
+      name: "learn-preview",
+      dockerfile: "deploy/glasshouse/Dockerfile",
+      context: ".",
+      build_args: { APP: "learner-app", RUN_TESTS: "0" },
+      build_secrets: { npmrc: "NPMRC" },
+      repository_path: "preview.image.repository",
+    },
+  ],
+  chart: "deploy/glasshouse/chart",
+  cache: { size: "20Gi", storage_class: "cinder-postgres" },
+};
+
+describe("project build", () => {
+  it("tells an own build from one on gears", () => {
+    expect(isOwnBuild(learn)).toBe(true);
+    expect(isOwnBuild({ kind: "gears", images: [] })).toBe(false);
+    expect(isOwnBuild(null)).toBe(false);
+  });
+
+  it("starts a form on gears with one empty image and no cache", () => {
+    const f = formOf({ kind: "gears" });
+    expect(f.images).toEqual([emptyImage()]);
+    expect(f.chart).toBe("");
+    expect(f.cache).toBe(false);
+    expect(f.cacheSize).toBe(DEFAULT_CACHE_GIB);
+  });
+
+  it("round-trips an own build, keeping the fields the form does not show", () => {
+    const f = formOf(learn);
+    expect(f.images[0].args).toEqual([
+      { key: "APP", value: "learner-app" },
+      { key: "RUN_TESTS", value: "0" },
+    ]);
+    expect(f.cacheSize).toBe("20");
+    expect(f.storageClass).toBe("cinder-postgres");
+    const out = buildOf(f);
+    expect(out.problem).toBeNull();
+    expect(out.build).toEqual({
+      kind: "own",
+      images: [{ ...learn.images![0], target: null }],
+      chart: "deploy/glasshouse/chart",
+      cache: { size: "20Gi", storage_class: "cinder-postgres" },
+    });
+  });
+
+  it("reads a size in Gi as the number typed", () => {
+    expect(gibOf("50Gi")).toBe("50");
+    expect(gibOf(" 7 gi")).toBe("7");
+    expect(gibOf("1Ti")).toBe("1Ti");
+    expect(gibOf(null)).toBe("");
+  });
+
+  it("trims, drops empty arg rows, defaults the context and leaves the cache out when off", () => {
+    const f = formOf(learn);
+    f.images[0] = { ...f.images[0], app: " web ", context: " ", target: " runtime ", args: [{ key: "", value: "" }, { key: "A", value: "1" }] };
+    f.cache = false;
+    const out = buildOf(f);
+    expect(out.build?.images?.[0]).toMatchObject({ app: "web", context: ".", target: "runtime", build_args: { A: "1" } });
+    expect(out.build?.cache).toBeNull();
+  });
+
+  it("says the first thing missing, by image", () => {
+    const base = formOf(learn);
+    const with_ = (patch: Partial<typeof base.images[0]>) => ({ ...base, images: [base.images[0], { ...base.images[0], ...patch }] });
+    expect(buildOf({ ...base, images: [] }).problem).toEqual({ key: "build_setup_need_image" });
+    expect(buildOf(with_({ app: "" })).problem).toEqual({ key: "build_setup_need_app", params: { image: 2 } });
+    expect(buildOf(with_({ name: " " })).problem?.key).toBe("build_setup_need_name");
+    expect(buildOf(with_({ dockerfile: "" })).problem?.key).toBe("build_setup_need_dockerfile");
+    expect(buildOf(with_({ args: [{ key: "", value: "x" }] })).problem?.key).toBe("build_setup_arg_no_name");
+    expect(buildOf(with_({ args: [{ key: "A", value: "1" }, { key: "A ", value: "2" }] })).problem).toEqual({
+      key: "build_setup_arg_twice",
+      params: { image: 2, arg: "A" },
+    });
+    expect(buildOf({ ...base, chart: " " }).problem?.key).toBe("build_setup_need_chart");
+    expect(buildOf({ ...base, cacheSize: "20Gi" }).problem?.key).toBe("build_setup_cache_size_bad");
+  });
+});

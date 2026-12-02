@@ -207,6 +207,9 @@ function setUp({
     researchBuildImages: read('researchBuildImages', { items: [], total: 0 }),
     deploymentStatus: read('deploymentStatus', { deployment: deployment({}), workloads: [], hosts: [] }),
     taskRun: read('taskRun', { id: 'r', state: 'running' }),
+    projectBuild: read('projectBuild', { kind: 'gears', images: [] }),
+    saveProjectBuild: write('saveProjectBuild', { kind: 'gears', images: [] }),
+    projectBuildFile: read('projectBuildFile', { kind: 'gears', images: [] }),
   });
 }
 
@@ -1015,6 +1018,84 @@ describe('ReleasesScreen', () => {
       await waitFor(() => expect(document.querySelector('[data-releases-empty="builds"]')?.textContent).toContain('builds_empty'));
       await openStage('deploy');
       expect((await el('[data-releases-empty="history"]')).textContent).toContain('history_empty');
+    });
+  });
+
+  describe('Build setup', () => {
+    const own = {
+      kind: 'own',
+      images: [
+        {
+          app: 'preview',
+          name: 'learn-preview',
+          dockerfile: 'deploy/glasshouse/Dockerfile',
+          context: '.',
+          build_args: { APP: 'learner-app' },
+        },
+      ],
+      chart: 'deploy/glasshouse/chart',
+      cache: { size: '20Gi', storage_class: 'cinder-postgres' },
+    };
+    const type = (input: Element, value: string) => fireEvent.change(input, { target: { value } });
+
+    it('says a project builds from product.gdl on gears, and saves an own build filled from the repository file', async () => {
+      service.projectBuildFile = read('projectBuildFile', own);
+      service.saveProjectBuild = write('saveProjectBuild', { ...own, images: [{ ...own.images[0], context: '.' }] });
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const card = await el('[data-build-setup="gears"]');
+      await waitFor(() => expect(card.textContent).toContain('build_setup_gears_about'));
+      fireEvent.click(card.querySelector('[data-build-setup-edit]') as HTMLElement);
+      // An empty form names what is missing before anything is sent.
+      fireEvent.click(await el('[data-build-setup-save]'));
+      expect(card.textContent).toContain('build_setup_need_app');
+      expect(calls.some((c) => c.name === 'saveProjectBuild')).toBe(false);
+      // Filled from the repository's file, at the path offered.
+      fireEvent.click(await el('[data-build-setup-fill]'));
+      await waitFor(() =>
+        expect(calls.find((c) => c.name === 'projectBuildFile')?.args[0]).toEqual({
+          projectId: 'p1',
+          path: 'deploy/glasshouse/studio/project-build.json',
+        })
+      );
+      await waitFor(() => expect((screen.getByDisplayValue('learn-preview') as HTMLInputElement).value).toBe('learn-preview'));
+      // A build arg is added as a row.
+      fireEvent.click(card.querySelector('[data-build-arg-add]') as HTMLElement);
+      const row = await el('[data-build-arg="1"]');
+      const [name, value] = row.querySelectorAll('input');
+      type(name, 'run_tests');
+      type(value, '0');
+      fireEvent.click(await el('[data-build-setup-save]'));
+      await waitFor(() => expect(calls.find((c) => c.name === 'saveProjectBuild')).toBeTruthy());
+      const saved = calls.find((c) => c.name === 'saveProjectBuild')!;
+      expect(saved.args).toEqual(['p1']);
+      expect(saved.body).toMatchObject({
+        kind: 'own',
+        chart: 'deploy/glasshouse/chart',
+        cache: { size: '20Gi', storage_class: 'cinder-postgres' },
+        images: [{ app: 'preview', name: 'learn-preview', build_args: { APP: 'learner-app', RUN_TESTS: '0' } }],
+      });
+      await waitFor(() => expect(document.querySelector('[data-build-setup="own"]')).toBeTruthy());
+      expect((await el('[data-build-setup-image="preview"]')).textContent).toContain('APP=learner-app');
+    });
+
+    it("shows the server's refusal inline and goes back to gears", async () => {
+      service.projectBuild = read('projectBuild', own);
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const card = await el('[data-build-setup="own"]');
+      await waitFor(() => expect(card.textContent).toContain('deploy/glasshouse/chart'));
+      expect(card.textContent).toContain('20Gi');
+      service.saveProjectBuild = write('saveProjectBuild', new Error("'Preview' is not a values key"));
+      fireEvent.click(card.querySelector('[data-build-setup-edit]') as HTMLElement);
+      fireEvent.click(await el('[data-build-setup-save]'));
+      await waitFor(() => expect(card.textContent).toContain("'Preview' is not a values key"));
+      fireEvent.click(screen.getByText('cancel'));
+      service.saveProjectBuild = write('saveProjectBuild', { kind: 'gears', images: [] });
+      fireEvent.click(await el('[data-build-setup-gears]'));
+      fireEvent.click(await el('[data-confirm]'));
+      await waitFor(() => expect(calls.filter((c) => c.name === 'saveProjectBuild').at(-1)?.body).toEqual({ kind: 'gears' }));
+      await el('[data-build-setup="gears"]');
     });
   });
 });

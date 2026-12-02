@@ -804,3 +804,37 @@ export interface ProjectBuildConfig {
   build?: { repo: string; workflow: string };
   [key: string]: unknown;
 }
+
+/** One image of a project's own build (ADR-0054 §7): a Dockerfile of its repository. */
+export interface OwnBuildImage {
+  /** The application: the chart's values key its image goes under. */
+  app: string;
+  /** The image's name under the environment's registry. */
+  name: string;
+  /** From the repository's root. */
+  dockerfile: string;
+  /** From the repository's root; `.` by default. */
+  context?: string | null;
+  /** The Dockerfile's `ARG`s. */
+  build_args?: Record<string, string>;
+  /** The stage of a multi-stage Dockerfile; the last when absent. */
+  target?: string | null;
+  /** Secrets the Dockerfile reads while it builds: id -> configuration secret key. */
+  build_secrets?: Record<string, string>;
+  repository_path?: string | null;
+  tag_path?: string | null;
+  image_path?: string | null;
+  secret_name_path?: string | null;
+  secret_keys_path?: string | null;
+}
+
+/** How a project builds (`GET/PUT …/project-build`): `gears`, from its
+ *  product description, or `own`, its repository's Dockerfiles and chart. */
+export interface ProjectBuild {
+  kind: 'gears' | 'own' | string;
+  images?: OwnBuildImage[];
+  /** For `own`: the chart's folder in the repository. */
+  chart?: string | null;
+  /** For `own`: BuildKit's state kept on a claim between builds. */
+  cache?: { size?: string | null; storage_class?: string | null } | null;
+}

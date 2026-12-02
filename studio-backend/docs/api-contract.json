@@ -2896,6 +2896,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-environments/v1/project-build/file",
+      "operation_id": "studio_environments.get_project_build_file",
+      "tag": "",
+      "summary": "A project build as a file in its repository writes it",
+      "authenticated": true,
+      "responses": [
+        "ProjectBuildDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-environments/v1/project-environments",
       "operation_id": "studio_environments.list_project_environments",
       "tag": "",
