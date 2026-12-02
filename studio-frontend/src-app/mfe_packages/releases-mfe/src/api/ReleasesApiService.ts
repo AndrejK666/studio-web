@@ -14,6 +14,7 @@ import { fetchProjectArtifacts, type ArtifactKind } from '@constructor-studio/mf
 import type {
   ArtifactNodePage,
   BuildLog,
+  BuildRefs,
   ConfigSecret,
   Connection,
   Deployment,
@@ -116,9 +117,14 @@ export class ReleasesApiService extends BaseApiService {
     ({ projectId, buildId }) => `${ENV}/builds/${enc(buildId)}?${project(projectId)}`
   );
 
-  /** Build the product in an environment: its cluster, or Constructor Research. */
+  /** The refs a build of the project can take: its branches from the server's checkout, and the one proposed. */
+  readonly buildRefs = this.protocol(RestEndpointProtocol).queryWith<BuildRefs, ProjectParams>(
+    ({ projectId }) => `${ENV}/project-build/refs?${project(projectId)}`
+  );
+
+  /** Build the product in an environment: its cluster, or Constructor Research; `ref` a branch, tag or commit. */
   startBuild(projectId: string) {
-    return this.rest.mutation<StudioBuildStarted, { environment_id: string; then_deploy?: boolean }>(
+    return this.rest.mutation<StudioBuildStarted, { environment_id: string; then_deploy?: boolean; ref?: string }>(
       'POST',
       `${ENV}/builds?${project(projectId)}`
     );

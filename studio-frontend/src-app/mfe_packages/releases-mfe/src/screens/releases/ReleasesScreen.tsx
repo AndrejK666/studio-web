@@ -54,6 +54,7 @@ import {
   type StageId,
 } from '../../model/release-map';
 import { noProduct, targetKindOf } from '../../model/environment-targets';
+import { initialRef, refError, refToSend } from '../../model/build-ref';
 import { useReleasesTranslations } from '../../i18n';
 import { DeployDialog } from './DeployDialog';
 import { DeploymentDetail } from './DeploymentDetail';
@@ -61,6 +62,7 @@ import { PathStepNote } from './ProjectPath';
 import { ProjectBindings } from './Bindings';
 import { ProjectBuilds } from './Builds';
 import { BuildSetup } from './BuildSetup';
+import { BuildRefPicker, useBuildRefs } from './BuildRef';
 import { EnvironmentConfig, EnvironmentPreviews } from './DeployActions';
 import { NoProductLine, useTargetNames } from './Targets';
 import { ENVIRONMENTS_ADDRESS, EnvironmentsGrid, environmentRows } from './EnvironmentsGrid';
@@ -268,12 +270,24 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
         null)
       : null;
   const [starting, setStarting] = useState(false);
+  // The ref the build takes: the branch last pushed from the IDE when the
+  // server knows it, else the base -- until somebody picks or types another.
+  const buildRefs = useBuildRefs(projectId, !!clusterTarget, round);
+  const [buildRef, setBuildRef] = useState<string | null>(null);
+  const shownRef = buildRef ?? initialRef(buildRefs);
   const buildInCluster = async () => {
     if (!clusterTarget) return;
     setStarting(true);
     try {
-      const started = await api.startBuild(projectId).fetch({ environment_id: clusterTarget.id });
-      changed(t('cluster_build_started', { build: started.build_id, environment: clusterTarget.name }));
+      const ref = refToSend(shownRef, buildRefs);
+      const started = await api
+        .startBuild(projectId)
+        .fetch({ environment_id: clusterTarget.id, ...(ref ? { ref } : {}) });
+      changed(
+        ref
+          ? t('cluster_build_started_ref', { build: started.build_id, environment: clusterTarget.name, ref })
+          : t('cluster_build_started', { build: started.build_id, environment: clusterTarget.name })
+      );
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -463,9 +477,12 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
                   </Button>
                 )}
                 {clusterTarget && (
+                  <BuildRefPicker refs={buildRefs} value={shownRef} onChange={setBuildRef} disabled={starting} />
+                )}
+                {clusterTarget && (
                   <Button
                     size="sm"
-                    disabled={!!blocked || starting}
+                    disabled={!!blocked || starting || refError(shownRef) !== null}
                     title={blocked ?? t('cluster_build_title', { environment: clusterTarget.name })}
                     onClick={() => void buildInCluster()}
                     data-cluster-build

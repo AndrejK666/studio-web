@@ -783,6 +783,36 @@ pub struct StudioBuildDto {
 
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
+pub struct BuildRefBranchDto {
+    /// `main`, `feature/x`.
+    pub name: String,
+    /// The full SHA of its tip.
+    pub commit: String,
+    /// When its tip was committed, RFC 3339.
+    pub committed_at: Option<String>,
+    /// Its tip's subject line.
+    pub subject: Option<String>,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct BuildRefsDto {
+    /// `owner/name`.
+    pub repository: String,
+    /// The branch a build takes when none is asked for.
+    pub base_branch: String,
+    /// The ref proposed: the branch last pushed (or the one the IDE works
+    /// on) when that is not the base, else the base.
+    pub suggested: String,
+    /// The server's checkout was synced; without one, no branches.
+    pub synced: bool,
+    /// The repository's branches as the checkout last fetched them, newest
+    /// tip first, at most 100.
+    pub branches: Vec<BuildRefBranchDto>,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
 pub struct BuildStepLogDto {
     /// `prepare`, `build` or `publish`.
     pub step: String,
@@ -1299,6 +1329,34 @@ async fn get_project_build_file(
             .create()
     })?;
     Ok(Json(dto))
+}
+
+async fn get_project_build_refs(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(envs): Extension<Environments>,
+    Query(q): Query<ProjectQuery>,
+) -> ApiResult<JsonBody<BuildRefsDto>> {
+    let r = envs
+        .0
+        .project_build_refs(&ctx, q.project_id)
+        .await
+        .map_err(problem)?;
+    Ok(Json(BuildRefsDto {
+        repository: r.repository,
+        base_branch: r.base_branch,
+        suggested: r.suggested,
+        synced: r.synced,
+        branches: r
+            .branches
+            .into_iter()
+            .map(|b| BuildRefBranchDto {
+                name: b.name,
+                commit: b.commit,
+                committed_at: b.committed_at,
+                subject: b.subject,
+            })
+            .collect(),
+    }))
 }
 
 async fn update_project_build(
@@ -2431,6 +2489,30 @@ pub fn register_routes(
         .error_401(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::get("/studio-environments/v1/project-build/refs")
+        .operation_id("studio_environments.list_project_build_refs")
+        .summary("The refs a build of the project can take")
+        .description(
+            "For `?project_id=`: the branches of the project's repository as the server's \
+             checkout last fetched them (a sync, which a push through Studio queues), newest \
+             tip first, each with its commit, and the ref proposed -- the branch last pushed \
+             or the one the IDE works on, else the base branch. Read from the checkout, never \
+             the provider; a repository never synced answers no branches (`synced: false`). \
+             A tag or a commit is asked for by name in `POST /builds` (`ref`).",
+        )
+        .tag(TAG)
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param_typed("project_id", true, "The project", "string")
+        .handler(get_project_build_refs)
+        .json_response_with_schema::<BuildRefsDto>(openapi, StatusCode::OK, "Its refs")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     router = OperationBuilder::put("/studio-environments/v1/project-build")

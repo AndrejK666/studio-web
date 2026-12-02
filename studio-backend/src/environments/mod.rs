@@ -35,6 +35,7 @@
 
 pub(crate) mod build; // a product built by Studio in the organization's cluster (ADR-0048 §9)
 mod build_records; // a project's build records, kept in its organization's model
+mod build_refs; // the refs a project's build can take, read from its checkout
 mod cli; // the build Job's steps on the command line (the command-line port, ADR-0079)
 /// A cluster connection's driver, contributed through studio-connector's
 /// connector-driver port (ADR-0079).

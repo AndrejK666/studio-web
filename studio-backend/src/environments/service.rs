@@ -1226,6 +1226,52 @@ impl EnvironmentService {
             })
     }
 
+    /// The refs a build of the project can take: its repository's branches
+    /// as the server's checkout last fetched them, newest first, and the one
+    /// proposed (`build_refs::suggested_ref`). Read from the checkout only;
+    /// a repository never synced answers its base branch alone.
+    pub async fn project_build_refs(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+    ) -> Result<super::build_refs::BuildRefs> {
+        self.organization_of_project(ctx, project).await?;
+        let files = self
+            .hub
+            .get::<dyn crate::product::port::ProjectFiles>()
+            .map_err(|_| {
+                Refusal::Unavailable(
+                    "the project's repository is not available in this deployment".into(),
+                )
+            })?;
+        let target = files
+            .repository(ctx, &project.to_string())
+            .await
+            .map_err(|e| Refusal::Invalid(format!("{e:#}")))?;
+        let checkout = match self
+            .hub
+            .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
+        {
+            Ok(checkouts) => checkouts.checkout_of(ctx, project, &target.repo).await,
+            Err(_) => None,
+        };
+        let read = match checkout {
+            Some(c) => c
+                .branches()
+                .await
+                .map_err(|e| {
+                    tracing::warn!(%project, error = %format!("{e:#}"), "studio-environments: the checkout's branches could not be read");
+                })
+                .ok(),
+            None => None,
+        };
+        Ok(super::build_refs::build_refs(
+            target.repo,
+            target.base_branch,
+            read,
+        ))
+    }
+
     /// Say which of the organization's clusters its projects may put
     /// environments of their own on (ADR-0054 §2). Administrators only.
     pub async fn put_open_clusters(

@@ -210,6 +210,16 @@ function setUp({
     projectBuild: read('projectBuild', { kind: 'gears', images: [] }),
     saveProjectBuild: write('saveProjectBuild', { kind: 'gears', images: [] }),
     projectBuildFile: read('projectBuildFile', { kind: 'gears', images: [] }),
+    buildRefs: read('buildRefs', {
+      repository: 'acme/shop',
+      base_branch: 'main',
+      suggested: 'feature/form',
+      synced: true,
+      branches: [
+        { name: 'feature/form', commit: 'abcdef1234567890', committed_at: '2026-12-02T10:00:00Z', subject: 'Fix the form' },
+        { name: 'main', commit: '1234567abcdef', committed_at: '2026-12-01T10:00:00Z', subject: null },
+      ],
+    }),
   });
 }
 
@@ -1097,5 +1107,83 @@ describe('ReleasesScreen', () => {
       await waitFor(() => expect(calls.filter((c) => c.name === 'saveProjectBuild').at(-1)?.body).toEqual({ kind: 'gears' }));
       await el('[data-build-setup="gears"]');
     });
+  });
+});
+
+describe('ReleasesScreen › Build in an environment', () => {
+  beforeEach(() => {
+    scope.project = 'p1';
+    window.history.replaceState(null, '', '/');
+    setUp();
+  });
+  afterEach(() => {
+    vi.clearAllMocks();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('builds the branch last pushed from the IDE, offering the others newest first', async () => {
+    render(<ReleasesScreen bridge={null} />);
+    await openStage('build');
+    const picker = (await el('[data-build-ref]')) as HTMLInputElement;
+    await waitFor(() => expect(picker.value).toBe('feature/form'));
+    expect([...document.querySelectorAll('[data-build-ref-option]')].map((o) => o.getAttribute('value'))).toEqual([
+      'feature/form',
+      'main',
+    ]);
+    expect((await el('[data-build-ref-commit]')).textContent).toBe('abcdef1');
+    fireEvent.click(await el('[data-cluster-build]'));
+    await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
+    expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev', ref: 'feature/form' });
+    expect((await el('[data-deploy-notice]')).textContent).toContain('cluster_build_started_ref');
+  });
+
+  it('names no ref for the base branch, and takes a tag typed in', async () => {
+    render(<ReleasesScreen bridge={null} />);
+    await openStage('build');
+    const picker = (await el('[data-build-ref]')) as HTMLInputElement;
+    await waitFor(() => expect(picker.value).toBe('feature/form'));
+    fireEvent.change(picker, { target: { value: 'main' } });
+    fireEvent.click(await el('[data-cluster-build]'));
+    await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
+    expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev' });
+
+    calls.length = 0;
+    fireEvent.change(picker, { target: { value: 'v1.2.0' } });
+    await waitFor(() => expect((document.querySelector('[data-cluster-build]') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(await el('[data-cluster-build]'));
+    await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
+    expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev', ref: 'v1.2.0' });
+  });
+
+  it('will not build what is no ref', async () => {
+    render(<ReleasesScreen bridge={null} />);
+    await openStage('build');
+    const picker = (await el('[data-build-ref]')) as HTMLInputElement;
+    fireEvent.change(picker, { target: { value: 'not a ref' } });
+    expect(await el('[data-build-ref-invalid]')).toBeTruthy();
+    expect((document.querySelector('[data-cluster-build]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('shows the ref a Studio build took in the builds list', async () => {
+    setUp({
+      extraBuilds: [
+        buildNode('n4', {
+          build_id: 'studio-4',
+          where: 'studio',
+          status: 'passed',
+          product: 'shop',
+          commit: 'abcdef1234567890',
+          short_sha: 'abcdef1',
+          git_ref: 'feature/form',
+          environment: 'dev',
+          started_at: '2026-11-10T09:00:00Z',
+        }),
+      ],
+    });
+    render(<ReleasesScreen bridge={null} />);
+    await openStage('build');
+    const cell = await el('[data-build-took-ref="feature/form"]');
+    expect(cell.textContent).toContain('abcdef1');
+    expect(cell.textContent).toContain('feature/form');
   });
 });

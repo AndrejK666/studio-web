@@ -135,6 +135,12 @@
   min-width: 0;
 }
 
+/* The ref beside "Build in <environment>": wide enough for a branch name, never wider than the screen. */
+.refInput {
+  width: 14rem;
+  max-width: 100%;
+}
+
 .pick {
   padding: var(--space-2) 0;
 }

@@ -93,6 +93,32 @@ impl SourceCheckout {
         .flatten()
     }
 
+    /// The branches of `origin` as the last sync fetched them, newest tip
+    /// first, and the branch the checkout has checked out (`None` on a
+    /// detached `HEAD`) -- where the IDE works, when it shares the checkout.
+    pub async fn branches(
+        &self,
+    ) -> anyhow::Result<(
+        Vec<crate::connectors::sdk::git_checkout::RemoteBranch>,
+        Option<String>,
+    )> {
+        let dir = self.dir.clone();
+        tokio::task::spawn_blocking(move || {
+            use crate::connectors::sdk::git_checkout;
+            (
+                git_checkout::remote_branches(&dir),
+                git_checkout::head_ref(&dir),
+            )
+        })
+        .await
+        .map_err(|e| anyhow::anyhow!("the branches read did not finish: {e}"))
+        .and_then(|(branches, head)| {
+            branches
+                .map(|b| (b, head))
+                .ok_or_else(|| anyhow::anyhow!("{}'s branches could not be read", self.full_path))
+        })
+    }
+
     /// The newest `max` commits up to the synced commit that touched `path`
     /// (the whole repository when `None`), each with the files it changed.
     pub async fn log(&self, path: Option<&str>, max: usize) -> anyhow::Result<Vec<LoggedCommit>> {

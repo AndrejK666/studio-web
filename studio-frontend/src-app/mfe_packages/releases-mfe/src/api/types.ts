@@ -551,6 +551,30 @@ export interface MyResearchProjects {
 }
 
 /** `POST /studio-environments/v1/builds`: a build Studio started. */
+/** One branch of the project's repository, as the server's checkout last fetched it. */
+export interface BuildRefBranch {
+  name: string;
+  /** The full SHA of its tip. */
+  commit: string;
+  /** RFC 3339. */
+  committed_at?: string | null;
+  subject?: string | null;
+}
+
+/** `GET /studio-environments/v1/project-build/refs`: what a build of the project can take. */
+export interface BuildRefs {
+  /** `owner/name`. */
+  repository: string;
+  /** What a build takes when no ref is named. */
+  base_branch: string;
+  /** The ref proposed: the branch last pushed (or the IDE's), else the base. */
+  suggested: string;
+  /** The server's checkout was synced; without it, no branches. */
+  synced: boolean;
+  /** Newest tip first. */
+  branches: BuildRefBranch[];
+}
+
 export interface StudioBuildStarted {
   build_id: string;
   run_id: string;

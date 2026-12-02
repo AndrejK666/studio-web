@@ -407,6 +407,7 @@ pub fn update_shared_checkout(
         }
         return Err(e);
     }
+    fetch_other_branches(checkout, &safe, username, token);
 
     let head = local(checkout, &["rev-parse", "HEAD"]);
     let remote = local(checkout, &["rev-parse", &format!("origin/{branch}")]);
@@ -449,6 +450,84 @@ pub fn update_shared_checkout(
         from: head,
         to: remote,
     })
+}
+
+/// The other branches of `origin`, fetched beside the tracked one so the
+/// checkout knows what was pushed to them -- a branch committed in the IDE and
+/// pushed, which Releases offers to build. Best effort: a failure is logged
+/// and the sync goes on with the branch it tracks. A shallow checkout is left
+/// alone, since a branch new to it could bring its whole history.
+fn fetch_other_branches(checkout: &Path, safe: &str, username: &str, token: &str) {
+    if is_shallow(checkout) {
+        return;
+    }
+    let mut fetch = git(username, token);
+    fetch
+        .arg("-c")
+        .arg(safe)
+        .arg("-C")
+        .arg(checkout)
+        .args(["fetch", "--quiet", "--prune", "origin"])
+        .arg("+refs/heads/*:refs/remotes/origin/*");
+    if let Err(e) = run(fetch, "fetch branches") {
+        tracing::warn!(
+            dir = %checkout.display(), error = %format!("{e:#}"),
+            "studio-artifact-ingest: the repository's other branches could not be fetched"
+        );
+    }
+}
+
+/// One branch of `origin` as the checkout last fetched it
+/// ([`remote_branches`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteBranch {
+    /// `main`, `feature/x`: without `origin/`.
+    pub name: String,
+    /// The full SHA of its tip.
+    pub commit: String,
+    /// When its tip was committed, RFC 3339.
+    pub committed_at: Option<String>,
+    /// Its tip's subject line.
+    pub subject: Option<String>,
+}
+
+/// The branches of `origin` the checkout holds, newest tip first: what a
+/// build can be asked to take, read from the checkout alone. `None` when
+/// `dir` is not a checkout. Blocking.
+pub fn remote_branches(dir: &Path) -> Option<Vec<RemoteBranch>> {
+    let out = local_git(dir)
+        .args([
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname)%1f%(objectname)%1f%(committerdate:iso-strict)%1f%(contents:subject)",
+            "refs/remotes/origin/",
+        ])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    Some(parse_remote_branches(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// [`remote_branches`]' output, read: one ref a line, fields split by
+/// `\x1f`; `origin/HEAD` (a pointer, not a branch) left out.
+fn parse_remote_branches(text: &str) -> Vec<RemoteBranch> {
+    let nonempty = |s: &str| Some(s.trim().to_owned()).filter(|s| !s.is_empty());
+    text.lines()
+        .filter_map(|line| {
+            let mut f = line.split('\x1f');
+            let name = f.next()?.trim().strip_prefix("refs/remotes/origin/")?;
+            if name.is_empty() || name == "HEAD" {
+                return None;
+            }
+            let commit = nonempty(f.next()?)?;
+            Some(RemoteBranch {
+                name: name.to_owned(),
+                commit,
+                committed_at: f.next().and_then(nonempty),
+                subject: f.next().and_then(nonempty),
+            })
+        })
+        .collect()
 }
 
 /// One file as it is at `git_ref` of `origin`, fetched into a checkout that
@@ -1158,6 +1237,51 @@ mod tests {
         .expect("clone");
         assert_eq!(cloned.commit.as_deref(), Some(first.as_str()));
         assert!(!root.join("pinned/docs/prd/p.md").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remote_branches_are_read_without_origin_head() {
+        let text = "refs/remotes/origin/HEAD\x1faaa\x1f2026-12-01T10:00:00Z\x1fx\n\
+                    refs/remotes/origin/feature/x\x1fbbb\x1f2026-12-02T10:00:00+01:00\x1fFix the form\n\
+                    refs/remotes/origin/main\x1fccc\x1f\x1f\n\
+                    refs/remotes/upstream/main\x1fddd\x1f\x1f\n";
+        let branches = parse_remote_branches(text);
+        assert_eq!(branches.len(), 2);
+        assert_eq!(branches[0].name, "feature/x");
+        assert_eq!(branches[0].commit, "bbb");
+        assert_eq!(branches[0].subject.as_deref(), Some("Fix the form"));
+        assert_eq!(
+            branches[0].committed_at.as_deref(),
+            Some("2026-12-02T10:00:00+01:00")
+        );
+        assert_eq!(branches[1].name, "main");
+        assert_eq!(branches[1].committed_at, None);
+    }
+
+    /// A branch pushed from the IDE reaches the project's checkout on
+    /// Re-sync, beside the branch it tracks, so a build can be asked for it.
+    #[test]
+    fn re_sync_learns_the_branches_pushed_since() {
+        let root = std::env::temp_dir().join(format!("branches-{}", uuid::Uuid::new_v4()));
+        let (seed, ide) = init_pair(&root);
+        sh(&seed, &["switch", "--quiet", "-c", "feature/x"]);
+        std::fs::write(seed.join("app.txt"), "x\n").expect("write");
+        sh(&seed, &["add", "."]);
+        sh(&seed, &["commit", "--quiet", "-m", "feature"]);
+        sh(&seed, &["push", "--quiet", "origin", "feature/x"]);
+        let before = remote_branches(&ide).expect("branches");
+        assert!(before.iter().all(|b| b.name != "feature/x"));
+        update_shared_checkout(&ide, "", "").expect("update");
+        let after = remote_branches(&ide).expect("branches");
+        let feature = after
+            .iter()
+            .find(|b| b.name == "feature/x")
+            .expect("the pushed branch");
+        assert_eq!(Some(feature.commit.clone()), head_commit(&seed));
+        assert_eq!(feature.subject.as_deref(), Some("feature"));
+        assert!(after.iter().any(|b| b.name == "main"));
+        assert!(after.iter().all(|b| b.name != "HEAD"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

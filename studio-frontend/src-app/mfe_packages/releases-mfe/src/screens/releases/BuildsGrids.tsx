@@ -260,12 +260,17 @@ const BuildStagesCell: React.FC<{ item: IdeBuild }> = ({ item: b }) => {
 
 const BuildWhereCell: React.FC<{ item: IdeBuild }> = ({ item: b }) => <span>{b.where}</span>;
 
+/** The branch, tag or commit a build took: the one its IDE reported, else the one Studio's build was asked for. */
+const refOf = (b: IdeBuild): string | null => b.branch ?? b.place?.gitRef ?? null;
+
 const BuildCommitCell: React.FC<{ item: IdeBuild }> = ({ item: b }) => {
   const { t } = useBuildCells();
-  if (!b.shortSha && !b.branch && b.descriptionRevision === null) return <BuildDash />;
+  const ref = refOf(b);
+  if (!b.shortSha && !ref && b.descriptionRevision === null) return <BuildDash />;
   return (
-    <span>
-      {b.shortSha ? <code>{b.shortSha}</code> : (b.branch ?? '—')}
+    <span data-build-took-ref={ref ?? undefined}>
+      {b.shortSha ? <code>{b.shortSha}</code> : (ref ?? '—')}
+      {b.shortSha && ref && ref !== b.shortSha && !b.commit?.startsWith(ref) ? <span className={styles.muted}> · {ref}</span> : null}
       {b.descriptionRevision !== null ? (
         <span className={styles.muted} title={t('revision_title')}>
           {' '}
@@ -285,7 +290,7 @@ const BuildTookCell: React.FC<{ item: IdeBuild }> = ({ item: b }) => {
 };
 
 const BUILD_OPTIONS = {
-  search: (b: IdeBuild) => [b.product, b.profile, b.buildId, b.where, b.status, b.branch, b.shortSha, b.commit],
+  search: (b: IdeBuild) => [b.product, b.profile, b.buildId, b.where, b.status, refOf(b), b.shortSha, b.commit],
   compare: {
     status: byText<IdeBuild>((b) => b.status),
     build: byText<IdeBuild>((b) => b.buildId),
