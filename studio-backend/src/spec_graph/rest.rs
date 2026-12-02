@@ -402,6 +402,23 @@ pub struct SpecGraphAnswerDto {
     pub answer: Value,
 }
 
+/// A project's profile overrides: how its repository maps onto the spec graph's model (document
+/// kinds, id grammar, code marker languages, vocabulary, anchors, trace mode), over its preset.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct SpecGraphProfileRequest {
+    /// The overrides, as an object; an empty object clears them.
+    pub overrides: Value,
+}
+
+/// What to work out from the repository.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct SpecGraphProfileInferRequest {
+    /// Also run the rules under the proposed profile and answer what would change (default true).
+    pub effect: Option<bool>,
+}
+
 // ── handlers ──────────────────────────────────────────────────────────────
 
 async fn get_project(
@@ -894,6 +911,69 @@ async fn get_calibration(
     Ok(Json(SpecGraphAnswerDto { answer }))
 }
 
+async fn get_profile(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    Query(q): Query<ProjectQuery>,
+) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
+    let answer = st
+        .client
+        .call(
+            Method::GET,
+            &project_path(project_id, "/profile"),
+            &[],
+            None,
+            &CallHeaders::default(),
+        )
+        .await
+        .map_err(upstream)?;
+    Ok(Json(SpecGraphAnswerDto { answer }))
+}
+
+async fn put_profile(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    Query(q): Query<ProjectQuery>,
+    Json(req): Json<SpecGraphProfileRequest>,
+) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
+    let answer = st
+        .client
+        .call(
+            Method::PUT,
+            &project_path(project_id, "/profile"),
+            &[],
+            Some(&req.overrides),
+            &CallHeaders::default(),
+        )
+        .await
+        .map_err(upstream)?;
+    Ok(Json(SpecGraphAnswerDto { answer }))
+}
+
+async fn infer_profile(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Query(q): Query<ProjectQuery>,
+    Json(req): Json<SpecGraphProfileInferRequest>,
+) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
+    let answer = st
+        .client
+        .call(
+            Method::POST,
+            &project_path(project_id, "/profile/infer"),
+            &[],
+            Some(&json!({"effect": req.effect.unwrap_or(true)})),
+            &with_repository(&headers),
+        )
+        .await
+        .map_err(upstream)?;
+    Ok(Json(SpecGraphAnswerDto { answer }))
+}
+
 /// One of the service's tools on the project's graph.
 async fn tool(st: &State, name: &str, project_id: Uuid, mut args: Value) -> ApiResult<Value> {
     args["project"] = json!(project_id.to_string());
@@ -1278,6 +1358,72 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .query_param("rule", false, "One rule")
         .handler(get_calibration)
         .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The calibration")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-spec-graph/v1/profile")
+        .operation_id("studio_spec_graph.get_profile")
+        .summary("A project's spec-graph profile: how its repository maps onto the model")
+        .description(
+            "The profile in force (its preset, the repository's optional .spec-quality.json \
+         profile, the overrides the service keeps for the project) with where each key came from, \
+         and the overrides themselves.",
+        )
+        .tag("StudioSpecGraph")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param("project_id", true, "The project")
+        .handler(get_profile)
+        .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The profile")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::put("/studio-spec-graph/v1/profile")
+        .operation_id("studio_spec_graph.put_profile")
+        .summary("Set a project's spec-graph profile overrides")
+        .description(
+            "Keeps the overrides for the project in the service (nothing is written to the \
+         repository); an empty object clears them. Refused when they would break the profile.",
+        )
+        .tag("StudioSpecGraph")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param("project_id", true, "The project")
+        .handler(put_profile)
+        .json_request::<SpecGraphProfileRequest>(openapi, "The overrides")
+        .json_response_with_schema::<SpecGraphAnswerDto>(
+            openapi,
+            StatusCode::OK,
+            "The overrides kept",
+        )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::post("/studio-spec-graph/v1/profile/infer")
+        .operation_id("studio_spec_graph.infer_profile")
+        .summary("Work a project's spec-graph profile out from its repository")
+        .description(
+            "Reads the repository at its branch: the profile in force, a proposal on clear \
+         signals (code marker languages, decision folders named otherwise), `accept` (the \
+         overrides to keep if accepted), the evidence with numbers, and what accepting would change \
+         in the findings. Nothing is stored.",
+        )
+        .tag("StudioSpecGraph")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param("project_id", true, "The project")
+        .handler(infer_profile)
+        .json_request::<SpecGraphProfileInferRequest>(openapi, "Whether to measure the effect")
+        .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The proposal")
         .error_400(openapi)
         .error_401(openapi)
         .error_404(openapi)

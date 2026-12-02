@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 256,
+  "open_violations": 258,
   "operations": [
     {
       "method": "DELETE",
@@ -4544,6 +4544,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-spec-graph/v1/profile",
+      "operation_id": "studio_spec_graph.get_profile",
+      "tag": "StudioSpecGraph",
+      "summary": "A project's spec-graph profile: how its repository maps onto the model",
+      "authenticated": true,
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-spec-graph/v1/project",
       "operation_id": "studio_spec_graph.get_project",
       "tag": "StudioSpecGraph",
@@ -8174,6 +8191,24 @@
     },
     {
       "method": "POST",
+      "path": "/studio-spec-graph/v1/profile/infer",
+      "operation_id": "studio_spec_graph.infer_profile",
+      "tag": "StudioSpecGraph",
+      "summary": "Work a project's spec-graph profile out from its repository",
+      "authenticated": true,
+      "request": "SpecGraphProfileInferRequest",
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-spec-graph/v1/reviews",
       "operation_id": "studio_spec_graph.run_review",
       "tag": "StudioSpecGraph",
@@ -9588,6 +9623,24 @@
       "request": "SpecGraphLabelRequest",
       "responses": [
         "SpecGraphLabelDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-spec-graph/v1/profile",
+      "operation_id": "studio_spec_graph.put_profile",
+      "tag": "StudioSpecGraph",
+      "summary": "Set a project's spec-graph profile overrides",
+      "authenticated": true,
+      "request": "SpecGraphProfileRequest",
+      "responses": [
+        "SpecGraphAnswerDto"
       ],
       "errors": [
         "400",

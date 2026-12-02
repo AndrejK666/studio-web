@@ -1047,6 +1047,7 @@ request	POST /studio-spec-graph/v1/findings/{}/decision	rule	String	required
 request	POST /studio-spec-graph/v1/graph/search	limit	u32	optional
 request	POST /studio-spec-graph/v1/graph/search	query	String	required
 request	POST /studio-spec-graph/v1/graph/search	types	Vec<String>	optional
+request	POST /studio-spec-graph/v1/profile/infer	effect	bool	optional
 request	POST /studio-spec-graph/v1/reviews	base	String	required
 request	POST /studio-spec-graph/v1/reviews	head	String	required
 request	POST /studio-spec-graph/v1/reviews	model	bool	optional
@@ -1402,6 +1403,7 @@ request	PUT /studio-reports/v1/reports/{}/source	roots	Vec<String>	optional
 request	PUT /studio-spec-graph/v1/findings/{}/label	note	String	optional
 request	PUT /studio-spec-graph/v1/findings/{}/label	rule	String	required
 request	PUT /studio-spec-graph/v1/findings/{}/label	verdict	String	required
+request	PUT /studio-spec-graph/v1/profile	overrides	Value	required
 request	PUT /studio-spec-graph/v1/project	branch	String	optional
 request	PUT /studio-spec-graph/v1/project	scope	String	required
 request	PUT /studio-spec-graph/v1/project	source	String	optional
@@ -6114,6 +6116,7 @@ response	GET /studio-spec-graph/v1/graph/ontology	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/overview	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/subgraph	answer	Value	always
 response	GET /studio-spec-graph/v1/metrics	answer	Value	always
+response	GET /studio-spec-graph/v1/profile	answer	Value	always
 response	GET /studio-spec-graph/v1/project	project	Value	always
 response	GET /studio-spec-graph/v1/project	project_id	String	always
 response	GET /studio-spec-graph/v1/project	registered	bool	always
@@ -8747,6 +8750,7 @@ response	POST /studio-spec-graph/v1/checks	revision	String	always
 response	POST /studio-spec-graph/v1/findings/{}/decision	decision	Value	always
 response	POST /studio-spec-graph/v1/findings/{}/decision	label	Value	always
 response	POST /studio-spec-graph/v1/graph/search	answer	Value	always
+response	POST /studio-spec-graph/v1/profile/infer	answer	Value	always
 response	POST /studio-spec-graph/v1/reviews	review	Value	always
 response	POST /studio-spec-graph/v1/reviews	run	Value	always
 response	POST /studio-spec-graph/v1/runs	run	Value	always
@@ -9689,6 +9693,7 @@ response	PUT /studio-reports/v1/reports/{}/source	snapshot.read_at	String	option
 response	PUT /studio-reports/v1/reports/{}/source	snapshot.sha	String	optional
 response	PUT /studio-reports/v1/reports/{}/source	snapshot.size	u32	optional
 response	PUT /studio-spec-graph/v1/findings/{}/label	label	Value	always
+response	PUT /studio-spec-graph/v1/profile	answer	Value	always
 response	PUT /studio-spec-graph/v1/project	project	Value	always
 response	PUT /studio-spec-graph/v1/project	project_id	String	always
 response	PUT /studio-spec-graph/v1/project	registered	bool	always
@@ -10032,6 +10037,7 @@ route	GET /studio-spec-graph/v1/graph/ontology
 route	GET /studio-spec-graph/v1/graph/overview
 route	GET /studio-spec-graph/v1/graph/subgraph
 route	GET /studio-spec-graph/v1/metrics
+route	GET /studio-spec-graph/v1/profile
 route	GET /studio-spec-graph/v1/project
 route	GET /studio-spec-graph/v1/reviews
 route	GET /studio-spec-graph/v1/runs
@@ -10244,6 +10250,7 @@ route	POST /studio-session/v1/sessions
 route	POST /studio-spec-graph/v1/checks
 route	POST /studio-spec-graph/v1/findings/{}/decision
 route	POST /studio-spec-graph/v1/graph/search
+route	POST /studio-spec-graph/v1/profile/infer
 route	POST /studio-spec-graph/v1/reviews
 route	POST /studio-spec-graph/v1/runs
 route	POST /studio-spec-graph/v1/runs/{}/cancel
@@ -10327,6 +10334,7 @@ route	PUT /studio-reports/v1/reports/{}/plan/units
 route	PUT /studio-reports/v1/reports/{}/schedule
 route	PUT /studio-reports/v1/reports/{}/source
 route	PUT /studio-spec-graph/v1/findings/{}/label
+route	PUT /studio-spec-graph/v1/profile
 route	PUT /studio-spec-graph/v1/project
 route	PUT /studio-usage/v1/budgets
 route	PUT /studio-usage/v1/prices
