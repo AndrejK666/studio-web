@@ -539,8 +539,33 @@ if [ -n "${OPENAI_API_KEY:-}" ] || [ -n "${STUDIO_CODEX_MODEL:-}" ]; then
   CODEX_CFG="${HOME:-/root}/.codex/config.toml"
   mkdir -p "$(dirname "$CODEX_CFG")"
   if ! grep -qE '^[[:space:]]*model[[:space:]]*=' "$CODEX_CFG" 2>/dev/null; then
-    printf 'model = "%s"\n' "${STUDIO_CODEX_MODEL:-gpt-5.3-codex}" >> "$CODEX_CFG"
-    echo "[entrypoint] codex: default model ${STUDIO_CODEX_MODEL:-gpt-5.3-codex}"
+    # Codex on another provider than OpenAI (studio-session sets
+    # STUDIO_CODEX_PROVIDER when the member has no OpenAI key but the
+    # deployment's own provider, Token Factory). The Studio proxy has a route
+    # per provider beside OpenAI's, so the provider's address is OpenAI's with
+    # its last segment swapped. Chat completions, not the Responses API: a
+    # LiteLLM gateway serves chat completions for every model it lists, and
+    # the proxy forwards that path. The member's Studio token is the bearer:
+    # @theia/ai-codex hands it to codex as CODEX_API_KEY (STUDIO_LLM_AUTH).
+    # Top-level keys first: TOML puts every key after a [table] header into it.
+    if [ -n "${STUDIO_CODEX_PROVIDER:-}" ] && [ -n "${OPENAI_BASE_URL:-}" ] \
+      && ! grep -qE '^[[:space:]]*model_provider[[:space:]]*=' "$CODEX_CFG" 2>/dev/null; then
+      CODEX_TMP="$(mktemp)"
+      {
+        printf 'model = "%s"\n' "${STUDIO_CODEX_MODEL:-}"
+        printf 'model_provider = "studio"\n'
+        cat "$CODEX_CFG" 2>/dev/null || true
+        printf '\n[model_providers.studio]\n'
+        printf 'name = "%s"\n' "$STUDIO_CODEX_PROVIDER"
+        printf 'base_url = "%s/%s"\n' "${OPENAI_BASE_URL%/*}" "$STUDIO_CODEX_PROVIDER"
+        printf 'env_key = "CODEX_API_KEY"\n'
+        printf 'wire_api = "chat"\n'
+      } > "$CODEX_TMP" && mv "$CODEX_TMP" "$CODEX_CFG"
+      echo "[entrypoint] codex: ${STUDIO_CODEX_PROVIDER} (${STUDIO_CODEX_MODEL:-}) through the Studio proxy"
+    else
+      printf 'model = "%s"\n' "${STUDIO_CODEX_MODEL:-gpt-5.3-codex}" >> "$CODEX_CFG"
+      echo "[entrypoint] codex: default model ${STUDIO_CODEX_MODEL:-gpt-5.3-codex}"
+    fi
   fi
 fi
 

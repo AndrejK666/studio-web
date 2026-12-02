@@ -25,9 +25,21 @@ pub struct ProxySessionModels {
 impl SessionModelNames for ProxySessionModels {
     async fn model_env(&self, ctx: &SecurityContext, workspace_id: Uuid) -> Vec<String> {
         let mut out = Vec::new();
+        // Whether Codex has OpenAI to go to: the member's own key, an AI
+        // connection, or a gateway standing in for OpenAI.
+        let mut openai_reached = false;
+        for provider in self.providers.iter().filter(|p| p.name == "openai") {
+            if let Ok(Some(_)) = self.keys.key_for(ctx, provider, Some(workspace_id)).await {
+                openai_reached = true;
+            }
+        }
         for provider in &self.providers {
             // OpenCode (OpenChamber in the IDE) on the deployment's own
             // provider, when the member keeps a key for it: Token Factory.
+            // Codex too, when nothing takes its calls to OpenAI: it speaks
+            // chat completions to Token Factory on this proxy's route for it
+            // (`STUDIO_CODEX_PROVIDER`, which the session's entrypoint writes
+            // into Codex's config as a model provider).
             if provider.name == "token-factory" {
                 if let (Some(model), Ok(Some(_))) = (
                     provider.chat_model.as_deref(),
@@ -35,6 +47,10 @@ impl SessionModelNames for ProxySessionModels {
                 ) {
                     out.push("STUDIO_OPENCODE_PROVIDER=token-factory".to_owned());
                     out.push(format!("STUDIO_OPENCODE_MODEL={model}"));
+                    if !openai_reached {
+                        out.push("STUDIO_CODEX_PROVIDER=token-factory".to_owned());
+                        out.push(format!("STUDIO_CODEX_MODEL={model}"));
+                    }
                 }
                 continue;
             }
@@ -122,5 +138,90 @@ mod tests {
             "OpenAI is reached directly: Codex keeps its own model"
         );
         assert!(!env.iter().any(|v| v.ends_with("=k")), "no key");
+    }
+
+    /// Keys for the providers named, none for the rest.
+    struct KeysFor(&'static [&'static str]);
+
+    #[async_trait]
+    impl KeySource for KeysFor {
+        async fn key_for(
+            &self,
+            _ctx: &SecurityContext,
+            provider: &ProviderConfig,
+            _workspace: Option<Uuid>,
+        ) -> anyhow::Result<Option<ProviderKey>> {
+            Ok(self
+                .0
+                .contains(&provider.name.as_str())
+                .then(|| ProviderKey::direct("k".into(), crate::usage::port::Payer::Organization)))
+        }
+    }
+
+    fn with_token_factory() -> Vec<ProviderConfig> {
+        let mut providers = default_providers();
+        let mut tf = providers
+            .iter()
+            .find(|p| p.name == "openai")
+            .expect("openai")
+            .clone();
+        tf.name = "token-factory".into();
+        tf.base_url = "https://tf.example.com/v1".into();
+        tf.secret_ref = "token-factory-key".into();
+        tf.chat_model = Some("tf-chat".into());
+        providers.push(tf);
+        providers
+    }
+
+    async fn env_with(keys: &'static [&'static str]) -> Vec<String> {
+        let models = ProxySessionModels {
+            keys: Arc::new(KeysFor(keys)),
+            providers: with_token_factory(),
+        };
+        let ctx = SecurityContext::builder()
+            .subject_id(Uuid::from_u128(0x7A5))
+            .subject_type("user")
+            .subject_tenant_id(Uuid::from_u128(1))
+            .build()
+            .expect("security context");
+        models.model_env(&ctx, Uuid::from_u128(0xD2)).await
+    }
+
+    /// CODEX ON TOKEN FACTORY. A member with a Token Factory key and nothing
+    /// for OpenAI gets Codex on Token Factory (its provider and model), so
+    /// Codex does not call an OpenAI route that has no key behind it.
+    #[tokio::test]
+    async fn codex_goes_to_token_factory_when_openai_has_no_key() {
+        let env = env_with(&["token-factory"]).await;
+        for wanted in [
+            "STUDIO_CODEX_PROVIDER=token-factory",
+            "STUDIO_CODEX_MODEL=tf-chat",
+            "STUDIO_OPENCODE_PROVIDER=token-factory",
+        ] {
+            assert!(env.iter().any(|v| v == wanted), "missing {wanted}: {env:?}");
+        }
+        assert!(!env.iter().any(|v| v.ends_with("=k")), "no key");
+    }
+
+    /// A member who keeps an OpenAI key keeps Codex on OpenAI; Claude Code's
+    /// variables are not touched either way.
+    #[tokio::test]
+    async fn an_openai_key_keeps_codex_on_openai() {
+        let env = env_with(&["token-factory", "openai"]).await;
+        assert!(
+            !env.iter().any(|v| v.starts_with("STUDIO_CODEX_")),
+            "{env:?}"
+        );
+        assert!(
+            env.iter()
+                .any(|v| v == "STUDIO_OPENCODE_PROVIDER=token-factory")
+        );
+        assert!(!env.iter().any(|v| v.starts_with("ANTHROPIC_")), "{env:?}");
+
+        let none = env_with(&["openai"]).await;
+        assert!(
+            !none.iter().any(|v| v.starts_with("STUDIO_CODEX_")),
+            "{none:?}"
+        );
     }
 }
