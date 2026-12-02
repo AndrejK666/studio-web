@@ -475,13 +475,20 @@ impl TaskHandler for DeployTask {
                 .await;
                 Vec::new()
             }
+            // An environment with no database prepares none, so the
+            // configuration is only read to say what a missing secret is.
+            Err(e) if payload.database == DatabaseMode::Off => {
+                warn!(error = %format!("{e:#}"), "studio-environments: the chart's database configuration could not be read");
+                Vec::new()
+            }
             Err(e) => {
                 return TaskOutcome::Failed(format!("the chart's database configuration: {e:#}"));
             }
         };
         // The product's database comes with it (`DatabaseMode`): whatever
         // its gears keep, in its namespace, before the release that reads it.
-        if payload.database != DatabaseMode::Shared {
+        // An environment with no database (`Off`) prepares none.
+        if !matches!(payload.database, DatabaseMode::Shared | DatabaseMode::Off) {
             let image = payload
                 .database_image
                 .clone()

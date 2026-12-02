@@ -41,6 +41,9 @@ pub enum DatabaseMode {
     /// The product's own, as `None`; kept as environments recorded it before
     /// the database followed the product.
     Namespace,
+    /// No database at all: a product with its own build (ADR-0054 §7), or
+    /// one whose database lives elsewhere. Studio prepares no Postgres.
+    Off,
 }
 
 /// What runs an environment's products.
@@ -617,6 +620,12 @@ fn check_research(
         return Err(invalid(
             "database",
             "Constructor Research has no shared database server: choose none, or the product's own",
+        ));
+    }
+    if input.database == DatabaseMode::Off {
+        return Err(invalid(
+            "database",
+            "a Research application brings the Postgres its gears keep: choose the product's own",
         ));
     }
     Ok(Some(ResearchTarget {

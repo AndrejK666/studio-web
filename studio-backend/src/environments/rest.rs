@@ -130,7 +130,7 @@ pub struct EnvironmentDto {
     #[schema(value_type = Option<String>)]
     pub registry_connection_id: Option<Uuid>,
     pub namespace_pattern: String,
-    /// `none` | `shared` | `namespace`.
+    /// `none` | `shared` | `namespace` | `off` (no database).
     pub database: String,
     /// The image of a `namespace` database; absent for the default.
     pub database_image: Option<String>,
@@ -225,6 +225,7 @@ fn database_str(d: DatabaseMode) -> &'static str {
         DatabaseMode::None => "none",
         DatabaseMode::Shared => "shared",
         DatabaseMode::Namespace => "namespace",
+        DatabaseMode::Off => "off",
     }
 }
 
@@ -588,7 +589,8 @@ pub struct EnvironmentRequest {
     #[serde(default)]
     pub namespace_pattern: Option<String>,
     /// `none` (default) | `shared` | `namespace`: a Postgres of the
-    /// product's own in the project's namespace (ADR-0048 §7).
+    /// product's own in the project's namespace (ADR-0048 §7); `off`: no
+    /// database at all.
     #[serde(default)]
     pub database: Option<String>,
     /// The image of a `namespace` database; default `pgvector/pgvector:pg18`.
@@ -651,10 +653,11 @@ fn env_input(r: EnvironmentRequest) -> Result<EnvironmentInput, CanonicalError> 
         None | Some("" | "none") => DatabaseMode::None,
         Some("shared") => DatabaseMode::Shared,
         Some("namespace") => DatabaseMode::Namespace,
+        Some("off") => DatabaseMode::Off,
         Some(other) => {
             return Err(StudioEnvironmentsError::invalid_argument()
                 .with_constraint(format!(
-                    "database is none, shared or namespace, not '{other}'"
+                    "database is none, shared, namespace or off, not '{other}'"
                 ))
                 .create());
         }
