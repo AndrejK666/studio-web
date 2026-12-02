@@ -419,6 +419,13 @@ backend:
     resources: {}
     #   requests: { cpu: "6", memory: 12Gi }
     #   limits: { cpu: "8", memory: 14Gi }
+  # The whole Studio only in Construct Browser (STUDIO_REQUIRES_CONSTRUCT, in
+  # the backend and frontend Deployments): a browser without `Construct/` in
+  # its User-Agent gets "Open Studio in Construct Browser" (403) for the
+  # portal and 403 DEVICE_NOT_TRUSTED from the API; non-browser clients pass.
+  # Implies sessions.requireConstructBrowser. Off by default; demo-grade, a
+  # User-Agent is spoofable (docs/glasshouse/construct-browser.md).
+  requireConstructBrowser: false
   sessions:
     enabled: false
     # Open an IDE only from Construct Browser, which adds `Construct/<version>`

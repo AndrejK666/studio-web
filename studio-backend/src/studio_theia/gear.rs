@@ -124,7 +124,7 @@ impl RestApiCapability for StudioTheiaGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(crate::studio_session::device::gate_api(router));
         }
         let path = self
             .ingress_path
@@ -136,8 +136,8 @@ impl RestApiCapability for StudioTheiaGear {
         let client: Option<Arc<dyn TheiaControlClientV1>> = service
             .clone()
             .map(|s| Arc::new(TheiaControlLocalClient::new(s)) as Arc<dyn TheiaControlClientV1>);
-        Ok(rest::register_routes(
-            router, openapi, &path, service, client,
+        Ok(crate::studio_session::device::gate_api(
+            rest::register_routes(router, openapi, &path, service, client),
         ))
     }
 }

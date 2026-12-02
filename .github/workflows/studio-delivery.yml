@@ -378,6 +378,9 @@ jobs:
       # review, invisible in a rendered chart and invisible from outside the
       # cluster (TLS terminates at Cloudflare, which compresses on its own).
       - run: bash scripts/check-portal-nginx.sh
+      # The Construct Browser gate (STUDIO_REQUIRES_CONSTRUCT) renders to
+      # nothing when off and gates only the portal's page when on.
+      - run: bash scripts/check-construct-gate.sh
       # The documents' contract: every spec declares its type, every cited
       # `cpt-` id is defined once, every link resolves and every document is
       # in the index. Here rather than in a job of its own because a runner

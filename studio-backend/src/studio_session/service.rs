@@ -767,9 +767,11 @@ impl SessionService {
         ]
     }
 
-    /// Whether an IDE opens only from Construct Browser (`device.rs`).
+    /// Whether an IDE opens only from Construct Browser (`device.rs`): this
+    /// gear's own setting, or the installation-wide `STUDIO_REQUIRES_CONSTRUCT`,
+    /// which implies it.
     pub fn requires_construct_browser(&self) -> bool {
-        self.cfg.require_construct_browser
+        self.cfg.require_construct_browser || super::device::requires_construct_everywhere()
     }
 
     /// The URL the portal opens for a session, from its driver address.
