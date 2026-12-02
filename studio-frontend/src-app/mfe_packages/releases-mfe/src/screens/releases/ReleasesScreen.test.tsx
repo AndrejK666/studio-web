@@ -1282,3 +1282,122 @@ describe('ReleasesScreen › Build in an environment', () => {
     expect(cell.textContent).toContain('feature/form');
   });
 });
+
+describe('ReleasesScreen › Environment of a project with its own build', () => {
+  const image = { app: 'web', name: 'shop', dockerfile: 'Dockerfile' };
+  /** Studio's default chart runs the one image: it needs an address. */
+  const defaultChart = { kind: 'own', images: [image], chart: null, web: { port: 8080 } };
+  /** The repository's own chart: its settings as key/value rows. */
+  const repoChart = { kind: 'own', images: [image], chart: 'deploy/chart' };
+  const openEnvironment = async (env: string) => {
+    window.history.replaceState(null, '', `/?rel.stage=environment&rel.env=${env}`);
+    render(<ReleasesScreen bridge={null} />);
+    return el('[data-environment-chosen] [data-own-environment-settings]');
+  };
+  /** Waits for the settings' Deploy to be enabled. */
+  const deployButton = (settings: HTMLElement) =>
+    waitFor(() => {
+      const b = settings.querySelector('[data-own-deploy-run]') as HTMLButtonElement;
+      if (b.disabled) throw new Error('not yet');
+      return b;
+    });
+
+  beforeEach(() => {
+    scope.project = 'p1';
+    window.history.replaceState(null, '', '/');
+    setUp();
+  });
+  afterEach(() => {
+    vi.clearAllMocks();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('shows no profiles at all, and hides the profile check the path asks for', async () => {
+    const steps = readyPath().steps;
+    setUp({
+      path: readyPath({
+        steps: [
+          ...steps.filter((s) => s.id !== 'environment' && s.id !== 'running'),
+          {
+            id: 'environment',
+            state: 'blocked',
+            reason: '1 thing is missing before a deploy to prod.',
+            environment_id: 'e-prod',
+            checklist: [{ code: 'PROFILE_BOUND', text: 'A profile of the product is bound to prod.', done: false }],
+            action: { kind: 'bind_profile', label: 'Bind a profile', environment_id: 'e-prod' },
+          },
+          steps.find((s) => s.id === 'running')!,
+        ],
+      }),
+    });
+    service.projectBuild = read('projectBuild', defaultChart);
+    const settings = await openEnvironment('e-prod');
+    const stage = document.querySelector('[data-stage-panel="environment"]') as HTMLElement;
+    expect(stage.querySelector('[data-project-own-environments]')).toBeNull();
+    expect(stage.querySelector('[data-environment-config]')).toBeNull();
+    expect(stage.querySelector('[data-ladder-detail]')).toBeNull();
+    expect(stage.querySelector('[data-check="PROFILE_BOUND"]')).toBeNull();
+    expect(stage.querySelector('[data-path-action="bind_profile"]')).toBeNull();
+    expect(stage.textContent).not.toMatch(/profile/i);
+    // No previews: prod allows none.
+    expect(stage.querySelector('[data-environment-previews]')).toBeNull();
+    // The table stays.
+    expect(stage.querySelector('[data-environments-grid]')).toBeTruthy();
+    expect(settings.querySelector('[data-own-secrets]')?.textContent).toContain('own_secrets');
+  });
+
+  it('saves the address into the binding values, binding the environment by itself', async () => {
+    service.projectBuild = read('projectBuild', defaultChart);
+    const settings = await openEnvironment('e-prod');
+    const deploy = settings.querySelector('[data-own-deploy-run]') as HTMLButtonElement;
+    // The default chart needs an address before anything is deployed.
+    expect(deploy.disabled).toBe(true);
+    expect(settings.querySelector('[data-own-deploy-why]')?.textContent).toBe('own_address_first');
+    fireEvent.change(settings.querySelector('[data-own-address-input]') as HTMLInputElement, {
+      target: { value: 'https://Shop.Example.org/' },
+    });
+    fireEvent.click(settings.querySelector('[data-own-address-save]') as HTMLElement);
+    await waitFor(() => expect(calls.some((c) => c.name === 'saveBindings')).toBe(true));
+    expect(calls.find((c) => c.name === 'saveBindings')?.body).toEqual({
+      items: [
+        { profile: 'prod', environment_id: 'e-dev' },
+        { profile: 'prod', environment_id: 'e-prod', values: { host: 'shop.example.org' } },
+      ],
+    });
+  });
+
+  it('a deploy to an environment nothing is bound to binds it first', async () => {
+    service.projectBuild = read('projectBuild', repoChart);
+    const settings = await openEnvironment('e-prod');
+    // A repository chart: its own settings, no address required.
+    expect(settings.querySelector('[data-own-values]')).toBeTruthy();
+    expect(settings.querySelector('[data-own-address]')).toBeNull();
+    fireEvent.click(await deployButton(settings));
+    await waitFor(() => expect(calls.some((c) => c.name === 'createDeployment')).toBe(true));
+    const order = calls.filter((c) => c.name === 'saveBindings' || c.name === 'createDeployment').map((c) => c.name);
+    expect(order).toEqual(['saveBindings', 'createDeployment']);
+    expect(calls.find((c) => c.name === 'saveBindings')?.body).toEqual({
+      items: [
+        { profile: 'prod', environment_id: 'e-dev' },
+        { profile: 'prod', environment_id: 'e-prod' },
+      ],
+    });
+    expect(calls.find((c) => c.name === 'createDeployment')?.body).toEqual({ environment_id: 'e-prod', build: 'studio-2' });
+  });
+
+  it('deploys to a bound environment without binding again', async () => {
+    service.projectBuild = read('projectBuild', repoChart);
+    const settings = await openEnvironment('e-dev');
+    fireEvent.click(await deployButton(settings));
+    await waitFor(() => expect(calls.some((c) => c.name === 'createDeployment')).toBe(true));
+    expect(calls.some((c) => c.name === 'saveBindings')).toBe(false);
+  });
+
+  it('a project on gears keeps its profiles', async () => {
+    window.history.replaceState(null, '', '/?rel.stage=environment&rel.env=e-dev');
+    render(<ReleasesScreen bridge={null} />);
+    expect(await el('[data-project-own-environments]')).toBeTruthy();
+    expect(await el('[data-environment-chosen="dev"] [data-environment-config="dev"]')).toBeTruthy();
+    expect(document.querySelector('[data-own-environment-settings]')).toBeNull();
+  });
+});

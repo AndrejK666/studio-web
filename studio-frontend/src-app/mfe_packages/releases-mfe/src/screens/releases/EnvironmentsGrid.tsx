@@ -63,6 +63,8 @@ interface EnvironmentCells {
   selected: string | null;
   blocked: string | null;
   onSelect: (environment: string) => void;
+  /** A project with its own build: plain words, no "images". */
+  own: boolean;
   /** The build whose images are chosen, for the fit's words. */
   build: string | null;
 }
@@ -153,7 +155,7 @@ const FitCell: React.FC<{ item: EnvironmentRow }> = ({ item }) => {
 const LastDeployCell: React.FC<{ item: EnvironmentRow }> = ({ item }) => <When iso={item.step.latest?.requested_at} />;
 
 const ChooseCell: React.FC<{ item: EnvironmentRow }> = ({ item }) => {
-  const { t, selected, blocked, onSelect } = useEnvironmentCells();
+  const { t, selected, blocked, onSelect, own } = useEnvironmentCells();
   const chosen = selected === item.id;
   return (
     <Button
@@ -161,7 +163,7 @@ const ChooseCell: React.FC<{ item: EnvironmentRow }> = ({ item }) => {
       variant={chosen ? 'default' : 'outline'}
       aria-pressed={chosen}
       disabled={!!blocked}
-      title={blocked ?? t('choose_environment_title')}
+      title={blocked ?? t(own ? 'own_choose_title' : 'choose_environment_title')}
       onClick={(e) => {
         e.stopPropagation();
         onSelect(item.id);
@@ -239,6 +241,7 @@ export function EnvironmentsGrid({
   selected,
   blocked,
   build,
+  own = false,
   onSelect,
 }: {
   rows: EnvironmentRow[];
@@ -247,6 +250,8 @@ export function EnvironmentsGrid({
   /** Why nothing can be deployed yet (no product): Choose waits, saying so. */
   blocked: string | null;
   build: string | null;
+  /** A project with its own build: the words say "build", not "images". */
+  own?: boolean;
   onSelect: (environment: string) => void;
 }) {
   const { t } = useReleases();
@@ -267,11 +272,11 @@ export function EnvironmentsGrid({
       { id: 'target', label: t('col_target'), component: TargetColumnCell, width: 220 },
       { id: 'status', label: t('col_status'), component: StatusCell, width: 190 },
       { id: 'runs', label: t('col_runs'), component: RunsCell, width: 140 },
-      { id: 'fits', label: t('col_fits'), component: FitCell, width: 190 },
+      { id: 'fits', label: t(own ? 'own_col_fits' : 'col_fits'), component: FitCell, width: 190 },
       { id: 'last_deploy', label: t('col_last_deploy'), component: LastDeployCell, width: 110 },
       { id: 'choose', label: '', component: ChooseCell, width: 100 },
     ],
-    [t]
+    [t, own]
   );
   const filters = useMemo(
     () => [
@@ -286,16 +291,16 @@ export function EnvironmentsGrid({
       }),
       filterTagGroup({
         id: 'fits',
-        label: t('col_fits'),
+        label: t(own ? 'own_col_fits' : 'col_fits'),
         mode: 'radio',
-        options: [{ value: 'yes', label: t('filter_fits') }],
+        options: [{ value: 'yes', label: t(own ? 'own_filter_fits' : 'filter_fits') }],
       }),
     ],
-    [t]
+    [t, own]
   );
   const cells = useMemo<EnvironmentCells>(
-    () => ({ t, names, selected, blocked, onSelect, build }),
-    [t, names, selected, blocked, onSelect, build]
+    () => ({ t, names, selected, blocked, onSelect, build, own }),
+    [t, names, selected, blocked, onSelect, build, own]
   );
   const click = useCallback((row: EnvironmentRow) => !blocked && onSelect(row.id), [blocked, onSelect]);
   return (

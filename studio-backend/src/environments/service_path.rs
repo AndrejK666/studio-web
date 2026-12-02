@@ -193,7 +193,9 @@ impl EnvironmentService {
             .iter()
             .filter(|(e, _)| research_kit || e.kind != EnvironmentKind::Research)
             .map(|(env, _namespace)| PathEnvironment {
-                bound: targets.bindings.iter().any(|b| b.environment_id == env.id),
+                // An own build has one profile (`profile_for`'s default),
+                // bound by itself on the first deploy: nothing to bind first.
+                bound: own_build || targets.bindings.iter().any(|b| b.environment_id == env.id),
                 env: env.clone(),
                 missing_secrets: Vec::new(),
             })
