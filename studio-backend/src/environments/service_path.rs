@@ -109,7 +109,18 @@ impl EnvironmentService {
         // A gear reading as itself (the project's status) has no Research
         // sign-in of its own: whoever deploys brings theirs.
         let as_gear = ctx.subject_type() == Some("service");
+        // A project with its own build (vendor code, ADR-0054 §7) has no
+        // product on gears to compose and nothing Research builds: its
+        // repository is the product, built in the environment's cluster.
+        // What only a product on gears needs is not read for it, so a read it
+        // does not need cannot take its whole path away: the project's status
+        // reads this path as a gear for the Overview's stages, and a refused
+        // read there left the Overview on the CI runs alone (TEST, 2026-12-02).
+        let own_build = targets.own_build;
         let research = async {
+            if own_build {
+                return Ok::<_, Refusal>((false, None));
+            }
             let research_kit = self.research_kit_applies(ctx, project).await?;
             let research = if research_kit && !as_gear {
                 Some(self.research_sign_in(ctx, org, project).await)
@@ -128,6 +139,10 @@ impl EnvironmentService {
             }
         };
         let product_revision = async {
+            // An own build's product is its repository (`Some(0)` below).
+            if own_build {
+                return Ok::<_, Refusal>(None);
+            }
             match self.hub.get::<dyn crate::product::port::ProjectProducts>() {
                 Ok(products) => {
                     let latest = products
@@ -176,10 +191,6 @@ impl EnvironmentService {
         let (research, builds, product_revision, deployments, record, ci) =
             tokio::join!(research, builds, product_revision, deployments, record, ci);
         let (research_kit, research) = research?;
-        // A project with its own build (vendor code, ADR-0054 §7) has no
-        // product on gears to compose and nothing Research builds: its
-        // repository is the product, built in the environment's cluster.
-        let own_build = targets.own_build;
         let research_kit = research_kit && !own_build;
         let research = research.filter(|_| research_kit);
         let builds = self.reconcile_research_builds(org, project, builds?).await;
