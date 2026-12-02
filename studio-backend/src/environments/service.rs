@@ -1948,7 +1948,10 @@ impl EnvironmentService {
             // says `own`).
             values: {
                 let own = list.build.is_some();
-                let mut here = list.items.into_iter().filter(|b| b.environment_id == env.id);
+                let mut here = list
+                    .items
+                    .into_iter()
+                    .filter(|b| b.environment_id == env.id);
                 let exact: Vec<_> = here.by_ref().collect();
                 exact
                     .iter()
