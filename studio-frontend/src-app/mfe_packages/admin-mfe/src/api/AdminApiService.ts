@@ -120,10 +120,6 @@ export class AdminApiService extends BaseApiService {
     return this.rest.mutation<unknown, { name: string }>('PATCH', `/account-management/v1/tenants/${e(tenantId)}`);
   }
 
-  deleteTenant(tenantId: string) {
-    return this.rest.mutation<void, void>('DELETE', `/account-management/v1/tenants/${e(tenantId)}`);
-  }
-
   requestConversion(tenantId: string) {
     return this.rest.mutation<Conversion, { target_mode: 'managed' | 'self_managed'; comment: string }>(
       'POST',
