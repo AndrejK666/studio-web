@@ -52,12 +52,26 @@ export interface EditorCloneProblem {
   detail: string | null;
 }
 
+/** A project source with its last clone or fetch: done, failed (and why), or not yet. */
+export interface EditorSourceClone extends EditorCloneProblem {
+  state: 'cloned' | 'failed' | 'never';
+}
+
+/**
+ * How far the session is on its way up, for the loader: the workspace (the
+ * Pod placed on a node), its volume attached, the editor booting in it, then
+ * the IDE in the frame opening. `null` before the backend has said.
+ */
+export type EditorLaunchStage = 'workspace' | 'volume' | 'editor' | 'opening';
+
 export interface EditorSessionState {
   phase: EditorSessionPhase;
   failure: EditorSessionFailure | null;
   shown: boolean;
-  /** The project's sources that could not be cloned, as last read. */
-  clones: EditorCloneProblem[];
+  /** The project's sources, each with its last clone, as last read. */
+  clones: EditorSourceClone[];
+  /** Where the launch is, while launching; kept through a failure for what it reached. */
+  stage: EditorLaunchStage | null;
   /**
    * The IDE the session runs and what it can do (ADR-0080 §2), as its launch
    * answered; `null` until then, and for a backend that does not say.
@@ -67,7 +81,14 @@ export interface EditorSessionState {
 
 const SLICE_KEY = 'app/editor-session' as const;
 
-const initialState: EditorSessionState = { phase: 'idle', failure: null, shown: false, clones: [], runtime: null };
+const initialState: EditorSessionState = {
+  phase: 'idle',
+  failure: null,
+  shown: false,
+  clones: [],
+  stage: null,
+  runtime: null,
+};
 
 const {
   slice,
@@ -78,6 +99,7 @@ const {
   editorSessionShown,
   editorSessionClones,
   editorSessionRuntime,
+  editorSessionStage,
 } = createSlice({
   name: SLICE_KEY,
   initialState,
@@ -86,13 +108,17 @@ const {
       state.phase = 'idle';
       state.failure = null;
       state.clones = [];
+      state.stage = null;
       state.runtime = null;
     },
     editorSessionRuntime: (state: EditorSessionState, action: ReducerPayload<EditorRuntime | null>) => {
       state.runtime = action.payload;
     },
-    editorSessionClones: (state: EditorSessionState, action: ReducerPayload<EditorCloneProblem[]>) => {
+    editorSessionClones: (state: EditorSessionState, action: ReducerPayload<EditorSourceClone[]>) => {
       state.clones = action.payload;
+    },
+    editorSessionStage: (state: EditorSessionState, action: ReducerPayload<EditorLaunchStage | null>) => {
+      state.stage = action.payload;
     },
     editorSessionLaunching: (state: EditorSessionState) => {
       state.phase = 'launching';
@@ -121,6 +147,7 @@ export function readEditorSession(app: Pick<FrontXApp, 'store'>): EditorSessionS
 
 export const editorSessionSlice = slice;
 export {
+  editorSessionStage,
   editorSessionReset,
   editorSessionLaunching,
   editorSessionReady,

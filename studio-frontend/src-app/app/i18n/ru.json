@@ -1,5 +1,13 @@
 {
   "editor_session_launching": "Запускаем редактор…",
+  "editor_launch_step_workspace": "Запускаем рабочее пространство",
+  "editor_launch_step_volume": "Подключаем том рабочего пространства",
+  "editor_launch_step_clone": "Клонируем исходники",
+  "editor_launch_step_cloning": "Клонируем {repository} ({index} из {total})",
+  "editor_launch_step_editor": "Запускаем редактор",
+  "editor_launch_step_opening": "Открываем",
+  "editor_clone_cloned": "{repository} склонирован",
+  "editor_clone_waiting": "{repository} ещё не склонирован",
   "editor_session_failed": "Редактор не запустился",
   "editor_session_retry": "Попробовать снова",
   "editor_session_reason_sources": "Не удалось прочитать репозитории проекта или подключения организации.",

@@ -33,7 +33,7 @@ import { APP_CONTEXT_SLICE_KEY } from '@/app/slices/appContextSlice';
 import { APP_SESSION_SLICE_KEY } from '@/app/slices/appSessionSlice';
 import { StudioSessionApiService, type StudioSessionState } from '@/app/api';
 import { resetShellPorts, shellPortsContext } from '@/app/ports/shellPorts';
-import { cloneProblems } from '@/kits/project-git/shell';
+import { sourceClones } from '@/kits/project-git/shell';
 import { frameChannel } from '@/kits/ide/frameBridge';
 import { DARK_THEME_ID } from '@/app/themes/dark';
 import { DEFAULT_THEME_ID } from '@/app/themes/default';
@@ -210,8 +210,8 @@ function harness({ profile = PROFILE as typeof PROFILE | null, projectName = 'We
   resetShellPorts();
   // The ide kit's frame channel, as its `shell.ts` fills the port for an IDE that hears its frame.
   shellPortsContext.fill('ide', 'editor.connect', frameChannel);
-  shellPortsContext.fill('project-git', 'editor.cloneProblems', async (projectId) =>
-    cloneProblems(((await cloneStatus({ projectId }).fetch()) as { items: Parameters<typeof cloneProblems>[0] }).items)
+  shellPortsContext.fill('project-git', 'editor.cloneStatus', async (projectId) =>
+    sourceClones(((await cloneStatus({ projectId }).fetch()) as { items: Parameters<typeof sourceClones>[0] }).items)
   );
   const services = new Map<unknown, unknown>([
     [StudioEventsApiService, events],
@@ -380,10 +380,92 @@ describe('createEditorSession', () => {
     h.tasks.run.mockReturnValue({ fetch: vi.fn().mockResolvedValue(run('running')) });
 
     h.open();
-    await vi.waitFor(() => expect(h.state().clones).toHaveLength(1));
+    await vi.waitFor(() => expect(h.state().clones).toHaveLength(2));
     expect(h.cloneStatus).toHaveBeenCalledWith({ projectId: PROJECT });
-    expect(h.state().clones[0]).toMatchObject({ repository: 'acme/web', cause: 'branch_not_found', detail: 'gone' });
+    expect(h.state().clones[0]).toMatchObject({ repository: 'acme/web', state: 'failed', cause: 'branch_not_found', detail: 'gone' });
+    expect(h.state().clones[1]).toMatchObject({ repository: 'acme/api', state: 'cloned' });
     expect(h.state().phase).toBe('launching');
+  });
+
+  it("shows the launch's steps from the readiness run's phase, then opening once the session is up", async () => {
+    const h = harness();
+    h.launch.mockResolvedValue(session('starting', RUN));
+    h.tasks.run.mockReturnValue({ fetch: vi.fn().mockResolvedValue({ ...run('running'), progress: 'scheduling' }) });
+
+    h.open();
+    await vi.waitFor(() => expect(h.stream.onEvent).not.toBeNull());
+    expect(h.state().stage).toBe('workspace');
+
+    h.stream.onEvent?.(taskEvent(1, 'task.progress', RUN, { state: 'running', phase: 'attaching_volume' }));
+    await vi.waitFor(() => expect(h.state().stage).toBe('volume'));
+    h.stream.onEvent?.(taskEvent(2, 'task.progress', RUN, { state: 'running', phase: 'starting_editor' }));
+    await vi.waitFor(() => expect(h.state().stage).toBe('editor'));
+    // A phase this portal has no step for leaves the step where it was.
+    h.stream.onEvent?.(taskEvent(3, 'task.progress', RUN, { state: 'running', phase: 'something_new' }));
+    expect(h.state().stage).toBe('editor');
+
+    h.stream.onEvent?.(taskEvent(4, 'task.succeeded'));
+    await vi.waitFor(() => expect(h.state().stage).toBe('opening'));
+    // Each new step reads the sources' clone status again.
+    expect(h.cloneStatus.mock.calls.length).toBeGreaterThanOrEqual(4);
+  });
+
+  describe('starting the session ahead of Open IDE', () => {
+    const elsewhere = (h: ReturnType<typeof harness>, projectId = PROJECT): void =>
+      h.editor.sync({ projectId, orgId: ORG, editor: false, ide: true, artifact: null, opens: new Map() });
+
+    it('starts the project session in the background when the project is opened, once per project', async () => {
+      const h = harness();
+      h.launch.mockResolvedValue(session('starting', RUN));
+
+      elsewhere(h);
+      await vi.waitFor(() => expect(h.launch).toHaveBeenCalledTimes(1));
+      expect(h.launch).toHaveBeenCalledWith({
+        workspace_id: PROJECT,
+        repos: expect.any(Array),
+      });
+      // Nothing on screen: the editor is not shown, and its status untouched.
+      expect(h.state().phase).toBe('idle');
+      expect(published()).toEqual([]);
+
+      elsewhere(h);
+      elsewhere(h);
+      await settle();
+      expect(h.launch).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts nothing where the Studio has no editor, or the browser would be refused it', async () => {
+      const h = harness();
+      h.launch.mockResolvedValue(session('starting', RUN));
+      h.editor.sync({ projectId: PROJECT, orgId: ORG, editor: false, ide: false, artifact: null, opens: new Map() });
+      await settle();
+      expect(h.launch).not.toHaveBeenCalled();
+
+      window.__STUDIO_ENV__ = { IDE_REQUIRES_CONSTRUCT: 'true' };
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36');
+      try {
+        elsewhere(h, 'p-other');
+        await settle();
+        expect(h.launch).not.toHaveBeenCalled();
+      } finally {
+        delete window.__STUDIO_ENV__;
+      }
+    });
+
+    it('is silent when the backend refuses it, and Open IDE then launches as always', async () => {
+      const h = harness();
+      const warn = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+      h.launch.mockRejectedValueOnce(new Error('sessions are off'));
+
+      elsewhere(h);
+      await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+      expect(h.state().phase).toBe('idle');
+      warn.mockRestore();
+
+      h.launch.mockResolvedValue(session('running'));
+      h.open();
+      await vi.waitFor(() => expect(h.launch).toHaveBeenCalledTimes(2));
+    });
   });
 
   it('ends failed with the run error when the backend gives up, and stops listening', async () => {
