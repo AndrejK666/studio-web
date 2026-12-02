@@ -1207,9 +1207,13 @@ pub struct DeployImageItem {
 pub struct CreateDeploymentRequest {
     #[schema(value_type = String)]
     pub environment_id: Uuid,
-    /// The `kubernetes` profile the chart was generated for.
+    /// The `kubernetes` profile the chart was generated for; with `build`,
+    /// the build's when absent.
+    #[serde(default)]
     pub profile: String,
-    /// The product id: the Helm release.
+    /// The product id: the Helm release; with `build`, the build's when
+    /// absent.
+    #[serde(default)]
     pub product: String,
     #[serde(default)]
     pub commit: Option<String>,
