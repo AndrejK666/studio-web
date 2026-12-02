@@ -930,10 +930,18 @@ pub enum TokenScopes {
 /// The scopes among `scopes` that reach past pushing and pulling images:
 /// administration, deletion, the repositories themselves.
 pub fn too_broad(scopes: &[String]) -> Vec<String> {
+    // GitHub's classic tokens cannot hold `write:packages` without `repo`:
+    // its token form ticks `repo` with it and will not untick it. A token
+    // that pushes packages therefore always reads as `repo` too, and that
+    // pair is the narrowest push token GHCR takes.
+    let pushes_packages = scopes.iter().any(|s| s.trim() == "write:packages");
     scopes
         .iter()
         .filter(|s| {
             let s = s.trim();
+            if pushes_packages && s == "repo" {
+                return false;
+            }
             s.starts_with("admin:")
                 || s.starts_with("delete:")
                 || matches!(
@@ -1018,11 +1026,17 @@ mod tests {
         .into_iter()
         .map(str::to_owned)
         .collect();
-        assert_eq!(
-            too_broad(&scopes),
-            vec!["admin:org", "delete:packages", "repo"]
-        );
+        assert_eq!(too_broad(&scopes), vec!["admin:org", "delete:packages"]);
         assert!(too_broad(&["write:packages".to_owned(), "read:packages".to_owned()]).is_empty());
+    }
+
+    /// GitHub ticks `repo` with `write:packages` and will not untick it, so
+    /// that pair is GHCR's narrowest push token; `repo` alone still is not.
+    #[test]
+    fn repo_beside_write_packages_is_the_narrowest_ghcr_push_token() {
+        let pair = ["repo".to_owned(), "write:packages".to_owned()];
+        assert!(too_broad(&pair).is_empty());
+        assert_eq!(too_broad(&["repo".to_owned(), "read:packages".to_owned()]), vec!["repo"]);
     }
 
     #[test]
