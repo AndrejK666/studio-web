@@ -775,8 +775,8 @@ request	POST /studio-environments/v1/deployments	lock_hash	String	optional
 request	POST /studio-environments/v1/deployments	preview	{}	optional
 request	POST /studio-environments/v1/deployments	preview.name	String	optional
 request	POST /studio-environments/v1/deployments	preview.ttl_hours	u32	optional
-request	POST /studio-environments/v1/deployments	product	String	required
-request	POST /studio-environments/v1/deployments	profile	String	required
+request	POST /studio-environments/v1/deployments	product	String	optional
+request	POST /studio-environments/v1/deployments	profile	String	optional
 request	POST /studio-environments/v1/deployments	redeploy_of	Uuid	optional
 request	POST /studio-environments/v1/deployments/{}/decisions	action	String	required
 request	POST /studio-environments/v1/deployments/{}/decisions	reason	String	optional
