@@ -373,4 +373,14 @@ inventory::submit! {
         kit: "project-product",
     }
 }
+// Vendor code brings it too: a vendor-code project builds from its own
+// repository (ADR-0054 §7), and the build reads that repository and its files
+// through this gear's `ProjectFiles` port, so the gear runs in Glasshouse,
+// where composing a product from gears (Project product) does not.
+inventory::submit! {
+    crate::composition::KitGear {
+        gear: "studio-product",
+        kit: "vendor-code",
+    }
+}
 inventory::submit! { crate::api_contract::ApiDomain("studio-product") }
