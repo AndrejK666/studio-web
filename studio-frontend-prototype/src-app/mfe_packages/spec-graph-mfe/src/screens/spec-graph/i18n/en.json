@@ -285,5 +285,10 @@
   "profile_nothing": "The repository fits the profile: nothing to propose.",
   "profile_by_language": "What each language brings",
   "profile_other_files": "other files",
-  "profile_language_nothing": "no new finding"
+  "profile_language_nothing": "no new finding",
+  "quality_suggest": "Suggestion",
+  "quality_make_advice": "Make it advice",
+  "quality_make_block": "Let it block again",
+  "quality_set_here": "Lowered for this project.",
+  "quality_reset": "As built"
 }

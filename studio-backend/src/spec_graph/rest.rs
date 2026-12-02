@@ -411,6 +411,14 @@ pub struct SpecGraphProfileRequest {
     pub overrides: Value,
 }
 
+/// A project's rule overrides kept by the service: `{rule, gate}` or `{rule, enabled}`.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct SpecGraphRulesRequest {
+    /// The overrides, as a list; an empty list clears them.
+    pub rules: Value,
+}
+
 /// What to work out from the repository.
 #[derive(Debug)]
 #[toolkit_macros::api_dto(request)]
@@ -952,6 +960,47 @@ async fn put_profile(
     Ok(Json(SpecGraphAnswerDto { answer }))
 }
 
+async fn get_rules(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    Query(q): Query<ProjectQuery>,
+) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
+    let answer = st
+        .client
+        .call(
+            Method::GET,
+            &project_path(project_id, "/rules"),
+            &[],
+            None,
+            &CallHeaders::default(),
+        )
+        .await
+        .map_err(upstream)?;
+    Ok(Json(SpecGraphAnswerDto { answer }))
+}
+
+async fn put_rules(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    Query(q): Query<ProjectQuery>,
+    Json(req): Json<SpecGraphRulesRequest>,
+) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
+    let answer = st
+        .client
+        .call(
+            Method::PUT,
+            &project_path(project_id, "/rules"),
+            &[],
+            Some(&json!({ "rules": req.rules })),
+            &CallHeaders::default(),
+        )
+        .await
+        .map_err(upstream)?;
+    Ok(Json(SpecGraphAnswerDto { answer }))
+}
+
 async fn infer_profile(
     Extension(ctx): Extension<SecurityContext>,
     Extension(st): Extension<Arc<State>>,
@@ -1397,6 +1446,50 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .query_param("project_id", true, "The project")
         .handler(put_profile)
         .json_request::<SpecGraphProfileRequest>(openapi, "The overrides")
+        .json_response_with_schema::<SpecGraphAnswerDto>(
+            openapi,
+            StatusCode::OK,
+            "The overrides kept",
+        )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-spec-graph/v1/rules")
+        .operation_id("studio_spec_graph.get_rules")
+        .summary("A project's spec-graph rule overrides")
+        .description(
+            "The overrides the service keeps for the project ({rule, gate} or {rule, enabled}), \
+         applied after the repository's .spec-quality.json.",
+        )
+        .tag("StudioSpecGraph")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param("project_id", true, "The project")
+        .handler(get_rules)
+        .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The overrides")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::put("/studio-spec-graph/v1/rules")
+        .operation_id("studio_spec_graph.put_rules")
+        .summary("Set a project's spec-graph rule overrides")
+        .description(
+            "Keeps the overrides for the project in the service, for example a rule its labels \
+         show to be mostly wrong made advice. Refused when the registry refuses them (a rule that \
+         rests on a model blocks only once calibrated). An empty list clears them.",
+        )
+        .tag("StudioSpecGraph")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param("project_id", true, "The project")
+        .handler(put_rules)
+        .json_request::<SpecGraphRulesRequest>(openapi, "The overrides")
         .json_response_with_schema::<SpecGraphAnswerDto>(
             openapi,
             StatusCode::OK,

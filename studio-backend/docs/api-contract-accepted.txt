@@ -1407,6 +1407,7 @@ request	PUT /studio-spec-graph/v1/profile	overrides	Value	required
 request	PUT /studio-spec-graph/v1/project	branch	String	optional
 request	PUT /studio-spec-graph/v1/project	scope	String	required
 request	PUT /studio-spec-graph/v1/project	source	String	optional
+request	PUT /studio-spec-graph/v1/rules	rules	Value	required
 request	PUT /studio-usage/v1/budgets	budgets	Vec<{}>	required
 request	PUT /studio-usage/v1/budgets	budgets.monthly	f64	required
 request	PUT /studio-usage/v1/budgets	budgets.tenant_id	String	optional
@@ -6124,6 +6125,7 @@ response	GET /studio-spec-graph/v1/project	repository	String	optional
 response	GET /studio-spec-graph/v1/project	service	Value	always
 response	GET /studio-spec-graph/v1/reviews	items	Vec<Value>	always
 response	GET /studio-spec-graph/v1/reviews	total	u32	always
+response	GET /studio-spec-graph/v1/rules	answer	Value	always
 response	GET /studio-spec-graph/v1/runs	items	Vec<Value>	always
 response	GET /studio-spec-graph/v1/runs	total	u32	always
 response	GET /studio-spec-graph/v1/runs/{}	run	Value	always
@@ -9699,6 +9701,7 @@ response	PUT /studio-spec-graph/v1/project	project_id	String	always
 response	PUT /studio-spec-graph/v1/project	registered	bool	always
 response	PUT /studio-spec-graph/v1/project	repository	String	optional
 response	PUT /studio-spec-graph/v1/project	service	Value	always
+response	PUT /studio-spec-graph/v1/rules	answer	Value	always
 response	PUT /studio-usage/v1/budgets	budgets	Vec<{}>	always
 response	PUT /studio-usage/v1/budgets	budgets.monthly	f64	always
 response	PUT /studio-usage/v1/budgets	budgets.tenant_id	String	optional
@@ -10040,6 +10043,7 @@ route	GET /studio-spec-graph/v1/metrics
 route	GET /studio-spec-graph/v1/profile
 route	GET /studio-spec-graph/v1/project
 route	GET /studio-spec-graph/v1/reviews
+route	GET /studio-spec-graph/v1/rules
 route	GET /studio-spec-graph/v1/runs
 route	GET /studio-spec-graph/v1/runs/{}
 route	GET /studio-spec-mapping/v1/capabilities
@@ -10336,6 +10340,7 @@ route	PUT /studio-reports/v1/reports/{}/source
 route	PUT /studio-spec-graph/v1/findings/{}/label
 route	PUT /studio-spec-graph/v1/profile
 route	PUT /studio-spec-graph/v1/project
+route	PUT /studio-spec-graph/v1/rules
 route	PUT /studio-usage/v1/budgets
 route	PUT /studio-usage/v1/prices
 route	PUT /studio-user/v1/capacity/allocations

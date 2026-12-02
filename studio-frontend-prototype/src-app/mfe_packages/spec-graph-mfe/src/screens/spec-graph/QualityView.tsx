@@ -11,7 +11,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
-import { Badge, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
 import { refusalText } from '@constructor-studio/mfe-shared';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
 import type { Calibration, Metrics } from '../../api/types';
@@ -35,6 +35,10 @@ export interface RuleRow {
   precision: number | null;
   lower: number | null;
   mayBlock: boolean;
+  /** The project lowered it (an override kept by the service). */
+  overridden: boolean;
+  /** Where the labels say the gate is wrong. */
+  suggest: { gate: 'block' | 'advise'; why: string } | null;
 }
 
 /** One row per rule: its findings (`rule (gate)` keys) joined with its calibration. */
@@ -50,6 +54,8 @@ export function ruleRows(m: Metrics, c: Calibration): RuleRow[] {
     precision: null,
     lower: null,
     mayBlock: false,
+    overridden: false,
+    suggest: null,
   });
   for (const [key, n] of Object.entries(m.findings.by_rule)) {
     const hit = /^(.*) \((block|advise)\)$/.exec(key);
@@ -67,6 +73,10 @@ export function ruleRows(m: Metrics, c: Calibration): RuleRow[] {
       precision: k.precision,
       lower: k.precision_lower_95,
       mayBlock: k.may_block,
+      // the findings' own gate (a rule's findings may be advice by context); the registry's without findings
+      gate: row.gate || k.gate || '',
+      overridden: k.overridden_by === 'service',
+      suggest: k.suggest ?? null,
     });
     rows.set(rule, row);
   }
@@ -87,6 +97,8 @@ export const QualityView: React.FC<{ projectId: string; t: Text }> = ({ projectI
   const [error, setError] = useState<string | null>(null);
   // a rule chosen in the table: the graph below keeps only its findings
   const [rule, setRule] = useState<string | null>(null);
+  const [read, setRead] = useState(0);
+  const [saving, setSaving] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     Promise.all([
@@ -98,7 +110,23 @@ export const QualityView: React.FC<{ projectId: string; t: Text }> = ({ projectI
     return () => {
       live = false;
     };
-  }, [api, projectId]);
+  }, [api, projectId, read]);
+
+  // the project's choice for one rule: the suggested gate, or back to the rule as built
+  const choose = async (name: string, gate: 'block' | 'advise' | null) => {
+    if (!data) return;
+    setSaving(name);
+    setError(null);
+    try {
+      const others = (data.c.overrides ?? []).filter((o) => o.rule !== name);
+      await api.setRules(projectId).fetch({ rules: gate ? [...others, { rule: name, gate }] : others });
+      setRead((n) => n + 1);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setSaving(null);
+    }
+  };
 
   if (error) return <p className={styles.error}>{error}</p>;
   if (!data) return <Skeleton className={styles.skeleton} />;
@@ -146,6 +174,7 @@ export const QualityView: React.FC<{ projectId: string; t: Text }> = ({ projectI
                 <th className={styles.num}>{t('quality_labels')}</th>
                 <th className={styles.num}>{t('quality_precision')}</th>
                 <th>{t('quality_may_block')}</th>
+                <th>{t('quality_suggest')}</th>
               </tr>
             </thead>
             <tbody>
@@ -184,6 +213,40 @@ export const QualityView: React.FC<{ projectId: string; t: Text }> = ({ projectI
                       <Badge variant="secondary">✓ {t('quality_yes')}</Badge>
                     ) : (
                       <span className={styles.muted}>{t('quality_not_yet')}</span>
+                    )}
+                  </td>
+                  <td>
+                    {r.suggest && (
+                      <span title={r.suggest.why}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={saving === r.rule}
+                          // back to blocking: drop the project's override (the rule blocks as built)
+                          onClick={() =>
+                            void choose(
+                              r.rule,
+                              r.suggest?.gate === 'block' && r.overridden ? null : (r.suggest?.gate ?? null),
+                            )
+                          }
+                        >
+                          {r.suggest.gate === 'advise' ? t('quality_make_advice') : t('quality_make_block')}
+                        </Button>{' '}
+                        <span className={styles.muted}>{r.suggest.why}</span>
+                      </span>
+                    )}
+                    {!r.suggest && r.overridden && (
+                      <span>
+                        <span className={styles.muted}>{t('quality_set_here')}</span>{' '}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={saving === r.rule}
+                          onClick={() => void choose(r.rule, null)}
+                        >
+                          {t('quality_reset')}
+                        </Button>
+                      </span>
                     )}
                   </td>
                 </tr>

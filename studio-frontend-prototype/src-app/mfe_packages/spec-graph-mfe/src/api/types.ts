@@ -268,11 +268,33 @@ export interface Metrics {
 }
 
 /** Each rule's precision from people's labels, and whether it has earned the right to block. */
+/** A project's rule override kept by the service. */
+export interface RuleOverride {
+  rule: string;
+  gate?: 'block' | 'advise';
+  enabled?: boolean;
+}
+
 export interface Calibration {
   rules: Record<
     string,
-    { real: number; not: number; unsure: number; decided: number; precision: number | null; precision_lower_95: number | null; may_block: boolean }
+    {
+      real: number;
+      not: number;
+      unsure: number;
+      decided: number;
+      precision: number | null;
+      precision_lower_95: number | null;
+      precision_upper_95?: number | null;
+      may_block: boolean;
+      /** The rule's gate now (service 0.1.15+), and who set it when not as built. */
+      gate?: 'block' | 'advise';
+      overridden_by?: string | null;
+      /** Where the labels say the gate is wrong. */
+      suggest?: { gate: 'block' | 'advise'; why: string };
+    }
   >;
-  threshold: { min_labels: number; min_precision_lower: number };
+  threshold: { min_labels: number; min_precision_lower: number; max_precision_upper?: number };
+  overrides?: RuleOverride[];
 }
 

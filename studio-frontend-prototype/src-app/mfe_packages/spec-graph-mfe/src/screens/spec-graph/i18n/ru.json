@@ -285,5 +285,10 @@
   "profile_nothing": "Репозиторий соответствует профилю: предлагать нечего.",
   "profile_by_language": "Что даёт каждый язык",
   "profile_other_files": "прочие файлы",
-  "profile_language_nothing": "новых находок нет"
+  "profile_language_nothing": "новых находок нет",
+  "quality_suggest": "Предложение",
+  "quality_make_advice": "Сделать рекомендацией",
+  "quality_make_block": "Вернуть блокировку",
+  "quality_set_here": "Понижено для проекта.",
+  "quality_reset": "Как задумано"
 }

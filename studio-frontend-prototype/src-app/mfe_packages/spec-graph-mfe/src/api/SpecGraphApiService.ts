@@ -15,6 +15,7 @@ import type {
   SearchHit,
   OpenPullRequest,
   ProfileInference,
+  RuleOverride,
   ProfileView,
   Review,
   ReviewRecord,
@@ -169,6 +170,14 @@ export class SpecGraphApiService extends BaseApiService {
   readonly calibration = this.protocol(RestEndpointProtocol).queryWith<{ answer: Calibration }, { projectId: string }>(
     ({ projectId }) => `${BASE}/calibration?${q({ project_id: projectId })}`
   );
+
+  /** Keep the project's rule overrides in the service (an empty list clears them). */
+  setRules(projectId: string) {
+    return this.protocol(RestEndpointProtocol).mutation<{ answer: unknown }, { rules: RuleOverride[] }>(
+      'PUT',
+      `${BASE}/rules?${q({ project_id: projectId })}`
+    );
+  }
 
   /** The project's profile in force, where each key came from, and the overrides the service keeps. */
   readonly profile = this.protocol(RestEndpointProtocol).queryWith<{ answer: ProfileView }, { projectId: string }>(
