@@ -186,8 +186,7 @@ impl EnvironmentService {
         let product_revision: Option<i64> = product_revision?;
         let deployments = deployments?;
         // A product built before Studio kept its description is one.
-        let product_revision =
-            product_revision.or((own_build || !builds.is_empty()).then_some(0));
+        let product_revision = product_revision.or((own_build || !builds.is_empty()).then_some(0));
 
         let mut environments: Vec<PathEnvironment> = targets
             .environments
