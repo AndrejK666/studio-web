@@ -14,6 +14,8 @@ import type {
   Picture,
   SearchHit,
   OpenPullRequest,
+  ProfileInference,
+  ProfileView,
   Review,
   ReviewRecord,
   Run,
@@ -167,4 +169,25 @@ export class SpecGraphApiService extends BaseApiService {
   readonly calibration = this.protocol(RestEndpointProtocol).queryWith<{ answer: Calibration }, { projectId: string }>(
     ({ projectId }) => `${BASE}/calibration?${q({ project_id: projectId })}`
   );
+
+  /** The project's profile in force, where each key came from, and the overrides the service keeps. */
+  readonly profile = this.protocol(RestEndpointProtocol).queryWith<{ answer: ProfileView }, { projectId: string }>(
+    ({ projectId }) => `${BASE}/profile?${q({ project_id: projectId })}`
+  );
+
+  /** Keep the project's profile overrides in the service (an empty object clears them). */
+  setProfile(projectId: string) {
+    return this.protocol(RestEndpointProtocol).mutation<{ answer: unknown }, { overrides: Record<string, unknown> }>(
+      'PUT',
+      `${BASE}/profile?${q({ project_id: projectId })}`
+    );
+  }
+
+  /** Work the profile out from the repository: a proposal, the evidence, what accepting would change. */
+  inferProfile(projectId: string) {
+    return this.protocol(RestEndpointProtocol).mutation<{ answer: ProfileInference }, { effect?: boolean }>(
+      'POST',
+      `${BASE}/profile/infer?${q({ project_id: projectId })}`
+    );
+  }
 }

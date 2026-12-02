@@ -114,6 +114,7 @@ describe('SpecGraphScreen', () => {
       check: () => ({ fetch: () => Promise.resolve({ revision: 'abc', count: 0, blocking: 0, dismissed: 0, documents: [] }) }),
       setup: () => ({ fetch: setup }),
       startRun: () => ({ fetch: start }),
+      profile: query({ answer: { profile: { preset: 'cf-sdlc', sources: {} }, overrides: {}, errors: [] } }),
     });
     render(<SpecGraphScreen bridge={bridge()} />);
     const chip = await screen.findByText(/^trace_chip /);

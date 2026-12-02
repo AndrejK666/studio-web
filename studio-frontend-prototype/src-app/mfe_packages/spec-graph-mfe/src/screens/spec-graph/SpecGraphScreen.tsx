@@ -31,6 +31,7 @@ import { GraphView } from './GraphView';
 import { OntologyView } from './OntologyView';
 import { QualityView } from './QualityView';
 import { FindingGroup, FindingRow } from './FindingCard';
+import { ProfilePanel } from './ProfilePanel';
 import { PullsView } from './PullsView';
 import styles from './SpecGraphScreen.module.css';
 
@@ -540,6 +541,7 @@ const SetupForm: React.FC<{
               </label>
             ))}
           </fieldset>
+          {editing && <ProfilePanel projectId={projectId} t={t} onChanged={() => setBuildNow(true)} />}
           <p className={styles.muted}>
             {t('setup_scope_preview')} <code>{why ? t(why) : scopeOf(docs)}</code>
           </p>

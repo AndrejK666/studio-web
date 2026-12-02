@@ -48,6 +48,42 @@ export interface SpecGraphProject {
   service: { server?: { version?: string } } | null;
 }
 
+/** A project's profile: how its repository maps onto the model (service 0.1.13+). */
+export interface Profile {
+  preset: string;
+  /** The dotted keys each layer set: `repository` (.spec-quality.json), `service` (the project's). */
+  sources: { repository?: string[]; service?: string[] };
+  [key: string]: unknown;
+}
+
+export interface ProfileView {
+  profile: Profile;
+  overrides: Record<string, unknown>;
+  errors: string[];
+}
+
+export interface ProfileEvidence {
+  key: string;
+  says: string;
+  /** This line is part of the proposal. */
+  proposed: boolean;
+}
+
+export interface ProfileInference extends ProfileView {
+  proposed: Record<string, unknown>;
+  /** The project's overrides with the proposal accepted: what to keep. */
+  accept: Record<string, unknown>;
+  evidence: ProfileEvidence[];
+  effect?: {
+    before: { findings: number; blocking: number };
+    after: { findings: number; blocking: number };
+    /** `rule|gate` -> [before, after], the ones that change. */
+    changes: Record<string, [number, number]>;
+    /** The new findings by the language of the file they stand in (`other` for the rest). */
+    by_language?: Record<string, Record<string, number>>;
+  };
+}
+
 export interface SpecGraphCheck {
   revision: string;
   count: number;
