@@ -453,6 +453,16 @@
   "build_setup_need_dockerfile": "Образ {image}: укажите Dockerfile.",
   "build_setup_arg_no_name": "Образ {image}: у аргумента сборки есть значение, но нет имени.",
   "build_setup_arg_twice": "Образ {image}: аргумент {arg} указан дважды.",
-  "build_setup_need_chart": "Укажите папку чарта в репозитории.",
-  "build_setup_cache_size_bad": "Размер кэша — целое число гибибайт, например 50."
+  "build_setup_cache_size_bad": "Размер кэша — целое число гибибайт, например 50.",
+  "build_setup_chart_placeholder": "пусто: чарт Studio по умолчанию",
+  "build_setup_default_chart": "Чарт Studio по умолчанию (в репозитории чарта нет)",
+  "build_setup_default_chart_line": "Чарт Studio по умолчанию: порт {port}, запись в {paths}",
+  "build_setup_default_chart_one_image": "Чарт по умолчанию запускает один образ: укажите папку чарта или оставьте один образ.",
+  "build_setup_port": "Порт",
+  "build_setup_port_bad": "Порт — число.",
+  "build_setup_health_path": "Путь проверки здоровья",
+  "build_setup_run_as_user": "Пользователь (uid)",
+  "build_setup_user_bad": "Пользователь — числовой uid.",
+  "build_setup_writable_paths": "Пути для записи (через запятую)",
+  "build_setup_read_only_root": "Корень файловой системы только на чтение"
 }

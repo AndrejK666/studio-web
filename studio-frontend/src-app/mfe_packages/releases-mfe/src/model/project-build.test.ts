@@ -81,7 +81,20 @@ describe("project build", () => {
       key: "build_setup_arg_twice",
       params: { image: 2, arg: "A" },
     });
-    expect(buildOf({ ...base, chart: " " }).problem?.key).toBe("build_setup_need_chart");
+    expect(buildOf({ ...base, chart: " ", images: [base.images[0], base.images[0]] }).problem?.key).toBe(
+      "build_setup_default_chart_one_image",
+    );
     expect(buildOf({ ...base, cacheSize: "20Gi" }).problem?.key).toBe("build_setup_cache_size_bad");
+  });
+
+  it("builds with Studio's default chart when no chart is named", () => {
+    const base = formOf(learn);
+    const form = { ...base, chart: "", web: { ...base.web, port: "8080", writablePaths: "/data, /config", runAsUser: "10001", readOnlyRoot: true } };
+    const r = buildOf(form);
+    expect(r.problem).toBeNull();
+    expect(r.build?.chart).toBeNull();
+    expect(r.build?.web).toMatchObject({ port: 8080, writable_paths: ["/data", "/config"], run_as_user: 10001, read_only_root_filesystem: true });
+    expect(formOf(r.build).web.writablePaths).toBe("/data, /config");
+    expect(buildOf({ ...form, web: { ...form.web, port: "http" } }).problem?.key).toBe("build_setup_port_bad");
   });
 });

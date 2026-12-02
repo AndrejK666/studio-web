@@ -4,7 +4,7 @@
  * apart from the React for their tests. The server checks every rule again
  * (names, paths, build args, cache size) and says what it refused. */
 
-import type { OwnBuildImage, ProjectBuild } from "../api/types";
+import type { OwnBuildImage, ProjectBuild, WebApp } from "../api/types";
 
 /** Where a repository usually keeps its own build, offered to fill the form from. */
 export const DEFAULT_BUILD_FILE = "deploy/glasshouse/studio/project-build.json";
@@ -32,10 +32,41 @@ export interface ImageForm {
   kept: KeptImageFields;
 }
 
+/** Studio's default chart as the form edits it (no chart in the repository). */
+export interface WebForm {
+  port: string;
+  healthPath: string;
+  /** Comma-separated: `/data, /config`. */
+  writablePaths: string;
+  runAsUser: string;
+  readOnlyRoot: boolean;
+  /** What of `web` the form does not show (resources, env): saved back. */
+  kept: Omit<WebApp, "port" | "health_path" | "writable_paths" | "run_as_user" | "read_only_root_filesystem">;
+}
+
+export function emptyWeb(): WebForm {
+  return { port: "8080", healthPath: "/", writablePaths: "", runAsUser: "", readOnlyRoot: false, kept: {} };
+}
+
+function webForm(w: WebApp | null | undefined): WebForm {
+  if (!w) return emptyWeb();
+  const { port, health_path, writable_paths, run_as_user, read_only_root_filesystem, ...kept } = w;
+  return {
+    port: port != null ? String(port) : "8080",
+    healthPath: health_path ?? "/",
+    writablePaths: (writable_paths ?? []).join(", "),
+    runAsUser: run_as_user != null ? String(run_as_user) : "",
+    readOnlyRoot: !!read_only_root_filesystem,
+    kept,
+  };
+}
+
 /** The own build as the form edits it. */
 export interface BuildForm {
   images: ImageForm[];
+  /** Blank: Studio's default chart runs the one image ([`WebForm`]). */
   chart: string;
+  web: WebForm;
   cache: boolean;
   /** Whole GiB, as typed. */
   cacheSize: string;
@@ -80,11 +111,12 @@ function imageForm(i: OwnBuildImage): ImageForm {
 /** The form for a build: its own build's fields, or one empty image to start from. */
 export function formOf(b: ProjectBuild | null | undefined): BuildForm {
   if (!b || b.kind !== "own" || !b.images?.length) {
-    return { images: [emptyImage()], chart: "", cache: false, cacheSize: DEFAULT_CACHE_GIB, storageClass: "" };
+    return { images: [emptyImage()], chart: "", web: emptyWeb(), cache: false, cacheSize: DEFAULT_CACHE_GIB, storageClass: "" };
   }
   return {
     images: b.images.map(imageForm),
     chart: b.chart ?? "",
+    web: webForm(b.web),
     cache: !!b.cache,
     cacheSize: b.cache ? gibOf(b.cache.size) || DEFAULT_CACHE_GIB : DEFAULT_CACHE_GIB,
     storageClass: b.cache?.storage_class ?? "",
@@ -121,12 +153,34 @@ export function buildOf(form: BuildForm): { build: ProjectBuild; problem: null }
     });
   }
   const chart = form.chart.trim();
-  if (!chart) return { build: null, problem: { key: "build_setup_need_chart" } };
+  let web: WebApp | null = null;
+  if (!chart) {
+    // Studio's default chart runs exactly one image.
+    if (images.length !== 1) return { build: null, problem: { key: "build_setup_default_chart_one_image" } };
+    const w = form.web;
+    const port = w.port.trim();
+    if (port && !/^\d+$/.test(port)) return { build: null, problem: { key: "build_setup_port_bad" } };
+    const user = w.runAsUser.trim();
+    if (user && !/^\d+$/.test(user)) return { build: null, problem: { key: "build_setup_user_bad" } };
+    const paths = w.writablePaths
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean);
+    web = {
+      ...w.kept,
+      port: port ? Number(port) : null,
+      health_path: w.healthPath.trim() || null,
+      writable_paths: paths.length ? paths : null,
+      run_as_user: user ? Number(user) : null,
+      read_only_root_filesystem: w.readOnlyRoot,
+    };
+  }
   let cache: ProjectBuild["cache"] = null;
   if (form.cache) {
     const gib = form.cacheSize.trim();
     if (!/^\d+$/.test(gib)) return { build: null, problem: { key: "build_setup_cache_size_bad" } };
     cache = { size: `${Number(gib)}Gi`, storage_class: form.storageClass.trim() || null };
   }
-  return { build: { kind: "own", images, chart, cache }, problem: null };
+  const build: ProjectBuild = chart ? { kind: "own", images, chart, cache } : { kind: "own", images, chart: null, web, cache };
+  return { build, problem: null };
 }

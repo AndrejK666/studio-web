@@ -166,7 +166,14 @@ function OwnBuildFacts({ build }: { build: ProjectBuild }) {
       <dl className={styles.facts}>
         <dt>{t('build_setup_chart')}</dt>
         <dd>
-          <code>{build.chart}</code>
+          {build.chart ? (
+            <code>{build.chart}</code>
+          ) : (
+            t('build_setup_default_chart_line', {
+              port: build.web?.port ?? 8080,
+              paths: (build.web?.writable_paths ?? []).join(', ') || '—',
+            })
+          )}
         </dd>
         <dt>{t('build_setup_cache')}</dt>
         <dd>
@@ -298,10 +305,48 @@ function BuildEditor({
         <Field
           label={t('build_setup_chart')}
           value={form.chart}
-          placeholder="deploy/chart"
+          placeholder={t('build_setup_chart_placeholder')}
           onChange={(chart) => onForm({ ...form, chart })}
         />
       </div>
+      {!form.chart.trim() && (
+        <fieldset className={styles.card} data-build-setup-web>
+          <div className={styles.sectionHead}>
+            <b>{t('build_setup_default_chart')}</b>
+          </div>
+          <div className={styles.formRow}>
+            <Field label={t('build_setup_port')} value={form.web.port} placeholder="8080" onChange={(port) => onForm({ ...form, web: { ...form.web, port } })} />
+            <Field
+              label={t('build_setup_health_path')}
+              value={form.web.healthPath}
+              placeholder="/"
+              onChange={(healthPath) => onForm({ ...form, web: { ...form.web, healthPath } })}
+            />
+            <Field
+              label={t('build_setup_run_as_user')}
+              value={form.web.runAsUser}
+              placeholder="10001"
+              onChange={(runAsUser) => onForm({ ...form, web: { ...form.web, runAsUser } })}
+            />
+          </div>
+          <div className={styles.formRow}>
+            <Field
+              label={t('build_setup_writable_paths')}
+              value={form.web.writablePaths}
+              placeholder="/data, /config"
+              onChange={(writablePaths) => onForm({ ...form, web: { ...form.web, writablePaths } })}
+            />
+          </div>
+          <label className={styles.row}>
+            <Checkbox
+              checked={form.web.readOnlyRoot}
+              onCheckedChange={(v) => onForm({ ...form, web: { ...form.web, readOnlyRoot: v === true } })}
+              data-build-setup-readonly
+            />
+            <span>{t('build_setup_read_only_root')}</span>
+          </label>
+        </fieldset>
+      )}
       <label className={styles.row}>
         <Checkbox checked={form.cache} onCheckedChange={(v) => onForm({ ...form, cache: v === true })} data-build-setup-cache />
         <span>{t('build_setup_keep_cache')}</span>

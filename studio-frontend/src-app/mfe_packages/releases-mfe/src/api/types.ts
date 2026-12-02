@@ -837,4 +837,17 @@ export interface ProjectBuild {
   chart?: string | null;
   /** For `own`: BuildKit's state kept on a claim between builds. */
   cache?: { size?: string | null; storage_class?: string | null } | null;
+  /** For `own` with no chart: how Studio's default chart runs the one image. */
+  web?: WebApp | null;
+}
+
+/** Studio's default chart for an own build that names no chart. */
+export interface WebApp {
+  port?: number | null;
+  health_path?: string | null;
+  writable_paths?: string[] | null;
+  run_as_user?: number | null;
+  read_only_root_filesystem?: boolean | null;
+  resources?: unknown;
+  env?: Record<string, string> | null;
 }
