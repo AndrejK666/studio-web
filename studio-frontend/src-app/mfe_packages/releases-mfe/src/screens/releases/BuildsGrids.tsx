@@ -234,6 +234,11 @@ const BuildStatusCell: React.FC<{ item: IdeBuild }> = ({ item: b }) => {
   );
 };
 
+/** A build's id as shown: without the server's `studio-` prefix. */
+export function shownBuildId(id: string): string {
+  return id.startsWith('studio-') ? id.slice('studio-'.length) : id;
+}
+
 const BuildNameCell: React.FC<{ item: IdeBuild }> = ({ item: b }) => {
   const { open } = useBuildCells();
   const isOpen = open === b.id;
@@ -242,7 +247,7 @@ const BuildNameCell: React.FC<{ item: IdeBuild }> = ({ item: b }) => {
       <span className={styles.muted} aria-hidden="true">
         {isOpen ? '▾' : '▸'}{' '}
       </span>
-      <code>{b.buildId}</code>{' '}
+      <code title={b.buildId}>{shownBuildId(b.buildId)}</code>{' '}
       {b.product && (
         <span className={styles.muted}>
           {b.product}
@@ -258,7 +263,13 @@ const BuildStagesCell: React.FC<{ item: IdeBuild }> = ({ item: b }) => {
   return <StageLane build={b} lost={isLost(b, now)} />;
 };
 
-const BuildWhereCell: React.FC<{ item: IdeBuild }> = ({ item: b }) => <span>{b.where}</span>;
+const BuildWhereCell: React.FC<{ item: IdeBuild }> = ({ item: b }) => {
+  const { t } = useReleases();
+  // `studio`: a Job in the environment's cluster; the product's name is no place.
+  const key = `where_${b.where}`;
+  const said = t(key);
+  return <span>{said !== key ? said : b.where}</span>;
+};
 
 /** The branch, tag or commit a build took: the one its IDE reported, else the one Studio's build was asked for. */
 const refOf = (b: IdeBuild): string | null => b.branch ?? b.place?.gitRef ?? null;

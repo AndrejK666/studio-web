@@ -495,5 +495,9 @@
   "build_setup_advanced": "Дополнительно",
   "build_setup_advanced_about": "Все настройки: образы, аргументы сборки, чарт, как чарт Studio запускает образ, кеш.",
   "no_build_setup_actions": "Сборка ещё не настроена, поэтому собирать и разворачивать нечего. Задайте собственную сборку в разделе «Build setup».",
-  "action_rebuild": "Собрать заново"
+  "action_rebuild": "Собрать заново",
+  "where_studio": "в кластере",
+  "where_research": "Research",
+  "where_ci": "CI",
+  "where_ide": "IDE"
 }

@@ -464,7 +464,8 @@ function BuildDetails({
 }) {
   const { t, language } = useReleases();
   const cause = b.status === 'failed' ? failureCause(b, now) : null;
-  const place = b.place ? placeLines(b.place) : [];
+  // An own build (the repository's Dockerfile) uses no Gearbox engine.
+  const place = b.place ? placeLines(b.place).filter((l) => !(b.profile === 'own' && l.label === 'Gearbox')) : [];
   const progress = b.where === 'research' ? recordedProgress(b) : null;
   return (
     <div className={styles.stack} data-build-card={b.buildId} data-build-card-status={lost ? 'lost' : b.status}>

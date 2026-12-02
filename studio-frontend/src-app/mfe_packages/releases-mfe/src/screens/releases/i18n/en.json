@@ -486,5 +486,9 @@
   "build_setup_advanced": "Advanced",
   "build_setup_advanced_about": "Every setting: images, build args, the chart, how Studio's chart runs the image, the cache.",
   "no_build_setup_actions": "No build is set up yet, so there is nothing to build or deploy. Set an own build under Build setup.",
-  "action_rebuild": "Build again"
+  "action_rebuild": "Build again",
+  "where_studio": "in the cluster",
+  "where_research": "Research",
+  "where_ci": "CI",
+  "where_ide": "IDE"
 }
