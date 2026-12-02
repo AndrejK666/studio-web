@@ -130,6 +130,9 @@ pub struct Targets {
     pub environments: Vec<(Environment, String)>,
     pub bindings: Vec<Binding>,
     pub secrets: Vec<ConfigSecret>,
+    /// The project builds from its repository's own Dockerfiles and chart
+    /// (ADR-0054 §7), not from a `product.gdl` on gears.
+    pub own_build: bool,
 }
 
 /// A deploy as asked for.
@@ -1431,6 +1434,7 @@ impl EnvironmentService {
             environments,
             bindings: list.items,
             secrets: list.secrets,
+            own_build: list.build.is_some(),
         })
     }
 

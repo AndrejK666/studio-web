@@ -176,11 +176,18 @@ impl EnvironmentService {
         let (research, builds, product_revision, deployments, record, ci) =
             tokio::join!(research, builds, product_revision, deployments, record, ci);
         let (research_kit, research) = research?;
+        // A project with its own build (vendor code, ADR-0054 §7) has no
+        // product on gears to compose and nothing Research builds: its
+        // repository is the product, built in the environment's cluster.
+        let own_build = targets.own_build;
+        let research_kit = research_kit && !own_build;
+        let research = research.filter(|_| research_kit);
         let builds = self.reconcile_research_builds(org, project, builds?).await;
         let product_revision: Option<i64> = product_revision?;
         let deployments = deployments?;
         // A product built before Studio kept its description is one.
-        let product_revision = product_revision.or((!builds.is_empty()).then_some(0));
+        let product_revision =
+            product_revision.or((own_build || !builds.is_empty()).then_some(0));
 
         let mut environments: Vec<PathEnvironment> = targets
             .environments

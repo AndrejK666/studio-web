@@ -53,7 +53,7 @@ import {
   type ReleaseMap,
   type StageId,
 } from '../../model/release-map';
-import { noProduct } from '../../model/environment-targets';
+import { noProduct, targetKindOf } from '../../model/environment-targets';
 import { useReleasesTranslations } from '../../i18n';
 import { DeployDialog } from './DeployDialog';
 import { DeploymentDetail } from './DeploymentDetail';
@@ -258,6 +258,27 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
   const productMissing = noProduct(path);
   const blocked = productMissing ? t('no_product_short') : null;
   const productAction = path?.steps.find((step) => step.id === 'product')?.action;
+  // Without Research (a project with its own build, or no kit) the build runs
+  // in the cluster of the environment the path is about: a Kubernetes one.
+  const clusterTarget =
+    path && !path.research_kit
+      ? (environments.find((e) => e.id === path.environment_id && targetKindOf(e) === 'kubernetes') ??
+        environments.find((e) => targetKindOf(e) === 'kubernetes') ??
+        null)
+      : null;
+  const [starting, setStarting] = useState(false);
+  const buildInCluster = async () => {
+    if (!clusterTarget) return;
+    setStarting(true);
+    try {
+      const started = await api.startBuild(projectId).fetch({ environment_id: clusterTarget.id });
+      changed(t('cluster_build_started', { build: started.build_id, environment: clusterTarget.name }));
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setStarting(false);
+    }
+  };
 
   const steps = useMemo(
     () => (targets ? ladderSteps(targets.environments, deployments, builds) : []),
@@ -438,6 +459,17 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
                     data-research-open
                   >
                     {t('research_run')}
+                  </Button>
+                )}
+                {clusterTarget && (
+                  <Button
+                    size="sm"
+                    disabled={!!blocked || starting}
+                    title={blocked ?? t('cluster_build_title', { environment: clusterTarget.name })}
+                    onClick={() => void buildInCluster()}
+                    data-cluster-build
+                  >
+                    {t('cluster_build', { environment: clusterTarget.name })}
                   </Button>
                 )}
               </StageHead>
