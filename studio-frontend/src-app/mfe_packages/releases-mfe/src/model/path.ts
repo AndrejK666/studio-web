@@ -34,6 +34,7 @@ export function intentOf(a: Pick<PathAction, "kind"> & Partial<PathAction>, depl
       return { kind: "screen", route: ROUTES.product };
     case "build":
     case "open_build":
+    case "set_own_build":
       return { kind: "tab", tab: "build" };
     case "deploy":
     case "retry":

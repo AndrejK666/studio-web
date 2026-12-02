@@ -10,7 +10,8 @@
 
 import { useEffect, useState } from 'react';
 import { Badge, Button, Checkbox, Input } from '@gears-frontx/ui-kit';
-import { isNotFound } from '@constructor-studio/mfe-shared';
+import { isNotFound, useScreenAvailability } from '@constructor-studio/mfe-shared';
+import { ROUTES } from '../../model/path';
 import type { ProjectBuild } from '../../api/types';
 import {
   DEFAULT_BUILD_FILE,
@@ -85,19 +86,22 @@ export function BuildSetup({
   };
 
   const own = isOwnBuild(build);
+  // Building on gears needs the Project product kit; without it (Glasshouse)
+  // a project builds only its repository's own Dockerfile.
+  const gears = useScreenAvailability().route(ROUTES.product);
   return (
     <section className={styles.card} data-build-setup={own ? 'own' : 'gears'}>
       <div className={styles.sectionHead}>
         <span className={styles.groupText}>
           <h3 className={styles.subTitle}>{t('build_setup')}</h3>
-          <Badge variant={own ? 'info' : 'secondary'}>{t(own ? 'build_setup_own' : 'build_setup_gears')}</Badge>
+          <Badge variant={own ? 'info' : 'secondary'}>{t(own ? 'build_setup_own' : gears ? 'build_setup_gears' : 'build_setup_none')}</Badge>
         </span>
         {!form && (
           <span className={styles.row}>
             <Button size="sm" variant="outline" onClick={() => { setError(null); setForm(formOf(build)); }} data-build-setup-edit>
               {t(own ? 'build_setup_edit' : 'build_setup_set_own')}
             </Button>
-            {own && (
+            {own && gears && (
               <Button size="sm" variant="outline" onClick={() => { setError(null); setToGears(true); }} data-build-setup-gears>
                 {t('build_setup_to_gears')}
               </Button>
@@ -106,7 +110,7 @@ export function BuildSetup({
         )}
       </div>
       {readError && <ErrorLine>{readError}</ErrorLine>}
-      {!form && build && (own ? <OwnBuildFacts build={build} /> : <p className={styles.muted}>{t('build_setup_gears_about')}</p>)}
+      {!form && build && (own ? <OwnBuildFacts build={build} /> : <p className={styles.muted}>{t(gears ? 'build_setup_gears_about' : 'build_setup_none_about')}</p>)}
       {!form && own && (
         <p className={styles.muted}>
           {t('build_setup_values_where')}{' '}

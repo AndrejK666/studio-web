@@ -223,7 +223,20 @@ impl EnvironmentService {
                 None => SignInState::None,
             },
         };
-        let delivery = path::project_path(&facts);
+        let mut delivery = path::project_path(&facts);
+        // Without the Project product kit (Glasshouse) nothing is composed
+        // from gears: a project with no build yet sets the repository's own.
+        if !crate::composition::kit_on("project-product")
+            && let Some(step) = delivery
+                .steps
+                .iter_mut()
+                .find(|s| s.id == "product" && s.state != path::StepState::Done)
+        {
+            step.reason = "No build is set up yet: build the repository's own Dockerfile and \
+                           deploy it with its chart or Studio's (Releases › Build setup)."
+                .to_owned();
+            step.action = Some(path::PathAction::new("set_own_build", "Set an own build"));
+        }
         let (product, check) = match &record {
             Some((product, check)) => (Some(product), check.as_ref()),
             None => (None, None),

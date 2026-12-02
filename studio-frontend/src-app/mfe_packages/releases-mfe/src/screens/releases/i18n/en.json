@@ -462,5 +462,8 @@
   "build_setup_run_as_user": "Run as user (uid)",
   "build_setup_user_bad": "The user is a numeric uid.",
   "build_setup_writable_paths": "Writable paths (comma-separated)",
-  "build_setup_read_only_root": "Read-only root filesystem"
+  "build_setup_read_only_root": "Read-only root filesystem",
+  "build_setup_none": "not set up",
+  "build_setup_none_about": "No build is set up yet. Set an own build: Studio builds the repository's Dockerfile in the environment's cluster and deploys it with the repository's chart, or with Studio's own when it has none.",
+  "no_build_setup_actions": "No build is set up yet, so there is nothing to build or deploy. Set an own build under Build setup."
 }
