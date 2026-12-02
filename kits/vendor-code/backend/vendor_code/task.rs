@@ -97,7 +97,12 @@ impl TaskHandler for SnapshotTask {
 
         ctx.progress("reading the connections").await;
         let (src_driver, src_auth, _) = match connectors
-            .driver_and_auth(&ctx.security, p.source.tenant, p.source.connection_id)
+            .driver_and_auth(
+                &crate::org_scope::acting_in_org(&ctx.security, p.source.tenant)
+                    .unwrap_or_else(|_| ctx.security.clone()),
+                p.source.tenant,
+                p.source.connection_id,
+            )
             .await
         {
             Ok(x) => x,
@@ -108,7 +113,12 @@ impl TaskHandler for SnapshotTask {
             }
         };
         let (dst_driver, dst_auth, _) = match connectors
-            .driver_and_auth(&ctx.security, p.target.tenant, p.target.connection_id)
+            .driver_and_auth(
+                &crate::org_scope::acting_in_org(&ctx.security, p.target.tenant)
+                    .unwrap_or_else(|_| ctx.security.clone()),
+                p.target.tenant,
+                p.target.connection_id,
+            )
             .await
         {
             Ok(x) => x,

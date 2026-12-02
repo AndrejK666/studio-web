@@ -171,8 +171,19 @@ async fn publish_snapshot(
         .get()
         .ok_or_else(|| unavailable("connections are not available in this deployment"))?;
     for (field, s) in [("source", &payload.source), ("target", &payload.target)] {
+        // Each side's connection is read in its own organization: credstore
+        // answers an organization's connection token only there, and the
+        // vendor's and the company's are two organizations.
+        // Only an organization the caller is shown to reach.
+        reached(&st, &ctx, Some(s.tenant)).await?;
+        let in_side = crate::org_scope::acting_in_org(&ctx, s.tenant).map_err(|e| {
+            invalid(
+                &format!("{field}.tenant"),
+                format!("the organization cannot be acted in: {e}"),
+            )
+        })?;
         connectors
-            .driver_and_auth(&ctx, s.tenant, s.connection_id)
+            .driver_and_auth(&in_side, s.tenant, s.connection_id)
             .await
             .map_err(|e| {
                 invalid(
