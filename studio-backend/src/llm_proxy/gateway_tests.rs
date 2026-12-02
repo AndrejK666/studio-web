@@ -92,6 +92,7 @@ impl WorkspaceAccess for Everyone {
 fn providers(keys: HashMap<&'static str, ProviderKey>) -> Arc<Providers> {
     Arc::new(Providers {
         client: reqwest::Client::new(),
+        staging_client: None,
         list: default_providers(),
         keys: Arc::new(Keys(keys)),
         access: Arc::new(Everyone),
