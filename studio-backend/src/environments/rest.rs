@@ -467,6 +467,86 @@ pub struct OwnImageDto {
     pub build_secrets: std::collections::BTreeMap<String, String>,
 }
 
+/// An own build proposed from the project's repository (`GET
+/// /project-build/detected`): nothing is saved.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct DetectedBuildDto {
+    /// The build proposed, `kind: own`, ready to save once `required_args`
+    /// have values; absent when the repository has no Dockerfile.
+    pub build: Option<ProjectBuildDto>,
+    /// The build args the proposed Dockerfile needs a value for.
+    pub required_args: Vec<RequiredArgDto>,
+    /// Every Dockerfile found, the proposed one first.
+    pub dockerfiles: Vec<DetectedDockerfileDto>,
+    /// What could not be read or assumed, in words.
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct RequiredArgDto {
+    /// The `ARG`'s name (`SITE_ORIGIN`).
+    pub name: String,
+    /// What the Dockerfile says of it: its error when missing, else a comment.
+    pub comment: Option<String>,
+    /// The Dockerfile refuses to build without it.
+    pub enforced: bool,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct DetectedDockerfileDto {
+    /// From the repository's root.
+    pub path: String,
+    /// Its named stages: what `target` can take.
+    pub stages: Vec<String>,
+    /// The port its last stage exposes.
+    pub port: Option<u32>,
+    /// Its `USER`, as written.
+    pub user: Option<String>,
+    /// That user's numeric uid, when the file says it.
+    pub run_as_user: Option<u32>,
+    /// The path its `HEALTHCHECK` asks for.
+    pub health_path: Option<String>,
+    /// The build args it needs a value for.
+    pub required_args: Vec<RequiredArgDto>,
+}
+
+fn required_arg_dto(a: super::build_detect::RequiredArg) -> RequiredArgDto {
+    RequiredArgDto {
+        name: a.name,
+        comment: a.comment,
+        enforced: a.enforced,
+    }
+}
+
+fn detected_dto(d: super::build_detect::Detected) -> DetectedBuildDto {
+    DetectedBuildDto {
+        build: d.build.map(|b| build_dto(Some(b))),
+        required_args: d.required_args.into_iter().map(required_arg_dto).collect(),
+        dockerfiles: d
+            .dockerfiles
+            .into_iter()
+            .map(|f| DetectedDockerfileDto {
+                path: f.path,
+                stages: f.parsed.stages,
+                port: f.parsed.port,
+                user: f.parsed.user,
+                run_as_user: f.parsed.run_as_user,
+                health_path: f.parsed.health_path,
+                required_args: f
+                    .parsed
+                    .required_args
+                    .into_iter()
+                    .map(required_arg_dto)
+                    .collect(),
+            })
+            .collect(),
+        notes: d.notes,
+    }
+}
+
 fn build_dto(b: Option<super::model::OwnBuild>) -> ProjectBuildDto {
     match b {
         None => ProjectBuildDto {
@@ -1335,6 +1415,19 @@ async fn get_project_build_file(
             .create()
     })?;
     Ok(Json(dto))
+}
+
+async fn get_project_build_detected(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(envs): Extension<Environments>,
+    Query(q): Query<ProjectQuery>,
+) -> ApiResult<JsonBody<DetectedBuildDto>> {
+    let d = envs
+        .0
+        .detect_project_build(&ctx, q.project_id)
+        .await
+        .map_err(problem)?;
+    Ok(Json(detected_dto(d)))
 }
 
 async fn get_project_build_refs(
@@ -2496,6 +2589,31 @@ pub fn register_routes(
         .error_401(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::get("/studio-environments/v1/project-build/detected")
+        .operation_id("studio_environments.get_project_build_detected")
+        .summary("An own build proposed from the project's repository")
+        .description(
+            "For `?project_id=`: the project's repository read from the server's checkout at \
+             its last sync (never the provider) -- its Dockerfiles (`Dockerfile` at the root \
+             first, then one folder down, then under `deploy/`), each read for its exposed \
+             port, user, health check path, stages and the build args it declares without a \
+             default and uses, and a Helm chart folder (`Chart.yaml`) if any, else Studio's \
+             default chart. Answers the build proposed, the args it still needs values for, \
+             every Dockerfile found and notes on what could not be read. Nothing is saved.",
+        )
+        .tag(TAG)
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param_typed("project_id", true, "The project", "string")
+        .handler(get_project_build_detected)
+        .json_response_with_schema::<DetectedBuildDto>(openapi, StatusCode::OK, "The proposal")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     router = OperationBuilder::get("/studio-environments/v1/project-build/refs")

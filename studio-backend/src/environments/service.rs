@@ -1226,6 +1226,95 @@ impl EnvironmentService {
             })
     }
 
+    /// An own build proposed from the project's repository as the server's
+    /// checkout holds it (never the provider): its Dockerfiles found and
+    /// read -- port, user, health check, the build args it needs -- and its
+    /// Helm chart folder, else Studio's default chart. Nothing is saved.
+    pub async fn detect_project_build(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+    ) -> Result<super::build_detect::Detected> {
+        use super::build_detect as detect;
+        self.organization_of_project(ctx, project).await?;
+        let files = self
+            .hub
+            .get::<dyn crate::product::port::ProjectFiles>()
+            .map_err(|_| {
+                Refusal::Unavailable(
+                    "the project's repository is not available in this deployment".into(),
+                )
+            })?;
+        let key = project.to_string();
+        let target = files
+            .repository(ctx, &key)
+            .await
+            .map_err(|e| Refusal::Invalid(format!("{e:#}")))?;
+        // The checkout's file list, when it can be read; else the usual places.
+        let listing = match self
+            .hub
+            .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
+        {
+            Ok(checkouts) => match checkouts.checkout_of(ctx, project, &target.repo).await {
+                Some(c) => c
+                    .files()
+                    .await
+                    .map_err(|e| {
+                        tracing::warn!(%project, error = %format!("{e:#}"), "studio-environments: the checkout's files could not be listed");
+                    })
+                    .ok(),
+                None => None,
+            },
+            Err(_) => None,
+        };
+        let (dockerfiles, charts) = match &listing {
+            Some(paths) => (
+                detect::dockerfile_candidates(paths),
+                detect::chart_candidates(paths),
+            ),
+            None => (
+                detect::PROBED_DOCKERFILES
+                    .iter()
+                    .map(|s| (*s).to_owned())
+                    .collect(),
+                Vec::new(),
+            ),
+        };
+        let mut found = Vec::new();
+        for path in dockerfiles {
+            if found.len() >= detect::MAX_DOCKERFILES {
+                break;
+            }
+            match files.read(ctx, &key, &path).await {
+                Ok(Some(text)) => found.push(detect::DetectedDockerfile {
+                    parsed: detect::parse_dockerfile(&text),
+                    path,
+                }),
+                Ok(None) => {}
+                Err(e) => return Err(Refusal::Invalid(format!("{e:#}"))),
+            }
+        }
+        let chart = match &listing {
+            Some(_) => charts.into_iter().next(),
+            None => {
+                let mut chart = None;
+                for dir in detect::PROBED_CHARTS {
+                    if let Ok(Some(_)) = files.read(ctx, &key, &format!("{dir}/Chart.yaml")).await {
+                        chart = Some((*dir).to_owned());
+                        break;
+                    }
+                }
+                chart
+            }
+        };
+        Ok(detect::propose(
+            &target.repo,
+            found,
+            chart,
+            listing.is_some(),
+        ))
+    }
+
     /// The refs a build of the project can take: its repository's branches
     /// as the server's checkout last fetched them, newest first, and the one
     /// proposed (`build_refs::suggested_ref`). Read from the checkout only;
