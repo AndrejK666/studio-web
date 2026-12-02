@@ -24,6 +24,7 @@ pub mod keys;
 pub mod port;
 pub mod providers;
 pub mod rest;
+pub mod session_models;
 pub mod usage_tap;
 
 // One module per plugin gear: `#[toolkit::gear]` aliases its dependencies at

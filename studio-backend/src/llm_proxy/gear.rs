@@ -106,6 +106,15 @@ impl Gear for LlmProxyGear {
             .collect();
         info!(chat = ?chat, "studio-llm-proxy: providers configured; every call goes out on the caller's key");
 
+        // The model names an IDE session's agents ask for (Token Factory's
+        // allow-list): studio-session asks through its port.
+        ctx.client_hub()
+            .register::<dyn crate::studio_session::sdk::SessionModelNames>(Arc::new(
+                super::session_models::ProxySessionModels {
+                    keys: keys.clone(),
+                    providers: cfg.providers.clone(),
+                },
+            ));
         let providers = Arc::new(Providers {
             client,
             list: cfg.providers.clone(),

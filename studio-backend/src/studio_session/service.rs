@@ -313,8 +313,8 @@ pub struct SessionService {
     hub: RwLock<Option<Arc<toolkit::client_hub::ClientHub>>>,
     /// Whose key a model call goes out on, for the model names a session's
     /// agents ask for ([`SessionService::agent_model_env`]). `None`: the
-    /// provider proxy's own order (`llm_proxy::keys::PeopleKeys`).
-    model_keys: RwLock<Option<Arc<dyn crate::llm_proxy::providers::KeySource>>>,
+    /// [`super::sdk::SessionModelNames`] from the hub.
+    model_names: RwLock<Option<Arc<dyn super::sdk::SessionModelNames>>>,
     /// Wakes the background image keeper (see [`Self::image_keeper`]) for a
     /// refresh pull. Launch requests never pull inline: a registry pull of a
     /// ~1.5 GB image takes minutes and the gateway deadline is 30 s.
@@ -348,7 +348,7 @@ impl SessionService {
             account_management: RwLock::new(None),
             access: RwLock::new(None),
             hub: RwLock::new(None),
-            model_keys: RwLock::new(None),
+            model_names: RwLock::new(None),
             pull_notify: tokio::sync::Notify::new(),
             activity,
         })
@@ -461,12 +461,12 @@ impl SessionService {
         *self.access.write().await = Some(access);
     }
 
-    /// Where a launch reads whose key the session's model calls go out on
-    /// ([`Self::agent_model_env`]). Unset, it is the provider proxy's own
-    /// order, built from the credstore and the hub at launch.
-    #[allow(dead_code)] // the tests' seam; production uses the proxy's order
-    pub async fn set_model_keys(&self, keys: Arc<dyn crate::llm_proxy::providers::KeySource>) {
-        *self.model_keys.write().await = Some(keys);
+    /// Where a launch reads the model names its agents ask for
+    /// ([`Self::agent_model_env`]). Unset, the hub's
+    /// [`super::sdk::SessionModelNames`], if any kit contributes one.
+    #[allow(dead_code)] // the tests' seam; production reads the hub
+    pub async fn set_model_names(&self, names: Arc<dyn super::sdk::SessionModelNames>) {
+        *self.model_names.write().await = Some(names);
     }
 
     /// May this caller reach this workspace?
@@ -598,7 +598,8 @@ impl SessionService {
     /// on a model gateway with an allow-list (Token Factory): Claude Code's
     /// `ANTHROPIC_MODEL` / `ANTHROPIC_SMALL_FAST_MODEL` and aliases for a
     /// gateway speaking Anthropic's API, Codex's `STUDIO_CODEX_MODEL` for one
-    /// speaking OpenAI's (`llm_proxy::gateway::session_model_env`).
+    /// speaking OpenAI's, as the kit that proxies model calls answers them
+    /// ([`super::sdk::SessionModelNames`]).
     ///
     /// Whose key decides it is the launcher's, resolved in the proxy's own
     /// order (profile key, personal, workspace, organization, the platform's
@@ -609,44 +610,19 @@ impl SessionService {
     /// the gateway lets every model through, or nothing answers. Only names
     /// go into the container, never a key.
     async fn agent_model_env(&self, ctx: &SecurityContext, workspace_id: Uuid) -> Vec<String> {
-        use crate::llm_proxy::gateway;
-        let keys = match self.model_keys.read().await.clone() {
-            Some(keys) => keys,
+        let names = match self.model_names.read().await.clone() {
+            Some(names) => names,
             None => {
                 let Some(hub) = self.hub.read().await.clone() else {
                     return Vec::new();
                 };
-                let profile = self.credstore.read().await.clone().map(|c| {
-                    Arc::new(crate::llm_proxy::keys::CredstoreProfile(c))
-                        as Arc<dyn crate::llm_proxy::keys::ProfileKeys>
-                });
-                Arc::new(crate::llm_proxy::keys::PeopleKeys {
-                    profile,
-                    connections: Arc::new(crate::llm_proxy::keys::ConnectorKeys(
-                        crate::connectors::sdk::Connectors::new(hub),
-                    )),
-                }) as Arc<dyn crate::llm_proxy::providers::KeySource>
+                match hub.get::<dyn super::sdk::SessionModelNames>() {
+                    Ok(names) => names,
+                    Err(_) => return Vec::new(),
+                }
             }
         };
-        let mut out = Vec::new();
-        for provider in crate::llm_proxy::providers::default_providers() {
-            let Some(flavour) = gateway::Flavour::parse(&provider.name) else {
-                continue;
-            };
-            match keys.key_for(ctx, &provider, Some(workspace_id)).await {
-                Ok(Some(key)) => {
-                    if let Some(route) = key.route {
-                        out.extend(gateway::session_model_env(flavour, &route.models));
-                    }
-                }
-                Ok(None) => {}
-                Err(error) => tracing::debug!(
-                    provider = %provider.name,
-                    "studio-session: no model names for the session ({error:#})"
-                ),
-            }
-        }
-        out
+        names.model_env(ctx, workspace_id).await
     }
 
     /// Provider keys for the session container, read from credstore under
@@ -2228,33 +2204,18 @@ mod tests {
         }
     }
 
-    /// Keys as the proxy would resolve them: Anthropic's from a gateway with
-    /// an allow-list (Token Factory), OpenAI's straight from OpenAI.
-    struct GatewayKeys;
+    /// The names as the model-proxy kit would answer them for a gateway key.
+    struct GatewayNames;
 
     #[async_trait]
-    impl crate::llm_proxy::providers::KeySource for GatewayKeys {
-        async fn key_for(
-            &self,
-            _ctx: &SecurityContext,
-            provider: &crate::llm_proxy::providers::ProviderConfig,
-            workspace: Option<Uuid>,
-        ) -> anyhow::Result<Option<crate::llm_proxy::providers::ProviderKey>> {
-            assert_eq!(workspace, Some(Uuid::from_u128(0xD2)), "the session's");
-            let payer = crate::usage::port::Payer::Organization;
-            Ok(Some(match provider.name.as_str() {
-                "anthropic" => crate::llm_proxy::providers::ProviderKey {
-                    route: crate::llm_proxy::gateway::route(
-                        "https://tf.example.com/anthropic",
-                        &std::collections::BTreeMap::from([
-                            ("flavour".to_owned(), "anthropic".to_owned()),
-                            ("models".to_owned(), "tf-sonnet,tf-haiku".to_owned()),
-                        ]),
-                    ),
-                    ..crate::llm_proxy::providers::ProviderKey::direct("k".into(), payer)
-                },
-                _ => crate::llm_proxy::providers::ProviderKey::direct("k".into(), payer),
-            }))
+    impl super::super::sdk::SessionModelNames for GatewayNames {
+        async fn model_env(&self, _ctx: &SecurityContext, workspace_id: Uuid) -> Vec<String> {
+            assert_eq!(workspace_id, Uuid::from_u128(0xD2), "the session's");
+            vec![
+                "ANTHROPIC_MODEL=tf-sonnet".into(),
+                "ANTHROPIC_SMALL_FAST_MODEL=tf-haiku".into(),
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL=tf-haiku".into(),
+            ]
         }
     }
 
@@ -2276,7 +2237,7 @@ mod tests {
         service
             .set_workspace_access(Arc::new(Reachable(true)))
             .await;
-        service.set_model_keys(Arc::new(GatewayKeys)).await;
+        service.set_model_names(Arc::new(GatewayNames)).await;
 
         service
             .create(&person(0x7A5), Uuid::from_u128(0xD2), None, None, vec![])

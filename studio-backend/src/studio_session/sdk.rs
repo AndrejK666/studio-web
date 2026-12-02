@@ -102,6 +102,15 @@ impl StudioSessionDiscoveryClientV1 for StudioSessionDiscoveryLocalClient {
     }
 }
 
+/// The model names a session's agents ask for when their calls go out on a
+/// model gateway with an allow-list (Token Factory): `ANTHROPIC_MODEL=…`,
+/// `STUDIO_CODEX_MODEL=…`. Contributed by the kit that proxies model calls;
+/// absent, a session sets none. Only names, never a key.
+#[async_trait]
+pub trait SessionModelNames: Send + Sync {
+    async fn model_env(&self, ctx: &SecurityContext, workspace_id: Uuid) -> Vec<String>;
+}
+
 /// The desktop sessions (ADR-0027 §4–5), for the bridge: a desktop posts its
 /// events, and the portal sends it commands, under the member's own token and
 /// the lease's id — no S2S token exists for a session the backend never
