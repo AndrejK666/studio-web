@@ -21,6 +21,7 @@ import { Presence } from './Presence';
 import { shownLayout, useShellLayout, useSidebarCollapsed } from '@/app/preferences/shellLayout';
 import { useRecordRecentProject } from './sidebar/recentProjects';
 import { ScreenBar, SidebarNav, useNarrowViewport } from './sidebar/SidebarLayout';
+import { useEditorShown } from '@/app/mfe/EditorActions';
 
 export interface LayoutProps {
   children?: React.ReactNode;
@@ -54,13 +55,25 @@ export const Layout: React.FC<LayoutProps> = ({ children }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const openDrawer = useCallback(() => setDrawerOpen(true), []);
-  const toggleRail = useCallback(() => setCollapsed(!collapsed), [collapsed, setCollapsed]);
+  // Over the IDE the sidebar folds to its rail by itself, each time the IDE
+  // opens: the editor wants the width. Unfolding it there lasts while the IDE
+  // stays open and leaves the person's own choice (`collapsed`) as it was.
+  const editor = useEditorShown();
+  const [unfoldedOverEditor, setUnfoldedOverEditor] = useState(false);
+  useEffect(() => {
+    if (!editor) setUnfoldedOverEditor(false);
+  }, [editor]);
+  const folded = editor ? !unfoldedOverEditor : collapsed;
+  const toggleRail = useCallback(
+    () => (editor ? setUnfoldedOverEditor((was) => !was) : setCollapsed(!collapsed)),
+    [editor, collapsed, setCollapsed]
+  );
   // What "Recent projects" lists, kept in either layout.
   useRecordRecentProject();
 
   const sidebar = layout === 'sidebar';
   // Folded to its rail, the sidebar keeps only its icons.
-  const rail = sidebar && collapsed && !narrow;
+  const rail = sidebar && folded && !narrow;
   const inset = sidebar && !narrow && !noOrganization;
 
   return (

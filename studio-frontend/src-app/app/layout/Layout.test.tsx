@@ -34,6 +34,8 @@ vi.mock('@/app/preferences/shellLayout', async (importOriginal) => ({
   useShellLayout: () => [shell.layout, vi.fn()],
   useSidebarCollapsed: () => [shell.collapsed, vi.fn()],
 }));
+const editor = vi.hoisted(() => ({ shown: false }));
+vi.mock('@/app/mfe/EditorActions', () => ({ useEditorShown: () => editor.shown }));
 vi.mock('./sidebar/recentProjects', () => ({ useRecordRecentProject: () => undefined }));
 vi.mock('./sidebar/SidebarLayout', () => ({
   useNarrowViewport: () => shell.narrow,
@@ -59,6 +61,7 @@ describe('Layout', () => {
     shell.layout = 'top';
     shell.collapsed = false;
     shell.narrow = false;
+    editor.shown = false;
   });
 
   it("draws the level's tabs between the top bar and the screen (the name is in the path)", () => {
@@ -122,6 +125,14 @@ describe('Layout', () => {
       expect(screen.getByTestId('sidebar').getAttribute('data-rail')).toBe('true');
       expect(screen.getByTestId('screen-bar')).toBeTruthy();
       expect(screen.queryByTestId('level-tabs')).toBeNull();
+    });
+
+    it('folds to its rail by itself over the IDE, whatever the person chose', () => {
+      shell.layout = 'sidebar';
+      shell.collapsed = false;
+      editor.shown = true;
+      renderLayout();
+      expect(screen.getByTestId('sidebar').getAttribute('data-rail')).toBe('true');
     });
 
     it('is a drawer under 900px, never a rail, its tabs in the drawer', () => {
