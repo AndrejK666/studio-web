@@ -1051,6 +1051,82 @@ pub fn mirror_local_into(dir: &Path, source: &Path, rev: &str) -> anyhow::Result
     })
 }
 
+/// The blobs among `shas` whose content `is_binary` says is binary. One `git
+/// cat-file --batch` for all of them, fed from a thread while this one reads,
+/// so neither pipe fills up. `None` when git could not be run or its answer
+/// could not be read. Blocking.
+pub fn binary_blobs(
+    dir: &Path,
+    shas: &[String],
+    is_binary: &dyn Fn(&[u8]) -> bool,
+) -> Option<std::collections::HashSet<String>> {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let mut found = std::collections::HashSet::new();
+    if shas.is_empty() {
+        return Some(found);
+    }
+    let mut child = local_git(dir)
+        .args(["cat-file", "--batch"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let ask: Vec<String> = shas
+        .iter()
+        .filter(|s| s.chars().all(|c| c.is_ascii_hexdigit()) && !s.is_empty())
+        .cloned()
+        .collect();
+    let asked = ask.len();
+    let writer = std::thread::spawn(move || {
+        for sha in ask {
+            if writeln!(stdin, "{sha}").is_err() {
+                break;
+            }
+        }
+    });
+    let mut out = BufReader::new(child.stdout.take()?);
+    let mut ok = true;
+    let mut header = String::new();
+    let mut body = Vec::new();
+    for _ in 0..asked {
+        header.clear();
+        if out.read_line(&mut header).ok().filter(|n| *n > 0).is_none() {
+            ok = false;
+            break;
+        }
+        // `<sha> <type> <size>`, or `<sha> missing`.
+        let mut fields = header.split_whitespace();
+        let (Some(sha), Some(_kind), Some(size)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let Ok(size) = size.parse::<usize>() else {
+            ok = false;
+            break;
+        };
+        body.clear();
+        body.resize(size + 1, 0);
+        if out.read_exact(&mut body).is_err() {
+            ok = false;
+            break;
+        }
+        if is_binary(&body[..size]) {
+            found.insert(sha.to_owned());
+        }
+    }
+    // Killed before the writer is joined: a read that gave up leaves the
+    // writer blocked on a full pipe until git is gone.
+    if !ok {
+        let _ = child.kill();
+    }
+    drop(out);
+    let _ = writer.join();
+    let _ = child.wait();
+    ok.then_some(found)
+}
+
 /// `git ls-tree -r -l -z` read: `<mode> <type> <sha> <size>\t<path>\0`.
 fn parse_ls_tree(text: &str) -> Vec<(String, String, Option<i64>)> {
     text.split('\0')
