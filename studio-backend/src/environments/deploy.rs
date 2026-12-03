@@ -536,7 +536,7 @@ impl DeployTask {
             ctx.progress("writing the release's configuration secrets")
                 .await;
             if let Err(e) = self
-                .write_config_secrets(&ctx.security, &client, &payload)
+                .write_config_secrets(&ctx.security, client, payload)
                 .await
             {
                 return Err(format!("{e:#}"));
@@ -546,7 +546,7 @@ impl DeployTask {
             Ok(s) => s,
             Err(e) => return Err(format!("{e:#}")),
         };
-        let mut prepared = match prepare(&scratch, &access, registry.as_ref(), &payload) {
+        let mut prepared = match prepare(&scratch, access, registry.as_ref(), payload) {
             Ok(p) => p,
             Err(e) => return Err(format!("{e:#}")),
         };
@@ -556,7 +556,7 @@ impl DeployTask {
         if let Some(digest) = payload.chart_ref.as_ref().and_then(|r| r.digest.clone()) {
             ctx.progress(format!("pulling the chart, pinned to {digest}"))
                 .await;
-            match pull_pinned(&scratch, &payload, &prepared, &digest, &ctx.cancel).await {
+            match pull_pinned(&scratch, payload, &prepared, &digest, &ctx.cancel).await {
                 Ok(path) => prepared.chart = path,
                 Err(e) => return Err(format!("{e:#}")),
             }
@@ -564,7 +564,7 @@ impl DeployTask {
         ctx.progress("reading what the chart needs").await;
         let rendered = match helm(
             &scratch,
-            helm_template_args(&payload, &prepared),
+            helm_template_args(payload, &prepared),
             &ctx.cancel,
         )
         .await
@@ -587,7 +587,7 @@ impl DeployTask {
             ctx.progress(format!("warning: {w}")).await;
             notes.push(w.clone());
         }
-        if let Some(why) = secret_unread(&rendered, &payload) {
+        if let Some(why) = secret_unread(&rendered, payload) {
             ctx.progress(format!("warning: {why}")).await;
             notes.push(why);
         }
@@ -639,7 +639,7 @@ impl DeployTask {
                     need.databases.len()
                 ))
                 .await;
-                match database::ensure(&client, &payload.namespace, need, &image).await {
+                match database::ensure(client, &payload.namespace, need, &image).await {
                     Ok(database::Ensured::Studios) => {}
                     Ok(database::Ensured::LeftAlone) => {
                         ctx.progress(format!(
@@ -660,7 +660,7 @@ impl DeployTask {
         }
         ctx.progress("checking the namespace has every secret the chart reads")
             .await;
-        match secrets_in(&client, &payload.namespace).await {
+        match secrets_in(client, &payload.namespace).await {
             Ok(present) => {
                 let reads = preflight::secrets_read(&rendered);
                 if let Some(why) = preflight::missing_secrets(
@@ -679,7 +679,7 @@ impl DeployTask {
                 warn!(error = %e, "studio-environments: the namespace's secrets could not be listed")
             }
         }
-        if let Err(e) = unstick_release(&scratch, &payload, &prepared, &ctx.cancel).await {
+        if let Err(e) = unstick_release(&scratch, payload, &prepared, &ctx.cancel).await {
             return Err(format!("{e:#}"));
         }
         ctx.progress(format!(
@@ -688,7 +688,7 @@ impl DeployTask {
         ))
         .await;
         let stuck = tokio::select! {
-            out = helm(&scratch, helm_args(&payload, &prepared), &ctx.cancel) => Ok(out),
+            out = helm(&scratch, helm_args(payload, &prepared), &ctx.cancel) => Ok(out),
             why = watch_start(client.clone(), &payload.namespace) => Err(why),
         };
         let out = match stuck {
@@ -697,7 +697,7 @@ impl DeployTask {
             Err(why) => {
                 // helm was stopped by being dropped and left the release
                 // pending, which would refuse the next install: put it back.
-                if let Err(e) = unstick_release(&scratch, &payload, &prepared, &ctx.cancel).await {
+                if let Err(e) = unstick_release(&scratch, payload, &prepared, &ctx.cancel).await {
                     warn!(error = %e, "studio-environments: a stopped release could not be put back");
                 }
                 return Err(format!(
