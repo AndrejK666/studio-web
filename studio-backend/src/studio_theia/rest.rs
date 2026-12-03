@@ -937,11 +937,10 @@ mod tests {
             false
         }
         async fn may_use(&self, ctx: &SecurityContext, _: Uuid, privilege: &str) -> bool {
-            match (ctx.subject_id().as_u128(), privilege) {
-                (1, ASK_PRIVILEGE | WRITE_PRIVILEGE) => true,
-                (2, ASK_PRIVILEGE) => true,
-                _ => false,
-            }
+            matches!(
+                (ctx.subject_id().as_u128(), privilege),
+                (1, ASK_PRIVILEGE | WRITE_PRIVILEGE) | (2, ASK_PRIVILEGE)
+            )
         }
     }
 
