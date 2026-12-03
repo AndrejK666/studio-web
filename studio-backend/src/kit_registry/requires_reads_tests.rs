@@ -32,8 +32,9 @@ use crate::kit_registry::claims::builtin_manifests;
 use crate::kit_registry::manifest::KitManifest;
 
 /// ADR-0079 §7: the kit each kit gear belongs to, by the gear's route name.
-/// `studio-insight` and `studio-theia` belong to kits that do not exist yet
-/// (insight, ide); no built-in kit reads them.
+/// `studio-insight` belongs to a kit that does not exist yet (insight); no
+/// built-in kit reads it. `studio-theia` is the `ide` kit's, which claims its
+/// MCP tools (ADR-0082).
 const GEAR_OWNERS: &[(&str, &str)] = &[
     ("studio-artifact-ingest", "project-git"),
     ("studio-git", "project-git"),
@@ -51,6 +52,7 @@ const GEAR_OWNERS: &[(&str, &str)] = &[
     ("studio-reports", "org-reports"),
     ("studio-usage", "org-costs"),
     ("studio-llm", "assistant"),
+    ("studio-theia", "ide"),
 ];
 
 /// ADR-0079 §1, §7: the core's gears, by route name. Any kit may read them.

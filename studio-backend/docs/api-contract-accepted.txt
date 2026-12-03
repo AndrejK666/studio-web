@@ -1131,6 +1131,9 @@ request	POST /studio-spec-mapping/v1/plan	decisions.gear_version	String	optional
 request	POST /studio-spec-mapping/v1/plan	nonfunctional	Vec<String>	optional
 request	POST /studio-spec-mapping/v1/plan	requirements	Vec<String>	optional
 request	POST /studio-spec-mapping/v1/plan	terms	BTreeMap<String,Vec<String>>	optional
+request	POST /studio-theia/v1/agent-runs	prompt	String	required
+request	POST /studio-theia/v1/agent-runs	sandbox	String	optional
+request	POST /studio-theia/v1/agent-runs	thread_id	String	optional
 request	POST /studio-theia/v1/desktop-sessions/{}/commands	command	String	required
 request	POST /studio-theia/v1/desktop-sessions/{}/commands	params	Value	optional
 request	POST /studio-theia/v1/workspaces/{}/documents/open	content	String	optional
@@ -6723,6 +6726,16 @@ response	GET /studio-tasks/v1/runs/{}	task_type	String	always
 response	GET /studio-tasks/v1/runs/{}	tenant_id	Uuid	always
 response	GET /studio-tasks/v1/runs/{}	updated_at	String	always
 response	GET /studio-tasks/v1/task-types	items	Vec<String>	always
+response	GET /studio-theia/v1/agent-runs/{}	answer	String	optional
+response	GET /studio-theia/v1/agent-runs/{}	error	String	optional
+response	GET /studio-theia/v1/agent-runs/{}	finished_at	String	optional
+response	GET /studio-theia/v1/agent-runs/{}	run_id	String	always
+response	GET /studio-theia/v1/agent-runs/{}	started_at	String	always
+response	GET /studio-theia/v1/agent-runs/{}	status	String	always
+response	GET /studio-theia/v1/agent-runs/{}	steps	Vec<{}>	always
+response	GET /studio-theia/v1/agent-runs/{}	steps.kind	String	always
+response	GET /studio-theia/v1/agent-runs/{}	steps.summary	String	always
+response	GET /studio-theia/v1/agent-runs/{}	thread_id	String	optional
 response	GET /studio-usage/v1/budget-status	currency	String	always
 response	GET /studio-usage/v1/budget-status	from	String	always
 response	GET /studio-usage/v1/budget-status	include_personal	bool	always
@@ -9378,6 +9391,16 @@ response	POST /studio-tasks/v1/runs/{}/retry	summary	String	optional
 response	POST /studio-tasks/v1/runs/{}/retry	task_type	String	always
 response	POST /studio-tasks/v1/runs/{}/retry	tenant_id	Uuid	always
 response	POST /studio-tasks/v1/runs/{}/retry	updated_at	String	always
+response	POST /studio-theia/v1/agent-runs	answer	String	optional
+response	POST /studio-theia/v1/agent-runs	error	String	optional
+response	POST /studio-theia/v1/agent-runs	finished_at	String	optional
+response	POST /studio-theia/v1/agent-runs	run_id	String	always
+response	POST /studio-theia/v1/agent-runs	started_at	String	always
+response	POST /studio-theia/v1/agent-runs	status	String	always
+response	POST /studio-theia/v1/agent-runs	steps	Vec<{}>	always
+response	POST /studio-theia/v1/agent-runs	steps.kind	String	always
+response	POST /studio-theia/v1/agent-runs	steps.summary	String	always
+response	POST /studio-theia/v1/agent-runs	thread_id	String	optional
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	command	String	always
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	command_id	Uuid	always
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	desktop_session_id	Uuid	always
@@ -10627,6 +10650,7 @@ route	GET /studio-spec-quality/v1/verdicts
 route	GET /studio-tasks/v1/runs
 route	GET /studio-tasks/v1/runs/{}
 route	GET /studio-tasks/v1/task-types
+route	GET /studio-theia/v1/agent-runs/{}
 route	GET /studio-theia/v1/workspaces/{}/operations
 route	GET /studio-theia/v1/workspaces/{}/repositories
 route	GET /studio-theia/v1/workspaces/{}/session
@@ -10842,6 +10866,7 @@ route	POST /studio-spec-quality/v1/analyze/purpose
 route	POST /studio-spec-quality/v1/analyze/traceability
 route	POST /studio-tasks/v1/runs/{}/cancel
 route	POST /studio-tasks/v1/runs/{}/retry
+route	POST /studio-theia/v1/agent-runs
 route	POST /studio-theia/v1/desktop-sessions/{}/commands
 route	POST /studio-theia/v1/desktop-sessions/{}/events
 route	POST /studio-theia/v1/workspaces/{}/documents/open

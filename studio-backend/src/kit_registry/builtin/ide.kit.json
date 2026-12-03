@@ -13,6 +13,15 @@
   "levels": [
     "project"
   ],
+  "gears": [
+    {
+      "gear": "studio-theia",
+      "mcp_tools": [
+        "ide_agent_ask",
+        "ide_agent_wait"
+      ]
+    }
+  ],
   "screens": [
     {
       "kind": "tab",

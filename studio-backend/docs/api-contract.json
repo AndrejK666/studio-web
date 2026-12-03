@@ -4858,6 +4858,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-theia/v1/agent-runs/{run_id}",
+      "operation_id": "studio_theia.get_agent_run",
+      "tag": "StudioTheia",
+      "summary": "Where a question to a project's IDE agent stands",
+      "authenticated": true,
+      "responses": [
+        "AgentRunDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-theia/v1/workspaces/{workspace_id}/operations",
       "operation_id": "studio_theia.get_operation_deltas",
       "tag": "StudioTheia",
@@ -8522,6 +8539,25 @@
       "errors": [
         "400",
         "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-theia/v1/agent-runs",
+      "operation_id": "studio_theia.start_agent_run",
+      "tag": "StudioTheia",
+      "summary": "Ask the coding agent in a project's IDE session",
+      "authenticated": true,
+      "request": "StartAgentRunRequest",
+      "responses": [
+        "AgentRunDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "404",
         "500"
       ]

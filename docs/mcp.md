@@ -482,6 +482,7 @@ list is in ADR-0049 §6.
 | `authorization_server`: the issuer in the metadata | `STUDIO_OIDC_ISSUER` (the Helm chart sets it) | empty: no issuer is named, and a token is given by hand (Compose) |
 | `public_url`: the endpoint's base as seen from outside | `STUDIO_MCP_PUBLIC_URL` | the request's forwarded host and scheme |
 | `spec_checks_per_hour` | | `60` (0: no limit) |
+| `ide_agent_asks_per_hour`: questions to an IDE session's agent (`ide_agent_ask`, ADR-0082) | | `30` (0: no limit) |
 
 A realm imported before this change has no `studio-mcp` client: the realm
 file is read on Keycloak's first boot only. Create it from the definition in
