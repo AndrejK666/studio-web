@@ -769,9 +769,16 @@ is tried again only when its registration changes.
 | `project.header.status` | `…shell.slots.project_header_status.v1` | beside the open project in the path bar |
 | `screen.toolbar.actions` | `…shell.slots.screen_toolbar_actions.v1` | at the end of the level's tab row |
 | `screen.panels` | `…shell.slots.screen_panels.v1` | above the screen, e.g. `screen = "/projects/overview"` |
-| `project.overview.content` | `…shell.slots.project_overview_content.v1` | inside Project › Overview |
+| `project.overview.lead` | `…shell.slots.project_overview_lead.v1` | Project › Overview, top of the main column (the path) |
+| `project.overview.content` | `…shell.slots.project_overview_content.v1` | Project › Overview, main column after What to do now (cards) |
+| `project.overview.side` | `…shell.slots.project_overview_side.v1` | Project › Overview, the sidebar after About and Repositories (compact sections drawn with `OverviewSideSection`) |
 | `organization.overview.content` | `…shell.slots.organization_overview_content.v1` | inside Organization › Overview |
 | `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox |
+
+Project › Overview is laid out like a repository's home page — a wide main
+column and a narrow sidebar — and a kit places its block by the slot it names:
+the placement is a slot of its own, since one slot domain mounts into one
+container.
 
 `examples/kits/hello-kit` contributes a panel to Project › Overview and a
 status chip. A slot inside a micro-frontend's own page is not offered: the

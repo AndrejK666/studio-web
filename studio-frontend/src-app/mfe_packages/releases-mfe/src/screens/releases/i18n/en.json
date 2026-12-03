@@ -531,5 +531,18 @@
   "own_secrets": "Secrets ({count})",
   "own_col_fits": "Chosen build",
   "own_filter_fits": "Takes the chosen build",
-  "own_choose_title": "Pick this environment"
+  "own_choose_title": "Pick this environment",
+  "overview_deploys_title": "Deployments",
+  "overview_deploys_open": "Releases",
+  "overview_deploys_none": "Nowhere to deploy yet: no environment is open to this project.",
+  "overview_deploys_never": "never deployed",
+  "overview_deploys_ago": "{ago} ago",
+  "overview_deploy_state_awaiting_approval": "Awaiting approval",
+  "overview_deploy_state_declined": "Declined",
+  "overview_deploy_state_queued": "Queued",
+  "overview_deploy_state_running": "Deploying",
+  "overview_deploy_state_succeeded": "Deployed",
+  "overview_deploy_state_failed": "Failed",
+  "overview_deploy_state_cancelled": "Cancelled",
+  "overview_deploy_state_uninstalled": "Taken out"
 }

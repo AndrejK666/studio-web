@@ -80,5 +80,7 @@
   "languages_also": "Also: {names}",
   "languages_no_code": "No code yet, only configuration and documentation.",
   "languages_not_synced": "Languages appear once the repositories are synced.",
-  "languages_repo_not_synced": "not synced yet"
+  "languages_repo_not_synced": "not synced yet",
+  "languages_by_repo": "By repository",
+  "activity_ago": "{ago} ago"
 }

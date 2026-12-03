@@ -63,6 +63,7 @@ export {
 } from './host/chainOutcome';
 export { useNotify } from './host/useNotify';
 export { KitContentSlot, KIT_CONTENT_SLOT_EVENT, type KitContentSlotName } from './host/KitContentSlot';
+export { OverviewSideNote, OverviewSideSection, overviewSideClasses, type OverviewSideSectionProps } from './overview/OverviewSideSection';
 export {
   BUILT_PREVIEWS_DIR,
   BUILT_PREVIEWS_INDEX,
