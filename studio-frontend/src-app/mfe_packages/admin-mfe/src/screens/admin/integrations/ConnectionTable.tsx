@@ -10,7 +10,7 @@
  * and order stay in the address under `conn.`.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Network, RefreshCw, Trash2 } from 'lucide-react';
 import { apiRegistry } from '@gears-frontx/react';
 import {
@@ -97,6 +97,72 @@ export function ago(at: number, now: number, t: ScreenText): string {
   return t.count('int_months_ago', Math.round(days / 30));
 }
 
+/**
+ * The table's health answers, read per row: a cell subscribes to its own connection's answer, so an answer
+ * re-renders that row's three health cells, not every cell of every row (a context value changed on every
+ * answer did: ten probes were ten full-table renders, measured 2026-12-03).
+ */
+interface HealthStore {
+  get: () => Record<string, Health>;
+  update: (change: (was: Record<string, Health>) => Record<string, Health>) => void;
+  subscribe: (listener: () => void) => () => void;
+}
+
+function createHealthStore(initial: Record<string, Health>): HealthStore {
+  let state = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => state,
+    update: (change) => {
+      const next = change(state);
+      if (next === state) return;
+      state = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+/** One connection's answer; re-renders only when that answer changes. */
+function useHealthOf(store: HealthStore, id: string): Health | undefined {
+  return useSyncExternalStore(store.subscribe, () => store.get()[id]);
+}
+
+/**
+ * "Checked 3 min ago" moves on without a re-read: one clock for every table, ticked every 30 s while a cell
+ * reads it, and read only by the cells that print an age.
+ */
+const clock = (() => {
+  let now = Date.now();
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => now,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      if (!timer) {
+        now = Date.now();
+        timer = setInterval(() => {
+          now = Date.now();
+          for (const l of listeners) l();
+        }, 30_000);
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0 && timer) {
+          clearInterval(timer);
+          timer = null;
+        }
+      };
+    },
+  };
+})();
+
+const useNow = (): number => useSyncExternalStore(clock.subscribe, clock.get);
+
 /** Where the connection list keeps its search, filters and sort in the address. */
 export const CONNECTIONS_LIST_PREFIX = 'conn.';
 
@@ -108,8 +174,7 @@ const ADDRESS_FILTERS = [CONNECTION_FILTERS.kind, CONNECTION_FILTERS.provider];
 interface ConnectionCells {
   t: ScreenText;
   orgName: string;
-  health: Record<string, Health>;
-  now: number;
+  health: HealthStore;
   editing: string | null;
   open: string | null;
   nameOf: (provider: string) => string;
@@ -128,7 +193,7 @@ const [ConnectionCellsProvider, useConnectionCells] = createGridCells<Connection
 
 const ConnectionCell: React.FC<{ item: StoredConnection }> = ({ item }) => {
   const { health, nameOf, defaultUrl } = useConnectionCells();
-  const h = health[item.id];
+  const h = useHealthOf(health, item.id);
   const address = nonDefaultAddress(item.base_url, defaultUrl(item.provider));
   return (
     <span className={own.lead} data-connection={item.id}>
@@ -157,8 +222,9 @@ const KindCell: React.FC<{ item: StoredConnection }> = ({ item }) => (
 );
 
 const AnswerCell: React.FC<{ item: StoredConnection }> = ({ item }) => {
-  const { t, health, now } = useConnectionCells();
-  const h = health[item.id];
+  const { t, health } = useConnectionCells();
+  const h = useHealthOf(health, item.id);
+  const now = useNow();
   const answer = h
     ? h.text.replace(` (${item.base_url})`, '').replace(` (${item.base_url.replace(/\/$/, '')})`, '')
     : t('int_checking');
@@ -201,7 +267,7 @@ const ScopeCell: React.FC<{ item: StoredConnection }> = ({ item }) => {
 const RowActions: React.FC<{ item: StoredConnection }> = ({ item }) => {
   const { t, health, editing, open, inheritedOf, browsable, retest, onEdit, onBrowse, onRemove } =
     useConnectionCells();
-  const testing = health[item.id]?.state === 'testing';
+  const testing = useHealthOf(health, item.id)?.state === 'testing';
   // One line: the two text actions, Test again and Remove as icons with their names as tooltips.
   const testLabel = testing ? t('int_checking') : t('int_test_again');
   return (
@@ -303,13 +369,9 @@ export function ConnectionTable({
   const [ask, confirmDialog] = useConfirm();
   const [open, setOpen] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [health, setHealth] = useState<Record<string, Health>>(() => Object.fromEntries(healthCache.entries()));
-  // "checked 3 min ago" moves on without a re-read: the instant is state, ticked every 30 s.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+  // Kept outside React state: the cells read their own row's answer (useHealthOf), the table never re-renders for one.
+  const [health] = useState(() => createHealthStore(Object.fromEntries(healthCache.entries())));
+  const setHealth = health.update;
 
   const providerOf = useCallback((p: string) => providers.find((x) => x.provider === p), [providers]);
   const nameOf = useCallback((p: string) => providerOf(p)?.display_name ?? p, [providerOf]);
@@ -345,7 +407,7 @@ export function ConnectionTable({
           storeHealth();
           setHealth((h) => ({ ...h, [c.id]: v }));
         }),
-    [api, org.id]
+    [api, org.id, setHealth]
   );
 
   const retest = useCallback(
@@ -356,7 +418,7 @@ export function ConnectionTable({
       }));
       void probe(c);
     },
-    [probe, t]
+    [probe, t, setHealth]
   );
 
   // Ask what has no fresh answer, once per list of connections.
@@ -467,7 +529,6 @@ export function ConnectionTable({
       t,
       orgName: org.name,
       health,
-      now,
       editing,
       open,
       nameOf,
@@ -487,7 +548,7 @@ export function ConnectionTable({
       },
       onRemove: remove,
     }),
-    [t, org.name, health, now, editing, open, nameOf, categoryTitle, defaultUrl, inheritedOf, browsable, usedBy, retest, remove]
+    [t, org.name, health, editing, open, nameOf, categoryTitle, defaultUrl, inheritedOf, browsable, usedBy, retest, remove]
   );
 
   const edited = editing ? connections.find((c) => c.id === editing) : undefined;
