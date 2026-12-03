@@ -11,7 +11,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Network } from 'lucide-react';
+import { Network, RefreshCw, Trash2 } from 'lucide-react';
 import { apiRegistry } from '@gears-frontx/react';
 import {
   Badge,
@@ -136,14 +136,14 @@ const ConnectionCell: React.FC<{ item: StoredConnection }> = ({ item }) => {
         <ConnectorLogo provider={item.provider} label={nameOf(item.provider)} />
       </LogoSlot>
       <span className={own.stack}>
-        <span className={own.name}>
+        <span className={own.name} title={item.label}>
           <StatusDot
             tone={h?.state === 'ok' ? 'success' : h?.state === 'bad' ? 'danger' : 'neutral'}
             live={!h || h.state === 'testing'}
           />
           {item.label}
         </span>
-        <span className={styles.sub}>
+        <span className={cnOf(styles.sub, own.clip)} title={address || undefined}>
           {nameOf(item.provider)}
           {address ? ` · ${address}` : ''}
         </span>
@@ -163,20 +163,25 @@ const AnswerCell: React.FC<{ item: StoredConnection }> = ({ item }) => {
     ? h.text.replace(` (${item.base_url})`, '').replace(` (${item.base_url.replace(/\/$/, '')})`, '')
     : t('int_checking');
   return (
-    <span>
+    <span className={own.stack}>
       <span
-        className={h?.state === 'bad' ? own.bad : h?.state === 'ok' ? own.ok : styles.sub}
+        className={cnOf(h?.state === 'bad' ? own.bad : h?.state === 'ok' ? own.ok : styles.sub, own.clip)}
         title={h?.text}
         data-connection-answer={h?.state ?? 'testing'}
       >
         {answer}
       </span>
       {h && h.state !== 'testing' && (
-        <span className={styles.sub}> · {t('int_checked', { when: ago(h.at, Math.max(now, h.at), t) })}</span>
+        <span className={cnOf(styles.sub, own.clip)}>{t('int_checked', { when: ago(h.at, Math.max(now, h.at), t) })}</span>
       )}
     </span>
   );
 };
+
+/** Class names joined, the empty ones dropped. */
+function cnOf(...names: (string | undefined)[]): string {
+  return names.filter(Boolean).join(' ');
+}
 
 const UsedCell: React.FC<{ item: StoredConnection }> = ({ item }) => (
   <span className={styles.sub}>{useConnectionCells().usedBy(item)}</span>
@@ -197,10 +202,20 @@ const RowActions: React.FC<{ item: StoredConnection }> = ({ item }) => {
   const { t, health, editing, open, inheritedOf, browsable, retest, onEdit, onBrowse, onRemove } =
     useConnectionCells();
   const testing = health[item.id]?.state === 'testing';
+  // One line: the two text actions, Test again and Remove as icons with their names as tooltips.
+  const testLabel = testing ? t('int_checking') : t('int_test_again');
   return (
-    <div className={styles.inline}>
-      <Button size="sm" variant="ghost" disabled={testing} onClick={() => retest(item)} data-connection-test>
-        {testing ? t('int_checking') : t('int_test_again')}
+    <div className={own.actions}>
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={testing}
+        onClick={() => retest(item)}
+        aria-label={testLabel}
+        title={testLabel}
+        data-connection-test
+      >
+        <RefreshCw aria-hidden="true" className={testing ? 'size-4 animate-spin' : 'size-4'} />
       </Button>
       <Button
         size="sm"
@@ -217,8 +232,15 @@ const RowActions: React.FC<{ item: StoredConnection }> = ({ item }) => {
           {open === item.id ? t('int_hide_repos') : t('int_browse_repos')}
         </Button>
       )}
-      <Button size="sm" variant="ghost" onClick={() => onRemove(item)} data-connection-remove>
-        {t('remove')}
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => onRemove(item)}
+        aria-label={t('remove')}
+        title={t('remove')}
+        data-connection-remove
+      >
+        <Trash2 aria-hidden="true" className="size-4" />
       </Button>
     </div>
   );
@@ -396,11 +418,13 @@ export function ConnectionTable({
 
   const columns = useMemo<DataGridTableColumn<StoredConnection>[]>(
     () => [
+      // Widths for every column but the connection's, which takes the rest: a column
+      // without one shrank to a letter a line beside the actions.
       { id: 'connection', label: t('int_col_connection'), component: ConnectionCell },
-      { id: 'kind', label: t('int_col_kind'), component: KindCell, width: 128 },
-      { id: 'answers', label: t('int_col_answers'), component: AnswerCell },
-      { id: 'used', label: t('int_col_used'), component: UsedCell, width: 160 },
-      { id: 'scope', label: t('int_col_scope'), component: ScopeCell, width: 160 },
+      { id: 'kind', label: t('int_col_kind'), component: KindCell, width: 120 },
+      { id: 'answers', label: t('int_col_answers'), component: AnswerCell, width: 200 },
+      { id: 'used', label: t('int_col_used'), component: UsedCell, width: 150 },
+      { id: 'scope', label: t('int_col_scope'), component: ScopeCell, width: 130 },
     ],
     [t]
   );
@@ -486,7 +510,7 @@ export function ConnectionTable({
               filters={filters}
               empty={ConnectionsEmpty}
               unsortable={['answers', 'used', 'scope']}
-              minWidth="56rem"
+              minWidth="64rem"
             >
               <DataGridRowActionsPlugin<StoredConnection> component={RowActions} />
               <GridAddress prefix={CONNECTIONS_LIST_PREFIX} filterKeys={ADDRESS_FILTERS} />
