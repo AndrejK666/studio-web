@@ -556,6 +556,12 @@ frontend:
     minAvailable: 1
   # Optional Discord invite shown on the Home hub (runtime env.js).
   discordUrl: ""
+  # Where the IDE tab sends a browser that is not Construct Browser to get it
+  # (STUDIO_CONSTRUCT_DOWNLOAD_URL). Empty: Construct's releases page.
+  constructDownloadUrl: ""
+  # FrontX's developer panel (theme, language, API mocks) in this production
+  # build (STUDIO_DEV_OVERLAY). Off: people using the portal never see it.
+  devOverlay: false
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     # 100m, measured: nginx serving a static bundle peaks at 0.000 CPU over

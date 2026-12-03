@@ -19,6 +19,25 @@ One setting, read by the backend and the portal both:
 
 Off by default, and not implied by the `glasshouse` edition.
 
+### What a browser that is not Construct Browser sees
+
+The IDE tab of a project draws "The IDE opens in Construct Browser" instead of
+the editor (`studio-frontend/src-app/app/mfe/EditorSessionStatus.tsx`): why,
+**Download Construct Browser** (a link, opened in a new tab), the download
+address written out under it, and **Copy this link** to open the same page in
+Construct Browser once it is installed. The portal itself keeps working in any
+browser.
+
+| Where | Setting |
+|---|---|
+| Helm | `frontend.constructDownloadUrl` (renders `STUDIO_CONSTRUCT_DOWNLOAD_URL` into the frontend Deployment) |
+| Compose | `STUDIO_CONSTRUCT_DOWNLOAD_URL` (frontend service) |
+
+Empty: Construct's releases page,
+<https://github.com/constructorfabric/construct/releases>, whose newest build
+is on top. It is read at container start (`/env.js`), so changing it needs no
+new image.
+
 ### The whole Studio, not only the IDE
 
 A second, broader switch keeps the portal and its API in Construct Browser
