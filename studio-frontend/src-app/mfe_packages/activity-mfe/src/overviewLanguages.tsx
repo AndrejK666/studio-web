@@ -86,7 +86,8 @@ export function OverviewLanguages({ projectId }: { projectId: string }) {
   // Nothing to say before the answer, on an error (the Sources tab says
   // what is wrong with a repository), or without repositories.
   if (loading || !read.data || read.data.items.length === 0) return null;
-  const { items, project_languages: projectLanguages } = read.data;
+  const { items } = read.data;
+  const projectLanguages = read.data.project.languages;
   const counted = items.filter((i) => i.state === 'counted');
   const bar = codeBar(projectLanguages);
   const formats = otherKinds(projectLanguages);

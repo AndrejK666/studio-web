@@ -74,10 +74,10 @@ fn the_list_serializes_as_the_contract_says() {
                 },
             ],
             "total": 2,
-            "project_languages": [
+            "project": { "languages": [
                 { "name": "C#", "kind": "programming", "bytes": 750, "files": 3, "share": 0.75 },
                 { "name": "JSON", "kind": "data", "bytes": 250, "files": 2, "share": 0.25 },
-            ],
+            ] },
         })
     );
 }

@@ -62,11 +62,11 @@ describe('OverviewLanguages', () => {
             languages: [],
           },
         ],
-        project_languages: [
+        project: { languages: [
           share('TypeScript', 'programming', 2),
           share('Vue', 'markup', 1),
           share('JSON', 'data', 50),
-        ],
+        ] },
       })
     );
     render(<OverviewLanguages projectId="p1" />);
@@ -95,7 +95,7 @@ describe('OverviewLanguages', () => {
             languages: [],
           },
         ],
-        project_languages: [],
+        project: { languages: [] },
       })
     );
     render(<OverviewLanguages projectId="p1" />);
@@ -112,7 +112,7 @@ describe('OverviewLanguages', () => {
     });
     const view = render(<OverviewLanguages projectId="p1" />);
     expect(document.querySelector('[data-overview-languages]')).toBeNull();
-    query.mockReturnValue(ok({ total: 0, items: [], project_languages: [] }));
+    query.mockReturnValue(ok({ total: 0, items: [], project: { languages: [] } }));
     view.rerender(<OverviewLanguages projectId="p1" />);
     expect(document.querySelector('[data-overview-languages]')).toBeNull();
   });

@@ -977,7 +977,16 @@ pub struct BuildRefsDto {
     /// The project's other repositories, each with its own refs (same
     /// fields, no `sources` of its own): what a build of several
     /// repositories takes from each, asked for in `POST /builds` `refs`.
-    pub sources: Vec<SourceRefsDto>,
+    /// An object of its own, so this list's collection stays `items` (B1).
+    pub sources: SourceRefsListDto,
+}
+
+/// The project's other repositories and their refs.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct SourceRefsListDto {
+    pub items: Vec<SourceRefsDto>,
+    pub total: u32,
 }
 
 /// The refs of one more repository of the project.
@@ -1594,18 +1603,24 @@ async fn get_project_build_refs(
         synced: r.synced,
         total: total(r.total),
         items: items(r.branches),
-        sources: r
-            .others
-            .into_iter()
-            .map(|o| SourceRefsDto {
-                repository: o.repository,
-                base_branch: o.base_branch,
-                suggested: o.suggested,
-                synced: o.synced,
-                total: total(o.total),
-                items: items(o.branches),
-            })
-            .collect(),
+        sources: {
+            let others: Vec<SourceRefsDto> = r
+                .others
+                .into_iter()
+                .map(|o| SourceRefsDto {
+                    repository: o.repository,
+                    base_branch: o.base_branch,
+                    suggested: o.suggested,
+                    synced: o.synced,
+                    total: total(o.total),
+                    items: items(o.branches),
+                })
+                .collect();
+            SourceRefsListDto {
+                total: u32::try_from(others.len()).unwrap_or(u32::MAX),
+                items: others,
+            }
+        },
     }))
 }
 

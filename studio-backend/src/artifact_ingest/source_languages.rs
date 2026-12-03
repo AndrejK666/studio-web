@@ -266,9 +266,17 @@ pub struct SourceLanguagesListDto {
     /// One per source in the project's config, in its order.
     pub items: Vec<SourceLanguagesDto>,
     pub total: u32,
-    /// The project's languages: every counted source's summed, biggest
-    /// first, with shares of the sum.
-    pub project_languages: Vec<LanguageShareDto>,
+    /// The project as a whole: an object of its own, so this list's
+    /// collection stays `items` (B1).
+    pub project: ProjectLanguagesDto,
+}
+
+/// The project's languages: every counted source's summed.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectLanguagesDto {
+    /// Biggest first, with shares of the sum.
+    pub languages: Vec<LanguageShareDto>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -317,7 +325,9 @@ pub fn list_of(
     SourceLanguagesListDto {
         total: u32::try_from(items.len()).unwrap_or(u32::MAX),
         items,
-        project_languages,
+        project: ProjectLanguagesDto {
+            languages: project_languages,
+        },
     }
 }
 
@@ -419,7 +429,7 @@ pub fn register_routes(
              over 1 MiB left out; the repository's `.gitattributes` `linguist-*` \
              attributes honored), biggest first, each with its `kind` (`programming`, \
              `markup`, `data`, `prose`) and `share`. `state` is `never` until the source \
-             has a checkout on this server. `project_languages` sums the sources. Counted \
+             has a checkout on this server. `project.languages` sums the sources. Counted \
              once per synced commit and kept. 404 when the project is not the caller's to \
              reach; 503 where the gear has no database.",
         )

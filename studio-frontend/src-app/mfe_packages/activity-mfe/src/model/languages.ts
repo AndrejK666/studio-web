@@ -30,7 +30,8 @@ export interface SourceLanguages {
 export interface SourceLanguagesList {
   items: SourceLanguages[];
   total: number;
-  project_languages: LanguageShare[];
+  /** The project as a whole: every counted source's summed. */
+  project: { languages: LanguageShare[] };
 }
 
 /** One segment of the bar. `name` is null for "Other". */

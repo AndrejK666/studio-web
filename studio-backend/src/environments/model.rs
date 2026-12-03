@@ -3438,7 +3438,7 @@ mod tests {
     fn an_own_build_without_a_chart_runs_one_image_on_studios_default_chart() {
         let image = |app: &str| OwnImage {
             app: app.into(),
-            name: "showcase".into(),
+            name: format!("showcase-{app}"),
             dockerfile: "Dockerfile".into(),
             context: ".".into(),
             values: ValuesPaths::default(),
