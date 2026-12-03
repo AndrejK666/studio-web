@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 
 use super::gateway::{self, Flavour, proxy_base};
 use super::port::{ModelInfo, ModelProviders};
+use super::providers::{OPTION_MODEL, TOKEN_FACTORY};
 use crate::connectors::sdk::drivers::{
     ConnectionAuth, ConnectorCategory, ConnectorDriver, DriverCheck, DriverIdentity, DriverSlot,
     FieldKind, FormField, HostRule,
@@ -37,10 +38,12 @@ use crate::connectors::sdk::drivers::{
 pub const ANTHROPIC_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.anthropic_connector.v1";
 pub const OPENAI_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.openai_connector.v1";
 pub const LLM_GATEWAY_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.llm_gateway_connector.v1";
+pub const TOKEN_FACTORY_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.token_factory_connector.v1";
 
 inventory::submit! { DriverSlot { instance_id: ANTHROPIC_INSTANCE_ID } }
 inventory::submit! { DriverSlot { instance_id: OPENAI_INSTANCE_ID } }
 inventory::submit! { DriverSlot { instance_id: LLM_GATEWAY_INSTANCE_ID } }
+inventory::submit! { DriverSlot { instance_id: TOKEN_FACTORY_INSTANCE_ID } }
 
 /// How a driver reaches the provider layer: resolved on use, so a plugin does
 /// not depend on the order gears start in, and a deployment without the proxy
@@ -388,6 +391,159 @@ impl ConnectorDriver for LlmGatewayDriver {
     }
 }
 
+/* ── The installation's Token Factory ── */
+
+/// The installation's Token Factory (`STUDIO_TOKEN_FACTORY_BASE_URL`) as an AI
+/// connection: provider [`TOKEN_FACTORY`], the same as the proxy's provider
+/// for it, so a key stored here is used exactly as a member's profile key
+/// `token-factory-key` is -- same upstream, same certificate rule, OpenAI's
+/// chat completions on the configured model, or the one the connection names
+/// ([`OPTION_MODEL`]).
+///
+/// Unlike [`LlmGatewayDriver`] it says nothing about flavour, key header or
+/// allow-list: those are the installation's, set once with the address.
+/// Pinned to the configured address's host, as Anthropic's driver is to
+/// `anthropic.com`, so a stored key is never sent to a host of somebody's
+/// choosing; without the address the plugin registers no driver.
+pub struct TokenFactoryDriver {
+    providers: ProviderLink,
+    hosts: &'static [&'static str],
+    default_base_url: &'static str,
+    /// The installation's model (`STUDIO_TOKEN_FACTORY_MODEL`), shown as what
+    /// an empty model field means.
+    default_model: Option<&'static str>,
+}
+
+impl TokenFactoryDriver {
+    /// The driver for the Token Factory at `base_url`, or `None` when the
+    /// address names no host. Made once, at boot: the strings live as long as
+    /// the process.
+    pub fn new(providers: ProviderLink, base_url: &str, model: Option<&str>) -> Option<Self> {
+        let host = gateway::hosts(&[], Some(base_url)).into_iter().next()?;
+        let host: &'static str = Box::leak(host.into_boxed_str());
+        let leak = |s: &str| -> &'static str { Box::leak(s.to_owned().into_boxed_str()) };
+        Some(Self {
+            providers,
+            hosts: Box::leak(vec![host].into_boxed_slice()),
+            default_base_url: leak(base_url.trim().trim_end_matches('/')),
+            default_model: model.map(str::trim).filter(|m| !m.is_empty()).map(leak),
+        })
+    }
+
+    /// The models Token Factory lists for `key`, asked through the proxy's
+    /// own Token Factory provider: its configured address, and its staging
+    /// certificate exception when the deployment turns that on -- where every
+    /// call on this connection's key goes, whatever address it was saved
+    /// with (its host is the configured one anyway).
+    async fn listed(&self, key: &str) -> anyhow::Result<Vec<ModelInfo>> {
+        (self.providers)()?
+            .list_models(TOKEN_FACTORY, None, key)
+            .await
+            .map_err(|e| anyhow::anyhow!("Token Factory: {e:#}"))
+    }
+}
+
+/// A Token Factory connection's options as they are stored: at most a model,
+/// trimmed; an empty one is no option at all.
+pub fn token_factory_options(
+    options: &BTreeMap<String, String>,
+) -> anyhow::Result<BTreeMap<String, String>> {
+    if let Some(other) = options.keys().find(|k| k.as_str() != OPTION_MODEL) {
+        anyhow::bail!("a Token Factory connection takes no option `{other}`");
+    }
+    Ok(options
+        .get(OPTION_MODEL)
+        .map(|m| m.trim())
+        .filter(|m| !m.is_empty())
+        .map(|m| BTreeMap::from([(OPTION_MODEL.to_owned(), m.to_owned())]))
+        .unwrap_or_default())
+}
+
+/// What a Token Factory key test says: the models it lists, and whether the
+/// model the connection names is among them.
+fn token_factory_identity(listed: Vec<ModelInfo>, model: Option<&str>) -> DriverIdentity {
+    let checks: Vec<DriverCheck> = model
+        .map(|model| {
+            let ok = listed.iter().any(|m| m.id == model);
+            DriverCheck {
+                name: model.to_owned(),
+                ok,
+                detail: if ok {
+                    "listed by Token Factory".to_owned()
+                } else {
+                    "named on the connection, but Token Factory does not list it".to_owned()
+                },
+            }
+        })
+        .into_iter()
+        .collect();
+    let mut identity = identity_from_models(listed, "Token Factory");
+    identity.checks = checks;
+    identity
+}
+
+#[async_trait]
+impl ConnectorDriver for TokenFactoryDriver {
+    fn provider(&self) -> &'static str {
+        TOKEN_FACTORY
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Token Factory"
+    }
+
+    fn default_base_url(&self) -> &'static str {
+        self.default_base_url
+    }
+
+    /// The configured Token Factory's host and nothing else.
+    fn base_url_rule(&self) -> HostRule {
+        HostRule::OneOf(self.hosts)
+    }
+
+    fn category(&self) -> ConnectorCategory {
+        ConnectorCategory::Ai
+    }
+
+    fn check_options(
+        &self,
+        _base_url: &str,
+        options: &BTreeMap<String, String>,
+    ) -> anyhow::Result<BTreeMap<String, String>> {
+        token_factory_options(options)
+    }
+
+    /// The address and the key, then the model it runs on.
+    fn form_fields(&self) -> Vec<FormField> {
+        vec![
+            FormField::base_url(self.default_base_url),
+            FormField::token(self.credential_label(), self.credential_hint(), true),
+            FormField::option(OPTION_MODEL, "Model", FieldKind::Text)
+                .placeholder(self.default_model.unwrap_or("the installation's model"))
+                .hint(
+                    "The model the assistant and the organization's pipeline ask for on this \
+                     key; empty is the installation's.",
+                ),
+        ]
+    }
+
+    async fn test(&self, auth: &ConnectionAuth) -> anyhow::Result<DriverIdentity> {
+        Ok(token_factory_identity(self.listed(&auth.token).await?, None))
+    }
+
+    async fn test_with_options(
+        &self,
+        auth: &ConnectionAuth,
+        options: &BTreeMap<String, String>,
+    ) -> anyhow::Result<DriverIdentity> {
+        let options = token_factory_options(options)?;
+        Ok(token_factory_identity(
+            self.listed(&auth.token).await?,
+            options.get(OPTION_MODEL).map(String::as_str),
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
@@ -538,6 +694,129 @@ mod tests {
         let slots = crate::connectors::sdk::drivers::slots();
         assert!(slots.contains(&ANTHROPIC_INSTANCE_ID), "{slots:?}");
         assert!(slots.contains(&OPENAI_INSTANCE_ID), "{slots:?}");
+    }
+
+    const TF_STAGING: &str = "https://23.111.239.47/v1";
+
+    fn token_factory(link: ProviderLink) -> TokenFactoryDriver {
+        TokenFactoryDriver::new(link, TF_STAGING, Some("deepseek-v4.1-flash-1017"))
+            .expect("an address with a host")
+    }
+
+    /// Token Factory is an AI provider of the proxy's own name, its address
+    /// the configured one, and its slot is in the port.
+    #[test]
+    fn token_factory_is_an_ai_driver_of_the_proxys_provider() {
+        let none: ProviderLink = Arc::new(|| anyhow::bail!("not in this test"));
+        let driver = token_factory(none.clone());
+        assert_eq!(driver.provider(), "token-factory");
+        assert_eq!(driver.display_name(), "Token Factory");
+        assert_eq!(driver.category(), ConnectorCategory::Ai);
+        assert_eq!(driver.default_base_url(), TF_STAGING);
+        assert!(TokenFactoryDriver::new(none, "  ", None).is_none());
+        let slots = crate::connectors::sdk::drivers::slots();
+        assert!(slots.contains(&TOKEN_FACTORY_INSTANCE_ID), "{slots:?}");
+    }
+
+    /// A Token Factory connection points at the configured host and nowhere
+    /// else: a stored key is never sent to a host of somebody's choosing.
+    #[test]
+    fn token_factory_is_pinned_to_the_configured_host() {
+        use crate::connectors::sdk::drivers::resolve_base_url;
+        let none: ProviderLink = Arc::new(|| anyhow::bail!("not in this test"));
+        let driver = token_factory(none);
+        assert_eq!(resolve_base_url(&driver, None).unwrap(), TF_STAGING);
+        assert!(resolve_base_url(&driver, Some("https://23.111.239.47/v1/")).is_ok());
+        for foreign in [
+            "https://23.111.239.48/v1",
+            "https://api.openai.com/v1",
+            "https://tf.example.org",
+            "http://23.111.239.47/v1",
+        ] {
+            assert!(
+                resolve_base_url(&driver, Some(foreign)).is_err(),
+                "{foreign} accepted"
+            );
+        }
+    }
+
+    /// The form: the address, the key, then the model it runs on, whose
+    /// empty value means the installation's model.
+    #[test]
+    fn token_factory_asks_for_a_model() {
+        use crate::connectors::sdk::drivers::{FieldKind, FormField};
+        let none: ProviderLink = Arc::new(|| anyhow::bail!("not in this test"));
+        let fields = token_factory(none).form_fields();
+        assert_eq!(
+            fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            [FormField::BASE_URL, FormField::TOKEN, OPTION_MODEL]
+        );
+        assert_eq!(fields[2].kind, FieldKind::Text);
+        assert!(!fields[2].required);
+        assert_eq!(fields[2].placeholder, "deepseek-v4.1-flash-1017");
+    }
+
+    #[test]
+    fn token_factory_options_are_a_model_at_most() {
+        let opts = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        assert_eq!(
+            token_factory_options(&opts(&[(OPTION_MODEL, " m-1 ")])).unwrap(),
+            opts(&[(OPTION_MODEL, "m-1")])
+        );
+        assert!(
+            token_factory_options(&opts(&[(OPTION_MODEL, "  ")]))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(token_factory_options(&opts(&[("flavour", "openai")])).is_err());
+    }
+
+    /// A key test asks the proxy's own Token Factory provider -- its
+    /// configured address and certificate rule, no address of the
+    /// connection's -- and checks the model the connection names.
+    #[tokio::test]
+    async fn a_token_factory_key_is_tested_through_the_proxys_provider() {
+        let seen = Arc::new(Recorded::default());
+        let driver = token_factory(link(seen.clone()));
+        let who = driver
+            .test(&auth("https://23.111.239.47/v1", "tf-key"))
+            .await
+            .unwrap();
+        assert_eq!(who.account, "Token Factory key accepted");
+        assert!(who.checks.is_empty());
+
+        let named = BTreeMap::from([(OPTION_MODEL.to_owned(), "m-1".to_owned())]);
+        let who = driver
+            .test_with_options(&auth("https://23.111.239.47/v1", "tf-key"), &named)
+            .await
+            .unwrap();
+        assert_eq!(who.checks.len(), 1);
+        assert!(who.checks[0].ok, "{:?}", who.checks);
+        let unlisted = BTreeMap::from([(OPTION_MODEL.to_owned(), "m-9".to_owned())]);
+        let who = driver
+            .test_with_options(&auth("https://23.111.239.47/v1", "tf-key"), &unlisted)
+            .await
+            .unwrap();
+        assert!(!who.checks[0].ok);
+
+        let error = driver
+            .test(&auth("https://23.111.239.47/v1", "sk-bad"))
+            .await
+            .expect_err("a refused key fails the test");
+        assert!(error.to_string().starts_with("Token Factory:"), "{error}");
+
+        let asked = seen.0.lock().unwrap();
+        assert!(
+            asked
+                .iter()
+                .all(|(provider, base, _)| provider == "token-factory" && base.is_none()),
+            "{asked:?}"
+        );
     }
 
     #[tokio::test]

@@ -11,7 +11,7 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::gateway;
-use super::providers::{KeySource, ProviderConfig};
+use super::providers::{KeySource, ProviderConfig, TOKEN_FACTORY, chat_model_for};
 use crate::studio_session::sdk::SessionModelNames;
 
 /// The proxy's answer: each provider's key resolved in the proxy's own order
@@ -40,11 +40,12 @@ impl SessionModelNames for ProxySessionModels {
             // chat completions to Token Factory on this proxy's route for it
             // (`STUDIO_CODEX_PROVIDER`, which the session's entrypoint writes
             // into Codex's config as a model provider).
-            if provider.name == "token-factory" {
-                if let (Some(model), Ok(Some(_))) = (
-                    provider.chat_model.as_deref(),
-                    self.keys.key_for(ctx, provider, Some(workspace_id)).await,
-                ) {
+            // The model is the key's connection's when it names one, else the
+            // installation's (`chat_model_for`).
+            if provider.name == TOKEN_FACTORY {
+                if let Ok(Some(key)) = self.keys.key_for(ctx, provider, Some(workspace_id)).await
+                    && let Some(model) = chat_model_for(provider, &key)
+                {
                     out.push("STUDIO_OPENCODE_PROVIDER=token-factory".to_owned());
                     out.push(format!("STUDIO_OPENCODE_MODEL={model}"));
                     if !openai_reached {

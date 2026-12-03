@@ -139,6 +139,7 @@ fn gateway_key(base: &str, flavour: &str, models: &str) -> ProviderKey {
         value: format!("tf-{flavour}"),
         payer: Payer::Organization,
         route: Some(route),
+        model: None,
     }
 }
 

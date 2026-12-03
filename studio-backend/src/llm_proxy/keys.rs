@@ -14,7 +14,14 @@
 //! 4. an **organization** AI connection of `P`;
 //! 5. the **platform's** model gateway speaking `P`'s API: an organization
 //!    connection of [`gateway::PROVIDER`] the platform's root holds, set once
-//!    by the installation's operator for every organization (Glasshouse OP-2).
+//!    by the installation's operator for every organization (Glasshouse OP-2);
+//!    for `token-factory`, the platform's Token Factory connection likewise.
+//!
+//! For `token-factory` (the installation's Token Factory,
+//! `STUDIO_TOKEN_FACTORY_BASE_URL`) steps 2-4 are AI connections of provider
+//! `token-factory`: their key goes to the configured Token Factory, with its
+//! certificate rule, exactly as a profile key does, and the model they name
+//! (option `model`) is what the chat and Studio's own completions ask for.
 //!
 //! At steps 2-4 a model gateway speaking `P`'s API (Token Factory) counts as
 //! a connection of `P`; a call on its key goes to the gateway
@@ -36,9 +43,18 @@ use uuid::Uuid;
 
 use super::gateway;
 use super::port::profile_key_id;
-use super::providers::{KeySource, OfferedKey, ProviderConfig, ProviderKey, scope_of_payer};
+use super::providers::{
+    KeySource, OPTION_MODEL, OfferedKey, ProviderConfig, ProviderKey, TOKEN_FACTORY,
+    scope_of_payer,
+};
 use crate::connectors::sdk::{Connectors, ModelKey, ModelKeyQuery};
 use crate::usage::port::Payer;
+
+/// The connector providers whose organization connection the platform's root
+/// holds answers for every organization that keeps none of its own (step 5):
+/// a model gateway, and the installation's Token Factory. Each still answers
+/// only for the proxy provider it holds a key for ([`gateway::accepts`]).
+pub const PLATFORM_PROVIDERS: &[&str] = &[gateway::PROVIDER, TOKEN_FACTORY];
 
 /// The caller's own key, from their profile.
 #[async_trait]
@@ -142,7 +158,7 @@ impl ConnectionKeys for ConnectorKeys {
         };
         let wanted = ModelKeyQuery {
             accepts: &accepts,
-            platform_providers: &[gateway::PROVIDER],
+            platform_providers: PLATFORM_PROVIDERS,
         };
         let key = self.0.get()?.model_key_for(ctx, workspace, &wanted).await?;
         Some(key_of(key))
@@ -159,7 +175,7 @@ impl ConnectionKeys for ConnectorKeys {
         };
         let wanted = ModelKeyQuery {
             accepts: &accepts,
-            platform_providers: &[gateway::PROVIDER],
+            platform_providers: PLATFORM_PROVIDERS,
         };
         let Some(connectors) = self.0.get() else {
             return Vec::new();
@@ -190,15 +206,23 @@ pub fn offered_of(key: ModelKey) -> OfferedKey {
 pub const PROFILE_SCOPE: &str = "profile";
 
 /// A connection's key as a call goes out on it: to the provider's own
-/// address, or, from a model gateway, along the gateway's route.
+/// address, or, from a model gateway, along the gateway's route; with the
+/// model the connection names, if it names one (Token Factory's
+/// [`OPTION_MODEL`]).
 pub fn key_of(key: ModelKey) -> ProviderKey {
     let route = (key.provider == gateway::PROVIDER)
         .then(|| gateway::route(&key.base_url, &key.options))
         .flatten();
+    let model = key
+        .options
+        .get(OPTION_MODEL)
+        .map(|m| m.trim().to_owned())
+        .filter(|m| !m.is_empty());
     ProviderKey {
         value: key.token,
         payer: payer_of_scope(&key.scope),
         route,
+        model,
     }
 }
 
@@ -387,6 +411,36 @@ mod tests {
         let route = tf.route.expect("a gateway's route");
         assert_eq!(route.base_url, "https://tf.example.com");
         assert_eq!(route.models, ["claude-a"]);
+    }
+
+    /// A Token Factory connection's key goes to the proxy's Token Factory
+    /// provider as a profile key does -- no route of its own -- and carries
+    /// the model the connection names, trimmed; a blank one is none.
+    #[test]
+    fn a_token_factory_key_carries_its_model() {
+        let named = key_of(model_key(
+            TOKEN_FACTORY,
+            "organization",
+            &[(OPTION_MODEL, " deepseek-v4.1-flash-1017 ")],
+        ));
+        assert_eq!(named.route, None);
+        assert_eq!(named.payer, Payer::Organization);
+        assert_eq!(named.model.as_deref(), Some("deepseek-v4.1-flash-1017"));
+
+        let blank = key_of(model_key(TOKEN_FACTORY, "personal", &[(OPTION_MODEL, " ")]));
+        assert_eq!(blank, ProviderKey::direct("sk-tf".into(), Payer::Personal));
+    }
+
+    /// Token Factory's connection answers for the proxy's `token-factory`
+    /// provider only, and the platform's one answers for every organization.
+    #[test]
+    fn a_token_factory_connection_answers_for_token_factory() {
+        let none = BTreeMap::new();
+        assert!(gateway::accepts(TOKEN_FACTORY, TOKEN_FACTORY, &none));
+        assert!(!gateway::accepts("openai", TOKEN_FACTORY, &none));
+        assert!(!gateway::accepts("anthropic", TOKEN_FACTORY, &none));
+        assert!(PLATFORM_PROVIDERS.contains(&TOKEN_FACTORY));
+        assert!(PLATFORM_PROVIDERS.contains(&gateway::PROVIDER));
     }
 
     /// Every key is offered in resolution order: the profile key first, then

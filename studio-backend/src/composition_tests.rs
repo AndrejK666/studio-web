@@ -41,6 +41,7 @@ const KIT_GEARS: &[(&str, &str)] = &[
     ("anthropic-connector-plugin", "assistant"),
     ("openai-connector-plugin", "assistant"),
     ("llm-gateway-connector-plugin", "assistant"),
+    ("token-factory-connector-plugin", "assistant"),
     ("studio-theia", "ide"),
 ];
 

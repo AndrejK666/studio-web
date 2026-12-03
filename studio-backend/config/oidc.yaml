@@ -955,6 +955,15 @@ gears:
       hosts: []
       label: "Token Factory"
 
+  # The installation's Token Factory as an AI connection of provider
+  # `token-factory`: offered only when STUDIO_TOKEN_FACTORY_BASE_URL is set
+  # (Helm backend.tokenFactory.baseUrl); pinned to that host, its key used as
+  # a profile key `token-factory-key` is. See src/llm_proxy/README.md.
+  token-factory-connector-plugin:
+    config:
+      vendor: "constructorfabric"
+      priority: 100
+
   # Chat platforms — where Studio delivers notifications. Two drivers per
   # platform, and the difference matters when configuring one:
   #

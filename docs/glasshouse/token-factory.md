@@ -18,6 +18,15 @@ In short:
 - the operator makes it once as an organization connection of the platform's
   root, and every organization uses it unless it connects its own.
 
+An installation configured with `backend.tokenFactory` (TEST:
+`STUDIO_TOKEN_FACTORY_BASE_URL`, `STUDIO_TOKEN_FACTORY_MODEL`) has a second,
+simpler path: a **Token Factory** connection (`token-factory`), pinned to the
+configured host, holding only the key and optionally a model. An organization
+owner adds it once (Connections › Add connection › AI › Token Factory), and the
+organization's background pipeline (domain model, mapping) then runs on Token
+Factory's OpenAI-compatible chat with that model. See
+[`studio-backend/src/llm_proxy/README.md`](../../studio-backend/src/llm_proxy/README.md#the-installations-token-factory-token-factory).
+
 ## Model names in the session
 
 Claude Code and Codex in an IDE session ask for their own default model names

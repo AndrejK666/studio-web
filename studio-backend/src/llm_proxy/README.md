@@ -100,3 +100,26 @@ front of it: a LiteLLM proxy (the gateway gears-matcher talks to,
 for Claude Code, and the gateway itself with `flavour: openai` for Codex and
 the chat. Not built here. What we need from the Token Factory team:
 [`docs/glasshouse/token-factory.md`](../../../docs/glasshouse/token-factory.md).
+
+## The installation's Token Factory (`token-factory`)
+
+When the deployment sets `STUDIO_TOKEN_FACTORY_BASE_URL` (Helm
+`backend.tokenFactory.baseUrl`; model `STUDIO_TOKEN_FACTORY_MODEL`, staging
+certificate `STUDIO_TOKEN_FACTORY_STAGING_TLS`), the proxy has a third
+provider, `token-factory`, speaking OpenAI's chat completions, and the plugin
+gear `token-factory-connector-plugin` (`plugins/token_factory`, driver
+`TokenFactoryDriver`) offers it as an AI connection of the same provider: an
+owner adds it under Connections › Add connection › AI › Token Factory with
+the key, and optionally a `model`. Without the address neither exists. The
+connection's address is pinned to the configured host, and its key goes where
+a member's profile key `token-factory-key` goes -- the configured address,
+with the staging certificate exception when that is on; the key test lists
+models there the same way. Connections are found in the usual order
+(personal, workspace, organization, then the platform root's organization
+connection, `keys::PLATFORM_PROVIDERS`). The chat and Studio's own completions
+-- the organization's background spec pipeline among them -- take
+`token-factory` after Anthropic and OpenAI, on the model the connection names,
+else `STUDIO_TOKEN_FACTORY_MODEL` (`providers::chat_model_for`); with neither,
+Token Factory is not asked. Anthropic's and OpenAI's keys keep their own chat
+models. A pipeline that finds no key says so in the organization's terms,
+naming the providers this installation offers (`documents::pipeline::stopped_reason`).

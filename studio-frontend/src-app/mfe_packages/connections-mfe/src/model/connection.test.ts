@@ -7,6 +7,7 @@ describe('provider glyphs', () => {
     expect(iconFor('github')).toBe(Github);
     expect(iconFor('slack')).toBe(Slack);
     expect(iconFor('llm-gateway')).toBe(Sparkles);
+    expect(iconFor('token-factory')).toBe(Sparkles);
     expect(iconFor('gitea')).toBe(Coffee);
   });
 

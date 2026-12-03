@@ -167,6 +167,70 @@ pub trait ModelProviders: Send + Sync {
     }
 }
 
+/// The proxy provider of the installation's Token Factory
+/// (`STUDIO_TOKEN_FACTORY_BASE_URL`), and the connector provider of an AI
+/// connection holding a Token Factory key.
+pub const TOKEN_FACTORY: &str = "token-factory";
+
+/// The option an AI connection names its model with (Token Factory's): what
+/// the chat and Studio's own completions ask for on its key, instead of the
+/// provider's chat model.
+pub const OPTION_MODEL: &str = "model";
+
+/// What a caller without a key is told: where to put one. `provider` is one
+/// provider's name, or several as `a, b or c`.
+pub fn no_key_message(provider: &str) -> String {
+    format!(
+        "No {provider} key for you: add one to your Studio profile, or connect one \
+         (for yourself or this workspace) under Connections."
+    )
+}
+
+/// A model provider's name as a person reads it.
+pub fn provider_label(name: &str) -> &str {
+    match name {
+        "anthropic" => "Anthropic",
+        "openai" => "OpenAI",
+        TOKEN_FACTORY => "Token Factory",
+        other => other,
+    }
+}
+
+/// The providers a [`no_key_message`] names, as a person reads them
+/// ([`provider_label`]), when `message` is one -- for a caller that is not a
+/// person (the organization's background pipeline) to say it in its own
+/// terms. The clients recognise the message by its words (`isNoKeyRefusal`),
+/// so it is read back here rather than changed.
+pub fn no_key_providers(message: &str) -> Option<Vec<String>> {
+    // Found wherever it is, so a stop that says which document it was
+    // reading before the refusal is read too.
+    let head = message
+        .split_once(" key for you: add one to your Studio profile")?
+        .0;
+    let names = &head[head.rfind("No ")? + "No ".len()..];
+    let (init, last) = match names.rsplit_once(" or ") {
+        Some((init, last)) => (init, Some(last)),
+        None => (names, None),
+    };
+    let labels: Vec<String> = init
+        .split(", ")
+        .chain(last)
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(|n| provider_label(n).to_owned())
+        .collect();
+    (!labels.is_empty()).then_some(labels)
+}
+
+/// `a, b or c`.
+pub fn either_of(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [init @ .., last] => format!("{} or {last}", init.join(", ")),
+    }
+}
+
 /// What a caller choosing a key that is not theirs is told.
 pub fn not_offered(key: &str) -> String {
     format!(
@@ -227,5 +291,38 @@ impl ModelProviders for OnKey {
         self.inner
             .complete_on(ctx, request, Some(key.unwrap_or(&self.key)))
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A refusal is read back into the providers it names, as a person reads
+    /// them; any other message is not one.
+    #[test]
+    fn a_no_key_refusal_names_its_providers() {
+        assert_eq!(
+            no_key_providers(&no_key_message("anthropic, openai or token-factory")),
+            Some(vec![
+                "Anthropic".to_owned(),
+                "OpenAI".to_owned(),
+                "Token Factory".to_owned()
+            ])
+        );
+        assert_eq!(
+            no_key_providers(&no_key_message("openai")),
+            Some(vec!["OpenAI".to_owned()])
+        );
+        assert_eq!(
+            no_key_providers(&format!("docs/prd.md: {}", no_key_message("token-factory"))),
+            Some(vec!["Token Factory".to_owned()])
+        );
+        assert_eq!(no_key_providers("openai 401 Unauthorized"), None);
+        assert_eq!(no_key_providers(&not_offered("profile:openai")), None);
+        assert_eq!(
+            either_of(&["A".to_owned(), "B".to_owned(), "C".to_owned()]),
+            "A, B or C"
+        );
     }
 }

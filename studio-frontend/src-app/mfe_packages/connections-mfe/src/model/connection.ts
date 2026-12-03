@@ -35,6 +35,8 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   openai: Bot,
   // A model gateway (Token Factory) is an AI provider too.
   'llm-gateway': Sparkles,
+  // The installation's Token Factory (`STUDIO_TOKEN_FACTORY_BASE_URL`).
+  'token-factory': Sparkles,
   slack: Slack,
   // No Zulip or Discord mark either, so a chat glyph each, distinct enough to
   // tell apart in a list.

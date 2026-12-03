@@ -312,6 +312,37 @@ async fn without_a_usable_key_the_build_stops_and_the_step_says_why_and_stays_st
     );
 }
 
+/// The model layer's "no key for you" is a person's message (their profile,
+/// their Connections). The pipeline runs as the organization, so it says
+/// where the organization's AI connection is added and which providers this
+/// installation offers -- Token Factory among them when configured.
+#[test]
+fn a_missing_key_is_told_in_the_organizations_terms() {
+    let refused = crate::llm_proxy::port::no_key_message("anthropic, openai or token-factory");
+    let shown = stopped_reason(&refused);
+    assert!(!shown.contains("Studio profile, or connect one"), "{shown}");
+    assert!(
+        shown.contains("No AI connection of the organization answers for Anthropic, OpenAI or Token Factory"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("Add connection, AI: Anthropic, OpenAI, Token Factory"),
+        "{shown}"
+    );
+
+    // Without Token Factory configured, it is not offered.
+    let shown = stopped_reason(&crate::llm_proxy::port::no_key_message("anthropic or openai"));
+    assert!(shown.contains("for Anthropic or OpenAI."), "{shown}");
+    assert!(!shown.contains("Token Factory"), "{shown}");
+
+    // Any other stop keeps its own words.
+    let shown = stopped_reason("token-factory 429 Too Many Requests: slow down");
+    assert!(
+        shown.starts_with("token-factory 429 Too Many Requests: slow down. The pipeline"),
+        "{shown}"
+    );
+}
+
 // ── the chain goes on ────────────────────────────────────────────────────
 
 /// One queued call: kind, payload, dedup key, and whether it was a replace.

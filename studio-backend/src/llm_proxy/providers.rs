@@ -98,14 +98,28 @@ pub struct ProviderConfig {
     /// mergeWithFollowingUserMessage | skip`.
     #[serde(default = "default_developer_message_settings")]
     pub developer_message_settings: String,
+    /// Whether an AI connection of this provider may name the chat model
+    /// itself ([`OPTION_MODEL`]): the chat and Studio's own completions then
+    /// go out on this provider even without a `chat_model`, on the model the
+    /// caller's connection names. Token Factory's.
+    #[serde(default)]
+    pub model_from_connection: bool,
 }
+
+pub use super::port::{OPTION_MODEL, TOKEN_FACTORY, no_key_message};
 
 const TOKEN_FACTORY_STAGING: &str = "https://23.111.239.47/v1";
 
 impl ProviderConfig {
+    /// Whether the chat may go out on this provider: it has a chat model, or
+    /// its connections name one.
+    pub fn may_chat(&self) -> bool {
+        self.model_from_connection || self.chat_model.as_deref().is_some_and(|m| !m.is_empty())
+    }
+
     pub fn staging_tls_enabled(&self) -> bool {
         self.allow_invalid_staging_certificate
-            && self.name == "token-factory"
+            && self.name == TOKEN_FACTORY
             && self.base_url.trim_end_matches('/') == TOKEN_FACTORY_STAGING
     }
 
@@ -151,6 +165,7 @@ pub fn default_providers() -> Vec<ProviderConfig> {
             chat_model: Some("claude-sonnet-5-5".into()),
             chat_path: "v1/chat/completions".into(),
             developer_message_settings: default_developer_message_settings(),
+            model_from_connection: false,
         },
         ProviderConfig {
             name: "openai".into(),
@@ -163,23 +178,45 @@ pub fn default_providers() -> Vec<ProviderConfig> {
             chat_model: Some("gpt-4.1-mini".into()),
             chat_path: default_chat_path(),
             developer_message_settings: default_developer_message_settings(),
+            model_from_connection: false,
         },
     ];
     providers.extend(token_factory_from_env(|name| std::env::var(name).ok()));
     providers
 }
 
+/// The installation's Token Factory address, `STUDIO_TOKEN_FACTORY_BASE_URL`,
+/// when it names one: what makes the provider below and its connector driver
+/// (`token-factory-connector-plugin`) exist at all.
+pub fn token_factory_base_url(var: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let base_url = var("STUDIO_TOKEN_FACTORY_BASE_URL")?.trim().to_owned();
+    (!base_url.is_empty()).then_some(base_url)
+}
+
+/// The installation's Token Factory model, `STUDIO_TOKEN_FACTORY_MODEL`, when
+/// it names one.
+pub fn token_factory_model(var: impl Fn(&str) -> Option<String>) -> Option<String> {
+    var("STUDIO_TOKEN_FACTORY_MODEL")
+        .map(|m| m.trim().to_owned())
+        .filter(|m| !m.is_empty())
+}
+
 /// A Token Factory (LiteLLM) provider when the deployment names its address,
 /// `STUDIO_TOKEN_FACTORY_BASE_URL`; its model `STUDIO_TOKEN_FACTORY_MODEL`.
-/// A member keeps their key as the private profile entry `token-factory-key`
-/// (or an AI connection of provider `token-factory`). The staging address
-/// has no trusted certificate yet: `STUDIO_TOKEN_FACTORY_STAGING_TLS=true`
-/// accepts it there, and only there ([`ProviderConfig::staging_tls_enabled`]).
+///
+/// A member keeps their key as the private profile entry `token-factory-key`;
+/// anyone may also reach one through an AI connection of provider
+/// `token-factory` (personal, workspace, organization, or the platform's).
+/// Either way the call goes to this provider's address with this provider's
+/// certificate rule: a connection's address is pinned to the same host, and
+/// its key is sent nowhere else. A connection may name its own model
+/// ([`OPTION_MODEL`]), which wins over `STUDIO_TOKEN_FACTORY_MODEL`.
+///
+/// The staging address has no trusted certificate yet:
+/// `STUDIO_TOKEN_FACTORY_STAGING_TLS=true` accepts it there, and only there
+/// ([`ProviderConfig::staging_tls_enabled`]).
 fn token_factory_from_env(var: impl Fn(&str) -> Option<String>) -> Option<ProviderConfig> {
-    let base_url = var("STUDIO_TOKEN_FACTORY_BASE_URL")?.trim().to_owned();
-    if base_url.is_empty() {
-        return None;
-    }
+    let base_url = token_factory_base_url(&var)?;
     let on = |name: &str| {
         var(name).is_some_and(|v| {
             matches!(
@@ -189,16 +226,17 @@ fn token_factory_from_env(var: impl Fn(&str) -> Option<String>) -> Option<Provid
         })
     };
     Some(ProviderConfig {
-        name: "token-factory".into(),
+        name: TOKEN_FACTORY.into(),
         base_url,
         allow_invalid_staging_certificate: on("STUDIO_TOKEN_FACTORY_STAGING_TLS"),
         secret_ref: "token-factory-key".into(),
         key_header: KeyHeader::Bearer,
         models_path: default_models_path(),
         request_headers: BTreeMap::new(),
-        chat_model: var("STUDIO_TOKEN_FACTORY_MODEL").filter(|m| !m.trim().is_empty()),
+        chat_model: token_factory_model(&var),
         chat_path: default_chat_path(),
         developer_message_settings: default_developer_message_settings(),
+        model_from_connection: true,
     })
 }
 
@@ -273,6 +311,12 @@ pub struct ProviderKey {
     /// Where a key read from a model gateway's connection goes instead of the
     /// provider's own address ([`super::gateway`]); `None` for every other key.
     pub route: Option<Route>,
+    /// The model the key's connection names ([`OPTION_MODEL`], Token
+    /// Factory's): what the chat and Studio's own completions ask for on it
+    /// when the provider takes its model from a connection
+    /// ([`ProviderConfig::model_from_connection`]). `None` for a profile key
+    /// and for a connection that names none.
+    pub model: Option<String>,
 }
 
 impl ProviderKey {
@@ -282,6 +326,7 @@ impl ProviderKey {
             value,
             payer,
             route: None,
+            model: None,
         }
     }
 
@@ -450,6 +495,29 @@ fn chat_model_on(key: &ProviderKey, model: &str) -> String {
     }
 }
 
+/// The model a chat or a completion on `key` at `provider` asks for, or
+/// `None` when there is none to ask for: the model the key's connection
+/// names, when the provider takes one from a connection
+/// ([`ProviderConfig::model_from_connection`]); else the provider's
+/// `chat_model`. Then held to a gateway's allow-list ([`chat_model_on`]).
+///
+/// So the organization's Token Factory connection runs the background
+/// pipeline on Token Factory's model, never on an Anthropic or OpenAI name,
+/// and an Anthropic or OpenAI key keeps its provider's chat model.
+pub fn chat_model_for(provider: &ProviderConfig, key: &ProviderKey) -> Option<String> {
+    let named = key
+        .model
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| provider.model_from_connection && !m.is_empty());
+    let model = named.or(provider
+        .chat_model
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty()))?;
+    Some(chat_model_on(key, model))
+}
+
 /// A provider a member may keep a profile key for: a private credstore
 /// secret, owned by the member, named by `secret_ref`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -537,13 +605,6 @@ pub fn upstream_headers(
     out
 }
 
-/// What a caller without a key is told: where to put one.
-pub fn no_key_message(provider: &str) -> String {
-    format!(
-        "No {provider} key for you: add one to your Studio profile, or connect one \
-         (for yourself or this workspace) under Connections."
-    )
-}
 
 /// The most of a request body read to check its model against an allow-list:
 /// a conversation with its attachments, well past any prompt a model takes.
@@ -739,7 +800,7 @@ impl Providers {
         let names: Vec<&str> = self
             .list
             .iter()
-            .filter(|p| p.chat_model.is_some())
+            .filter(|p| p.may_chat())
             .map(|p| p.name.as_str())
             .collect();
         match names.as_slice() {
@@ -757,14 +818,19 @@ impl Providers {
         workspace: Option<Uuid>,
     ) -> Option<ChatChoice<'_>> {
         for provider in &self.list {
-            let Some(model) = provider.chat_model.as_deref().filter(|m| !m.is_empty()) else {
+            if !provider.may_chat() {
                 continue;
-            };
+            }
             match self.keys.key_for(ctx, provider, workspace).await {
                 Ok(Some(key)) => {
+                    // A connection naming no model on a provider without one
+                    // of its own: nothing to ask for here, so the next one.
+                    let Some(model) = chat_model_for(provider, &key) else {
+                        continue;
+                    };
                     return Some(ChatChoice {
                         provider,
-                        model: chat_model_on(&key, model),
+                        model,
                         key,
                     });
                 }
@@ -790,13 +856,15 @@ impl Providers {
     ) -> Vec<(KeyOption, ChatChoice<'_>)> {
         let mut out = Vec::new();
         for provider in &self.list {
-            let Some(model) = provider.chat_model.as_deref().filter(|m| !m.is_empty()) else {
+            if !provider.may_chat() {
                 continue;
-            };
+            }
             match self.keys.keys_for(ctx, provider, workspace).await {
                 Ok(keys) => {
                     for offered in keys {
-                        let model = chat_model_on(&offered.key, model);
+                        let Some(model) = chat_model_for(provider, &offered.key) else {
+                            continue;
+                        };
                         out.push((
                             KeyOption {
                                 id: offered.id,
@@ -1315,6 +1383,131 @@ mod tests {
 
         provider.name = "openai".into();
         assert!(!provider.uses_staging_tls(staging));
+    }
+
+    /// Keys by provider, as a caller's connections give them.
+    struct ConnectionKeysOf(Vec<(&'static str, ProviderKey)>);
+
+    #[async_trait]
+    impl KeySource for ConnectionKeysOf {
+        async fn key_for(
+            &self,
+            _: &SecurityContext,
+            provider: &ProviderConfig,
+            _: Option<Uuid>,
+        ) -> anyhow::Result<Option<ProviderKey>> {
+            Ok(self
+                .0
+                .iter()
+                .find(|(p, _)| *p == provider.name)
+                .map(|(_, k)| k.clone()))
+        }
+    }
+
+    fn token_factory(model: Option<&str>) -> ProviderConfig {
+        let model = model.map(str::to_owned);
+        token_factory_from_env(move |name| match name {
+            "STUDIO_TOKEN_FACTORY_BASE_URL" => Some("https://23.111.239.47/v1".to_owned()),
+            "STUDIO_TOKEN_FACTORY_MODEL" => model.clone(),
+            _ => None,
+        })
+        .expect("configured")
+    }
+
+    fn org_key(model: Option<&str>) -> ProviderKey {
+        ProviderKey {
+            model: model.map(str::to_owned),
+            ..ProviderKey::direct("tf-org".into(), Payer::Organization)
+        }
+    }
+
+    /// The model a call asks for: the connection's on Token Factory, else
+    /// the installation's; Anthropic and OpenAI keep their own, whatever a
+    /// key carries.
+    #[test]
+    fn the_model_is_the_connections_on_token_factory_only() {
+        let configured = token_factory(Some("deepseek-v4.1-flash-1017"));
+        assert!(configured.model_from_connection);
+        assert_eq!(
+            chat_model_for(&configured, &org_key(None)).as_deref(),
+            Some("deepseek-v4.1-flash-1017")
+        );
+        assert_eq!(
+            chat_model_for(&configured, &org_key(Some("tf-other"))).as_deref(),
+            Some("tf-other")
+        );
+        let unconfigured = token_factory(None);
+        assert_eq!(unconfigured.chat_model, None);
+        assert!(unconfigured.may_chat());
+        assert_eq!(chat_model_for(&unconfigured, &org_key(None)), None);
+        assert_eq!(
+            chat_model_for(&unconfigured, &org_key(Some("tf-own"))).as_deref(),
+            Some("tf-own")
+        );
+        let anthropic = &default_providers()[0];
+        assert_eq!(
+            chat_model_for(anthropic, &org_key(Some("tf-own"))).as_deref(),
+            Some("claude-sonnet-5-5")
+        );
+    }
+
+    /// The organization's background pipeline (Studio's own completion, no
+    /// person's key): with only a Token Factory connection it goes to Token
+    /// Factory, on Token Factory's model and OpenAI's chat completions; with
+    /// an Anthropic connection too, Anthropic answers as before.
+    #[tokio::test]
+    async fn the_organizations_token_factory_answers_studios_own_calls() {
+        let mut list = default_providers();
+        list.push(token_factory(Some("deepseek-v4.1-flash-1017")));
+        let providers = |keys: Vec<(&'static str, ProviderKey)>| Providers {
+            client: reqwest::Client::new(),
+            staging_client: None,
+            list: list.clone(),
+            keys: Arc::new(ConnectionKeysOf(keys)),
+            access: Arc::new(Reach(true)),
+            usage: Usage::none(),
+        };
+
+        let only_tf = providers(vec![("token-factory", org_key(None))]);
+        let choice = only_tf.chat_choice(&person(0x7A5), None).await.expect("a key");
+        assert_eq!(choice.provider.name, "token-factory");
+        assert_eq!(choice.model, "deepseek-v4.1-flash-1017");
+        assert_eq!(choice.provider.chat_path, "chat/completions");
+        assert_eq!(choice.key.base_url(choice.provider), "https://23.111.239.47/v1");
+        assert_eq!(choice.key.chat_key_header(), &KeyHeader::Bearer);
+
+        let named = providers(vec![("token-factory", org_key(Some("tf-own")))]);
+        let choice = named.chat_choice(&person(0x7A5), None).await.expect("a key");
+        assert_eq!(choice.model, "tf-own");
+
+        let both = providers(vec![
+            ("token-factory", org_key(None)),
+            (
+                "anthropic",
+                ProviderKey::direct("sk-ant".into(), Payer::Organization),
+            ),
+        ]);
+        let choice = both.chat_choice(&person(0x7A5), None).await.expect("a key");
+        assert_eq!(choice.provider.name, "anthropic");
+        assert_eq!(choice.model, "claude-sonnet-5-5");
+
+        // Nothing at all: the refusal names Token Factory among the providers.
+        let none = providers(vec![]);
+        let settings = none.client_config(&person(0x7A5), None).await;
+        assert_eq!(
+            settings.reason.as_deref(),
+            Some(no_key_message("anthropic, openai or token-factory").as_str())
+        );
+
+        // Token Factory without a model anywhere is not asked.
+        let mut bare = list.clone();
+        bare.pop();
+        bare.push(token_factory(None));
+        let unnamed = Providers {
+            list: bare,
+            ..providers(vec![("token-factory", org_key(None))])
+        };
+        assert!(unnamed.chat_choice(&person(0x7A5), None).await.is_none());
     }
 
     #[test]
