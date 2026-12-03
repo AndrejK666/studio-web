@@ -324,6 +324,14 @@ pub struct ProjectBuildDto {
     /// For `own` without `chart`: how the default chart runs the image.
     #[serde(default)]
     pub web: Option<WebAppDto>,
+    /// For `own`: the build's components, one per repository of the project
+    /// it builds from, in order. Each builds its images from its repository
+    /// and publishes one chart, which a deploy installs as a release of its
+    /// own. When given (not empty) it is the whole build and `images`,
+    /// `chart` and `web` are not read; an answer always lists every
+    /// component and repeats the first one's in `images`, `chart` and `web`.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub components: Vec<OwnComponentDto>,
     /// For `own`: keep BuildKit's state on a claim in the build namespace
     /// between builds (layers and `RUN --mount=type=cache`); absent, each
     /// build starts cold.
@@ -425,6 +433,26 @@ pub struct BuildCacheDto {
     /// The claim's storage class; the cluster's default when absent.
     #[serde(default)]
     pub storage_class: Option<String>,
+}
+
+/// One component of an own build: a repository of the project, its images
+/// and its chart.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request, response)]
+pub struct OwnComponentDto {
+    /// `full_path` of one of the project's repositories; absent, the home
+    /// repository (the one the product's description travels with).
+    #[serde(default)]
+    pub source: Option<String>,
+    /// One image per Dockerfile, paths from this repository's root.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub images: Vec<OwnImageDto>,
+    /// The chart's folder in this repository; absent, Studio's default
+    /// chart runs the component's one image, as `web` says.
+    #[serde(default)]
+    pub chart: Option<String>,
+    #[serde(default)]
+    pub web: Option<WebAppDto>,
 }
 
 #[derive(Debug)]
@@ -563,72 +591,108 @@ fn build_dto(b: Option<super::model::OwnBuild>) -> ProjectBuildDto {
             images: Vec::new(),
             chart: None,
             web: None,
+            components: Vec::new(),
             cache: None,
         },
-        Some(b) => ProjectBuildDto {
-            kind: "own".into(),
-            images: b
-                .images
+        Some(b) => {
+            let first = b.components.first().cloned();
+            let components: Vec<OwnComponentDto> = b
+                .components
                 .into_iter()
-                .map(|i| OwnImageDto {
-                    app: i.app,
-                    name: i.name,
-                    dockerfile: i.dockerfile,
-                    context: Some(i.context),
-                    repository_path: i.values.repository,
-                    tag_path: i.values.tag,
-                    image_path: i.values.image,
-                    secret_name_path: i.values.secret_name,
-                    secret_keys_path: i.values.secret_keys,
-                    build_args: i.build_args,
-                    target: i.target,
-                    build_secrets: i.build_secrets,
+                .map(|c| OwnComponentDto {
+                    source: c.source,
+                    images: c.images.into_iter().map(image_dto).collect(),
+                    chart: c.chart,
+                    web: c.web.map(web_dto),
                 })
-                .collect(),
-            chart: b.chart,
-            web: b.web.map(web_dto),
-            cache: b.cache.map(|c| BuildCacheDto {
-                size: Some(c.size),
-                storage_class: c.storage_class,
-            }),
+                .collect();
+            ProjectBuildDto {
+                kind: "own".into(),
+                images: first
+                    .as_ref()
+                    .map(|c| c.images.iter().cloned().map(image_dto).collect())
+                    .unwrap_or_default(),
+                chart: first.as_ref().and_then(|c| c.chart.clone()),
+                web: first.and_then(|c| c.web).map(web_dto),
+                cache: b.cache.map(|c| BuildCacheDto {
+                    size: Some(c.size),
+                    storage_class: c.storage_class,
+                }),
+                components,
+            }
+        }
+    }
+}
+
+fn image_dto(i: super::model::OwnImage) -> OwnImageDto {
+    OwnImageDto {
+        app: i.app,
+        name: i.name,
+        dockerfile: i.dockerfile,
+        context: Some(i.context),
+        repository_path: i.values.repository,
+        tag_path: i.values.tag,
+        image_path: i.values.image,
+        secret_name_path: i.values.secret_name,
+        secret_keys_path: i.values.secret_keys,
+        build_args: i.build_args,
+        target: i.target,
+        build_secrets: i.build_secrets,
+    }
+}
+
+fn own_image(i: OwnImageDto) -> super::model::OwnImage {
+    super::model::OwnImage {
+        app: i.app,
+        name: i.name,
+        dockerfile: i.dockerfile,
+        context: i.context.unwrap_or_else(|| ".".into()),
+        values: super::model::ValuesPaths {
+            repository: i.repository_path,
+            tag: i.tag_path,
+            image: i.image_path,
+            secret_name: i.secret_name_path,
+            secret_keys: i.secret_keys_path,
         },
+        build_args: i.build_args,
+        target: i.target,
+        build_secrets: i.build_secrets,
     }
 }
 
 fn own_build(r: ProjectBuildDto) -> Result<Option<super::model::OwnBuild>, CanonicalError> {
     match r.kind.trim() {
         "gears" => Ok(None),
-        "own" => Ok(Some(super::model::OwnBuild {
-            images: r
-                .images
-                .into_iter()
-                .map(|i| super::model::OwnImage {
-                    app: i.app,
-                    name: i.name,
-                    dockerfile: i.dockerfile,
-                    context: i.context.unwrap_or_else(|| ".".into()),
-                    values: super::model::ValuesPaths {
-                        repository: i.repository_path,
-                        tag: i.tag_path,
-                        image: i.image_path,
-                        secret_name: i.secret_name_path,
-                        secret_keys: i.secret_keys_path,
-                    },
-                    build_args: i.build_args,
-                    target: i.target,
-                    build_secrets: i.build_secrets,
-                })
-                .collect(),
-            chart: r.chart,
-            web: r.web.map(web_app),
-            cache: r.cache.map(|c| super::model::BuildCache {
-                size: c
-                    .size
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or_else(|| "50Gi".into()),
-                storage_class: c.storage_class,
-            }),
-        })),
+        "own" => {
+            let components = if r.components.is_empty() {
+                vec![super::model::OwnComponent {
+                    source: None,
+                    images: r.images.into_iter().map(own_image).collect(),
+                    chart: r.chart,
+                    web: r.web.map(web_app),
+                }]
+            } else {
+                r.components
+                    .into_iter()
+                    .map(|c| super::model::OwnComponent {
+                        source: c.source,
+                        images: c.images.into_iter().map(own_image).collect(),
+                        chart: c.chart,
+                        web: c.web.map(web_app),
+                    })
+                    .collect()
+            };
+            Ok(Some(super::model::OwnBuild {
+                components,
+                cache: r.cache.map(|c| super::model::BuildCache {
+                    size: c
+                        .size
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| "50Gi".into()),
+                    storage_class: c.storage_class,
+                }),
+            }))
+        }
         other => Err(StudioEnvironmentsError::invalid_argument()
             .with_constraint(format!("kind is gears or own, not '{other}'"))
             .create()),
@@ -851,6 +915,12 @@ pub struct StudioBuildRequest {
     /// A branch, tag or commit; the repository's branch when absent.
     #[serde(default, rename = "ref")]
     pub git_ref: Option<String>,
+    /// A ref per repository of the project, by `full_path`, for a build of
+    /// its own Dockerfiles from several repositories (ADR-0054 §7): each
+    /// repository is built at its ref here, else its configured branch.
+    /// `ref` is the home repository's and wins over its entry here.
+    #[serde(default)]
+    pub refs: std::collections::BTreeMap<String, String>,
     /// "Build and run in Research": the build deploys itself to the
     /// environment once Research has built every image -- its run starts
     /// the deploy, whoever still watches, and the build's record names the
@@ -903,6 +973,24 @@ pub struct BuildRefsDto {
     pub items: Vec<BuildRefBranchDto>,
     /// How many branches the checkout holds; more than `items` when it
     /// holds over 100.
+    pub total: u32,
+    /// The project's other repositories, each with its own refs (same
+    /// fields, no `sources` of its own): what a build of several
+    /// repositories takes from each, asked for in `POST /builds` `refs`.
+    pub sources: Vec<SourceRefsDto>,
+}
+
+/// The refs of one more repository of the project.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct SourceRefsDto {
+    /// `full_path`.
+    pub repository: String,
+    /// The branch its config names, which a build takes when none is asked.
+    pub base_branch: String,
+    pub suggested: String,
+    pub synced: bool,
+    pub items: Vec<BuildRefBranchDto>,
     pub total: u32,
 }
 
@@ -1090,6 +1178,22 @@ pub struct EnvironmentDeploymentDto {
     pub public_url: Option<String>,
     /// Why it failed and what fixes it; only for a failed deploy (#1054).
     pub cause: Option<FailureCauseDto>,
+    /// A deploy of a build of several components (ADR-0054 §7): each further
+    /// release it installs beside `product`, in order. Empty for one.
+    pub components: Vec<DeployedReleaseDto>,
+}
+
+/// One further release of a deploy of a build of several components.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct DeployedReleaseDto {
+    /// The release, which is its chart's name.
+    pub release: String,
+    pub chart_ref: Option<String>,
+    pub chart_version: Option<String>,
+    pub images: Vec<ImageDto>,
+    /// The repository it was built from, `full_path`.
+    pub source: Option<String>,
 }
 
 #[derive(Debug)]
@@ -1138,10 +1242,29 @@ fn deployment_dto(d: Deployment) -> EnvironmentDeploymentDto {
             research,
         ))
     });
+    let components = d
+        .components
+        .iter()
+        .map(|c| DeployedReleaseDto {
+            release: c.release.clone(),
+            chart_ref: c.chart_ref.as_ref().map(|r| r.reference.clone()),
+            chart_version: c.chart_ref.as_ref().map(|r| r.version.clone()),
+            images: c
+                .images
+                .iter()
+                .map(|i| ImageDto {
+                    app: i.app.clone(),
+                    image: i.image.clone(),
+                })
+                .collect(),
+            source: c.source.clone(),
+        })
+        .collect();
     EnvironmentDeploymentDto {
         research,
         public_url,
         cause,
+        components,
         id: d.id,
         project_id: d.project_id,
         project_name: d.project_name,
@@ -1453,20 +1576,34 @@ async fn get_project_build_refs(
         .project_build_refs(&ctx, q.project_id)
         .await
         .map_err(problem)?;
-    Ok(Json(BuildRefsDto {
-        repository: r.repository,
-        base_branch: r.base_branch,
-        suggested: r.suggested,
-        synced: r.synced,
-        total: total(r.total),
-        items: r
-            .branches
+    let items = |branches: Vec<crate::connectors::sdk::git_checkout::RemoteBranch>| {
+        branches
             .into_iter()
             .map(|b| BuildRefBranchDto {
                 name: b.name,
                 commit: b.commit,
                 committed_at: b.committed_at,
                 subject: b.subject,
+            })
+            .collect::<Vec<_>>()
+    };
+    Ok(Json(BuildRefsDto {
+        repository: r.repository,
+        base_branch: r.base_branch,
+        suggested: r.suggested,
+        synced: r.synced,
+        total: total(r.total),
+        items: items(r.branches),
+        sources: r
+            .others
+            .into_iter()
+            .map(|o| SourceRefsDto {
+                repository: o.repository,
+                base_branch: o.base_branch,
+                suggested: o.suggested,
+                synced: o.synced,
+                total: total(o.total),
+                items: items(o.branches),
             })
             .collect(),
     }))
@@ -1961,6 +2098,7 @@ async fn start_build(
             &profile,
             body.product_file.as_deref(),
             body.git_ref,
+            &body.refs,
             false,
             body.then_deploy,
         )
@@ -2158,6 +2296,8 @@ async fn create_deployment(
             name: p.name,
             ttl_hours: p.ttl_hours,
         }),
+        // A build's further components come from its record.
+        components: Vec::new(),
     };
     let d = envs
         .0

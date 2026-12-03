@@ -125,7 +125,7 @@ export class ReleasesApiService extends BaseApiService {
 
   /** Build the product in an environment: its cluster, or Constructor Research; `ref` a branch, tag or commit. */
   startBuild(projectId: string) {
-    return this.rest.mutation<StudioBuildStarted, { environment_id: string; then_deploy?: boolean; ref?: string }>(
+    return this.rest.mutation<StudioBuildStarted, { environment_id: string; then_deploy?: boolean; ref?: string; refs?: Record<string, string> }>(
       'POST',
       `${ENV}/builds?${project(projectId)}`
     );

@@ -142,6 +142,48 @@ pub struct DeployPayload {
     /// The product's infra services, as this run brings them (ADR-0064).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub infra: Vec<super::infra::InfraInstall>,
+    /// A deploy of a build of several components (ADR-0054 §7): each further
+    /// component's release, installed after [`Self::release`] into the same
+    /// namespace. Empty for a deploy of one chart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<DeployPart>,
+}
+
+/// One further release of a deploy of several components.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DeployPart {
+    pub release: String,
+    /// Its chart, published by the build; absent for an uninstall.
+    #[serde(default)]
+    pub chart_ref: Option<ChartRef>,
+    /// Its values: the binding's for this release, the images over them.
+    #[serde(default)]
+    pub values: serde_json::Value,
+    /// The images it runs, under the environment's registry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<DeployImage>,
+}
+
+impl DeployPayload {
+    /// The payload that installs `part` as the release it is: the same
+    /// namespace, connections and configuration; its own chart, values and
+    /// images. The namespace-wide steps (infra, the pull secret, a
+    /// preview's route) are the deployment's own release's, and its
+    /// warnings are said once.
+    pub fn part(&self, part: &DeployPart) -> DeployPayload {
+        DeployPayload {
+            release: part.release.clone(),
+            chart: None,
+            chart_ref: part.chart_ref.clone(),
+            values: part.values.clone(),
+            images: part.images.clone(),
+            warnings: Vec::new(),
+            infra: Vec::new(),
+            preview: None,
+            parts: Vec::new(),
+            ..self.clone()
+        }
+    }
 }
 
 pub struct DeployTask {
@@ -323,18 +365,27 @@ impl TaskHandler for DeployTask {
             Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
         };
         if payload.action == DeploymentAction::Uninstall {
-            ctx.progress(format!(
-                "helm uninstall {} from {}",
-                payload.release, payload.namespace
-            ))
-            .await;
-            return match helm_uninstall(&access, &payload, &ctx.cancel).await {
-                Ok(_) => TaskOutcome::done_with(
-                    format!("{} uninstalled from {}", payload.release, payload.namespace),
-                    serde_json::json!({}),
-                ),
-                Err(e) => TaskOutcome::Failed(format!("{e:#}")),
-            };
+            // Every release of the deploy, the further components' first.
+            let mut gone = Vec::new();
+            for p in payload
+                .parts
+                .iter()
+                .rev()
+                .map(|x| payload.part(x))
+                .chain(std::iter::once(payload.clone()))
+            {
+                ctx.progress(format!("helm uninstall {} from {}", p.release, p.namespace))
+                    .await;
+                if let Err(e) = helm_uninstall(&access, &p, &ctx.cancel).await {
+                    return TaskOutcome::Failed(format!("release {}: {e:#}", p.release));
+                }
+                gone.push(p.release);
+            }
+            gone.reverse();
+            return TaskOutcome::done_with(
+                format!("{} uninstalled from {}", gone.join(", "), payload.namespace),
+                serde_json::json!({}),
+            );
         }
         let registry = match payload.registry_connection_id {
             Some(id) => match registry_access(&self.hub, &reader, from, id).await {
@@ -393,6 +444,94 @@ impl TaskHandler for DeployTask {
         {
             return TaskOutcome::Failed(format!("{e:#}"));
         }
+        // One release per component of the build (ADR-0054 §7): the first
+        // is the deployment's own, then each further one, in order. A
+        // failure names the component's release when there are several.
+        let several = !payload.parts.is_empty();
+        let mut installed: Vec<(String, Installed)> = Vec::new();
+        for p in
+            std::iter::once(payload.clone()).chain(payload.parts.iter().map(|x| payload.part(x)))
+        {
+            if several {
+                ctx.progress(format!("installing release {}", p.release))
+                    .await;
+            }
+            match self
+                .install_release(ctx, &access, &client, &registry, &p)
+                .await
+            {
+                Ok(i) => installed.push((p.release.clone(), i)),
+                Err(why) if several => {
+                    return TaskOutcome::Failed(format!("release {}: {why}", p.release));
+                }
+                Err(why) => return TaskOutcome::Failed(why),
+            }
+        }
+        info!(
+            deployment = %payload.deployment_id,
+            namespace = %payload.namespace,
+            releases = installed.len(),
+            "studio-environments: release installed"
+        );
+        let releases: Vec<&str> = installed.iter().map(|(r, _)| r.as_str()).collect();
+        let mut summary = format!(
+            "{} installed into {}",
+            releases.join(", "),
+            payload.namespace
+        );
+        // Where it answers, first: the first release that says.
+        if let Some(url) = installed.iter().find_map(|(_, i)| i.url.clone()) {
+            summary = format!("{summary}{}{url}", app_url::MARK);
+        }
+        for (_, i) in &installed {
+            for note in &i.notes {
+                summary = format!("{summary}; warning: {note}");
+            }
+        }
+        if let Some(route) = &payload.preview {
+            ctx.progress("routing the preview's address").await;
+            match super::preview::apply_route(&client, &payload.namespace, &payload.release, route)
+                .await
+            {
+                Ok(Some(said)) => summary = format!("{summary}; {said}"),
+                Ok(None) => {}
+                Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
+            }
+        }
+        let out = installed
+            .iter()
+            .map(|(_, i)| tail(&i.out, 4000 / installed.len().max(1)))
+            .collect::<Vec<_>>()
+            .join("\n");
+        TaskOutcome::done_with(
+            summary.clone(),
+            serde_json::json!({ "output": format!("{out}\n{summary}") }),
+        )
+    }
+}
+
+/// What one release of a deploy left: helm's output, where it answers, and
+/// what it warned of.
+struct Installed {
+    out: String,
+    url: Option<String>,
+    notes: Vec<String>,
+}
+
+impl DeployTask {
+    /// Install one release of the deploy -- `payload`'s chart, values and
+    /// images -- into the namespace the run prepared: its configuration
+    /// secret, its chart pulled and read, the product's database it needs,
+    /// then `helm upgrade --install`. A deploy of a build of several
+    /// components (ADR-0054 §7) calls it once per component, in order.
+    async fn install_release(
+        &self,
+        ctx: &TaskContext,
+        access: &ClusterAccess,
+        client: &kube::Client,
+        registry: &Option<RegistryAccess>,
+        payload: &DeployPayload,
+    ) -> Result<Installed, String> {
         if !payload.secret_keys.is_empty() {
             ctx.progress("writing the release's configuration secrets")
                 .await;
@@ -400,16 +539,16 @@ impl TaskHandler for DeployTask {
                 .write_config_secrets(&ctx.security, &client, &payload)
                 .await
             {
-                return TaskOutcome::Failed(format!("{e:#}"));
+                return Err(format!("{e:#}"));
             }
         }
         let scratch = match Scratch::new() {
             Ok(s) => s,
-            Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
+            Err(e) => return Err(format!("{e:#}")),
         };
         let mut prepared = match prepare(&scratch, &access, registry.as_ref(), &payload) {
             Ok(p) => p,
-            Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
+            Err(e) => return Err(format!("{e:#}")),
         };
         // A build's chart is installed as the build pushed it: pulled by its
         // version, its digest checked, then installed from the pulled file,
@@ -419,7 +558,7 @@ impl TaskHandler for DeployTask {
                 .await;
             match pull_pinned(&scratch, &payload, &prepared, &digest, &ctx.cancel).await {
                 Ok(path) => prepared.chart = path,
-                Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
+                Err(e) => return Err(format!("{e:#}")),
             }
         }
         ctx.progress("reading what the chart needs").await;
@@ -431,12 +570,12 @@ impl TaskHandler for DeployTask {
         .await
         {
             Ok(out) => out,
-            Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
+            Err(e) => return Err(format!("{e:#}")),
         };
         // The release runs what was built, or nothing: a chart that reads its
         // images from other values would install its own defaults.
         if let Some(apps) = images_ignored(&rendered, &payload.images) {
-            return TaskOutcome::Failed(format!(
+            return Err(format!(
                 "CHART_IGNORES_BUILT_IMAGES: the rendered chart names none of the images built \
                  for {}: set where the chart reads each image (the build's values paths) or \
                  the chart's values",
@@ -482,7 +621,7 @@ impl TaskHandler for DeployTask {
                 Vec::new()
             }
             Err(e) => {
-                return TaskOutcome::Failed(format!("the chart's database configuration: {e:#}"));
+                return Err(format!("the chart's database configuration: {e:#}"));
             }
         };
         // The product's database comes with it (`DatabaseMode`): whatever
@@ -509,7 +648,7 @@ impl TaskHandler for DeployTask {
                         ))
                         .await;
                     }
-                    Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
+                    Err(e) => return Err(format!("{e:#}")),
                 }
             }
         }
@@ -517,7 +656,7 @@ impl TaskHandler for DeployTask {
         if let Some((code, why)) =
             preflight::platform_idp_refusal(&rendered, preflight::studio_issuer().as_deref())
         {
-            return TaskOutcome::Failed(format!("{code}: {why}"));
+            return Err(format!("{code}: {why}"));
         }
         ctx.progress("checking the namespace has every secret the chart reads")
             .await;
@@ -531,7 +670,7 @@ impl TaskHandler for DeployTask {
                     payload.database,
                     &payload.namespace,
                 ) {
-                    return TaskOutcome::Failed(why);
+                    return Err(why);
                 }
             }
             // Not being allowed to list secrets is no reason to refuse: the
@@ -541,7 +680,7 @@ impl TaskHandler for DeployTask {
             }
         }
         if let Err(e) = unstick_release(&scratch, &payload, &prepared, &ctx.cancel).await {
-            return TaskOutcome::Failed(format!("{e:#}"));
+            return Err(format!("{e:#}"));
         }
         ctx.progress(format!(
             "helm upgrade --install {} into {}",
@@ -554,14 +693,14 @@ impl TaskHandler for DeployTask {
         };
         let out = match stuck {
             Ok(Ok(out)) => out,
-            Ok(Err(e)) => return TaskOutcome::Failed(format!("{e:#}")),
+            Ok(Err(e)) => return Err(format!("{e:#}")),
             Err(why) => {
                 // helm was stopped by being dropped and left the release
                 // pending, which would refuse the next install: put it back.
                 if let Err(e) = unstick_release(&scratch, &payload, &prepared, &ctx.cancel).await {
                     warn!(error = %e, "studio-environments: a stopped release could not be put back");
                 }
-                return TaskOutcome::Failed(format!(
+                return Err(format!(
                     "the release could not start, so the deploy stopped waiting: {why}"
                 ));
             }
@@ -571,30 +710,13 @@ impl TaskHandler for DeployTask {
             namespace = %payload.namespace,
             "studio-environments: release installed"
         );
-        let mut summary = format!("{} installed into {}", payload.release, payload.namespace);
-        // Where it answers, first: the path and the deployment read it back.
-        if payload.preview.is_none()
-            && let Some(url) = app_url::read(&client, &payload.namespace, &payload.release).await
-        {
-            summary = format!("{summary}{}{url}", app_url::MARK);
-        }
-        for note in notes {
-            summary = format!("{summary}; warning: {note}");
-        }
-        if let Some(route) = &payload.preview {
-            ctx.progress("routing the preview's address").await;
-            match super::preview::apply_route(&client, &payload.namespace, &payload.release, route)
-                .await
-            {
-                Ok(Some(said)) => summary = format!("{summary}; {said}"),
-                Ok(None) => {}
-                Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
-            }
-        }
-        TaskOutcome::done_with(
-            summary.clone(),
-            serde_json::json!({ "output": format!("{}\n{summary}", tail(&out, 4000)) }),
-        )
+        // Where it answers: the path and the deployment read it back.
+        let url = if payload.preview.is_none() {
+            app_url::read(client, &payload.namespace, &payload.release).await
+        } else {
+            None
+        };
+        Ok(Installed { out, url, notes })
     }
 }
 
@@ -1778,6 +1900,7 @@ mod tests {
             warnings: Vec::new(),
             infra: Vec::new(),
             images: Vec::new(),
+            parts: Vec::new(),
         }
     }
 

@@ -744,12 +744,7 @@ pub fn propose(
         None
     };
     Detected {
-        build: Some(OwnBuild {
-            images: vec![image],
-            chart,
-            web,
-            cache: None,
-        }),
+        build: Some(OwnBuild::one(vec![image], chart, web, None)),
         required_args: p.required_args.clone(),
         dockerfiles,
         notes,

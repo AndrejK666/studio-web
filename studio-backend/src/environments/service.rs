@@ -106,6 +106,15 @@ impl From<anyhow::Error> for Refusal {
     }
 }
 
+/// A branch, tag or commit a build may be asked for: letters, digits, `.`,
+/// `-`, `_` and `/`, not starting with `-`, at most 200.
+fn is_git_ref(r: &str) -> bool {
+    r.len() <= 200
+        && !r.starts_with('-')
+        && r.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'/'))
+}
+
 impl From<Invalid> for Refusal {
     fn from(e: Invalid) -> Self {
         Self::Invalid(e.to_string())
@@ -161,6 +170,10 @@ pub struct DeployRequest {
     /// Install it as a preview (ADR-0055): into a namespace of its own, for
     /// a while.
     pub preview: Option<PreviewAsk>,
+    /// A build of several components (ADR-0054 §7): each further component's
+    /// release, chart and images, beside `product`'s. Filled from the build
+    /// (`build`) or the earlier deployment (`redeploy_of`); empty otherwise.
+    pub components: Vec<model::ReleasePart>,
 }
 
 /// What a person asks of a preview.
@@ -755,6 +768,96 @@ impl EnvironmentService {
     /// The repository a build clones must be reached through a connection
     /// the build can read: as the organization's service, as the run reads
     /// it (`build::BuildTask::start`). Its label, for the build's record.
+    /// The project's other repositories `own`'s components build from
+    /// (ADR-0054 §7), as the build Job clones them: each through the
+    /// connection its source names, at the ref `refs` asks for it, else its
+    /// configured branch. A component naming the home repository is made to
+    /// name none, as a build of it alone always did.
+    async fn own_sources(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        project: Uuid,
+        own: &mut model::OwnBuild,
+        home: &build::RepoRef,
+        refs: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Vec<build::OwnSource>> {
+        if own.components.iter().all(|c| c.source.is_none()) {
+            return Ok(Vec::new());
+        }
+        let am = self.store.am().as_ref();
+        let sources = crate::project_sources::read_checked(am, ctx, project)
+            .await
+            .map_err(Refusal::Unavailable)?
+            .unwrap_or_default();
+        let reader = self.service(org)?;
+        let mut out: Vec<build::OwnSource> = Vec::new();
+        for c in &mut own.components {
+            let Some(path) = c.source.clone() else {
+                continue;
+            };
+            if path.eq_ignore_ascii_case(&home.repo) {
+                c.source = None;
+                continue;
+            }
+            let s = sources
+                .iter()
+                .find(|s| s.full_path.eq_ignore_ascii_case(&path))
+                .ok_or_else(|| {
+                    Refusal::Precondition(
+                        "BUILD_SOURCE_NOT_IN_PROJECT",
+                        format!(
+                            "the build names {path}, which is no longer one of the project's \
+                             repositories: choose another in the build's setup"
+                        ),
+                    )
+                })?;
+            c.source = Some(s.full_path.clone());
+            if out
+                .iter()
+                .any(|o| o.full_path.eq_ignore_ascii_case(&s.full_path))
+            {
+                continue;
+            }
+            let tenant = match s.connection_id {
+                Some(id) => connectors::connection_by_id(am, &reader, project, id)
+                    .await
+                    .map(|(tenant, _)| tenant)
+                    .ok_or_else(|| {
+                        Refusal::Precondition(
+                            "REPOSITORY_HAS_NO_CONNECTION",
+                            format!(
+                                "{} is reached through a connection the server cannot find",
+                                s.full_path
+                            ),
+                        )
+                    })?,
+                None => project,
+            };
+            let git_ref = refs
+                .iter()
+                .find(|(p, _)| p.eq_ignore_ascii_case(&s.full_path))
+                .map(|(_, r)| r.trim().to_owned())
+                .filter(|r| !r.is_empty())
+                .or_else(|| s.branch.clone());
+            if let Some(r) = &git_ref
+                && !is_git_ref(r)
+            {
+                return Err(Refusal::Invalid(format!(
+                    "'{r}' is not a branch, tag or commit"
+                )));
+            }
+            out.push(build::OwnSource {
+                full_path: s.full_path.clone(),
+                tenant,
+                connection_id: s.connection_id,
+                clone_url: s.clone_url.clone(),
+                git_ref,
+            });
+        }
+        Ok(out)
+    }
+
     async fn check_source_readable(&self, org: Uuid, repo: &build::RepoRef) -> Result<String> {
         let reader = self.service(org)?;
         let (seen, _) = self
@@ -1175,6 +1278,19 @@ impl EnvironmentService {
     ) -> Result<Option<model::OwnBuild>> {
         self.organization_of_project(ctx, project).await?;
         let build = build.map(model::checked_own_build).transpose()?;
+        // Each component names one of the project's repositories, one each
+        // (ADR-0054 §7). A build of the home repository alone names none.
+        if let Some(b) = &build
+            && b.components.iter().any(|c| c.source.is_some())
+        {
+            let sources = crate::project_sources::read(self.store.am().as_ref(), ctx, project)
+                .await
+                .unwrap_or_default();
+            let paths: Vec<String> = sources.iter().map(|s| s.full_path.clone()).collect();
+            let home =
+                crate::project_sources::description_home(&sources).map(|s| s.full_path.as_str());
+            model::check_own_sources(b, &paths, home)?;
+        }
         self.store
             .update::<BindingList, Option<model::OwnBuild>, Refusal>(
                 ctx,
@@ -1337,28 +1453,56 @@ impl EnvironmentService {
             .repository(ctx, &project.to_string())
             .await
             .map_err(|e| Refusal::Invalid(format!("{e:#}")))?;
+        let mut refs = super::build_refs::build_refs(
+            target.repo.clone(),
+            target.base_branch,
+            self.checkout_branches(ctx, project, &target.repo).await,
+        );
+        // Each other repository of the project, read the same way.
+        let sources = crate::project_sources::read(self.store.am().as_ref(), ctx, project)
+            .await
+            .unwrap_or_default();
+        for s in sources
+            .iter()
+            .filter(|s| !s.full_path.is_empty() && !s.full_path.eq_ignore_ascii_case(&target.repo))
+        {
+            refs.others.push(super::build_refs::build_refs(
+                s.full_path.clone(),
+                s.branch.clone().unwrap_or_else(|| "main".to_owned()),
+                self.checkout_branches(ctx, project, &s.full_path).await,
+            ));
+        }
+        Ok(refs)
+    }
+
+    /// The branches of the server's checkout of `repo` and the one it has
+    /// checked out; `None` when it was never synced or cannot be read.
+    async fn checkout_branches(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        repo: &str,
+    ) -> Option<(
+        Vec<crate::connectors::sdk::git_checkout::RemoteBranch>,
+        Option<String>,
+    )> {
         let checkout = match self
             .hub
             .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
         {
-            Ok(checkouts) => checkouts.checkout_of(ctx, project, &target.repo).await,
+            Ok(checkouts) => checkouts.checkout_of(ctx, project, repo).await,
             Err(_) => None,
         };
-        let read = match checkout {
+        match checkout {
             Some(c) => c
                 .branches()
                 .await
                 .map_err(|e| {
-                    tracing::warn!(%project, error = %format!("{e:#}"), "studio-environments: the checkout's branches could not be read");
+                    tracing::warn!(%project, repo, error = %format!("{e:#}"), "studio-environments: the checkout's branches could not be read");
                 })
                 .ok(),
             None => None,
-        };
-        Ok(super::build_refs::build_refs(
-            target.repo,
-            target.base_branch,
-            read,
-        ))
+        }
     }
 
     /// Say which of the organization's clusters its projects may put
@@ -2156,11 +2300,36 @@ impl EnvironmentService {
             values: model::deploy_values(
                 env,
                 &d.images,
-                config.values.as_ref(),
+                model::release_values(config.values.as_ref(), &d.product, &d.releases()).as_ref(),
                 &config.secret_keys,
                 &d.product,
                 config.own.as_ref(),
             ),
+            parts: d
+                .components
+                .iter()
+                .map(|c| deploy::DeployPart {
+                    release: c.release.clone(),
+                    chart_ref: c.chart_ref.clone(),
+                    values: model::deploy_values(
+                        env,
+                        &c.images,
+                        model::release_values(config.values.as_ref(), &c.release, &d.releases())
+                            .as_ref(),
+                        &config.secret_keys,
+                        &c.release,
+                        config.own.as_ref(),
+                    ),
+                    images: c
+                        .images
+                        .iter()
+                        .map(|i| DeployImage {
+                            app: i.app.clone(),
+                            image: env.image(&i.image),
+                        })
+                        .collect(),
+                })
+                .collect(),
             images: d
                 .images
                 .iter()
@@ -2350,8 +2519,35 @@ impl EnvironmentService {
             research: None,
             preview: None,
             warnings: Vec::new(),
+            components: Vec::new(),
         };
         let mut chart = None;
+        if req.action == DeploymentAction::Uninstall {
+            // An uninstall takes every release the last install of the
+            // product here put beside it (ADR-0054 §7).
+            d.components = self
+                .deployments(ctx, org, Some(project), Some(env.id))
+                .await?
+                .into_iter()
+                .filter(|x| {
+                    x.action == DeploymentAction::Install
+                        && x.product == d.product
+                        && x.namespace == d.namespace
+                })
+                .max_by(|a, b| a.requested_at.cmp(&b.requested_at))
+                .map(|x| {
+                    x.components
+                        .into_iter()
+                        .map(|c| model::ReleasePart {
+                            release: c.release,
+                            chart_ref: None,
+                            images: Vec::new(),
+                            source: c.source,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+        }
         if req.action == DeploymentAction::Install {
             model::check_images(&req.images)?;
             chart = req
@@ -2393,15 +2589,46 @@ impl EnvironmentService {
                 });
             }
             // Only images under the project's own path (ADR-0062 §4).
-            d.images = req
-                .images
-                .into_iter()
-                .map(|i| {
-                    model::project_image(&env, &place.prefix, &i.image)
-                        .map(|image| DeployImage { app: i.app, image })
-                })
-                .collect::<std::result::Result<_, _>>()
-                .map_err(|e| Refusal::Precondition("IMAGE_NOT_IN_PROJECT_PATH", e.reason))?;
+            let in_project = |images: Vec<DeployImage>| -> Result<Vec<DeployImage>> {
+                images
+                    .into_iter()
+                    .map(|i| {
+                        model::project_image(&env, &place.prefix, &i.image)
+                            .map(|image| DeployImage { app: i.app, image })
+                    })
+                    .collect::<std::result::Result<_, _>>()
+                    .map_err(|e| Refusal::Precondition("IMAGE_NOT_IN_PROJECT_PATH", e.reason))
+            };
+            d.images = in_project(req.images)?;
+            // A build of several components: each further release, its
+            // chart checked as the first's and pinned by the build's digest.
+            let mut names = std::collections::BTreeSet::from([d.product.clone()]);
+            for c in req.components {
+                let release = Self::release_name(&c.release)?;
+                if !names.insert(release.clone()) {
+                    return Err(Refusal::Invalid(format!(
+                        "two releases of the deploy are named {release}"
+                    )));
+                }
+                let Some(chart) = c.chart_ref else {
+                    return Err(Refusal::Invalid(format!(
+                        "release {release} names no published chart"
+                    )));
+                };
+                let mut chart = model::check_chart_ref(&env, &chart.reference, &chart.version)?;
+                model::check_chart_in_project(&chart, &place.prefix)?;
+                if let Some(build) = d.build.clone()
+                    && let Some(digest) = self.chart_digest(org, project, &build, &chart).await
+                {
+                    chart.digest = Some(digest);
+                }
+                d.components.push(model::ReleasePart {
+                    release,
+                    chart_ref: Some(chart),
+                    images: in_project(c.images)?,
+                    source: c.source,
+                });
+            }
             // A preview is how a release is tried before it is promoted.
             if preview.is_none() {
                 self.check_promoted(ctx, org, &env, &d).await?;
@@ -2614,6 +2841,15 @@ impl EnvironmentService {
             action: DeploymentAction::Install,
             redeploy_of: Some(earlier),
             preview: req.preview,
+            components: d
+                .components
+                .into_iter()
+                .map(|c| model::ReleasePart {
+                    // The digest is read again from the build's records.
+                    chart_ref: c.chart_ref.map(|r| model::ChartRef { digest: None, ..r }),
+                    ..c
+                })
+                .collect(),
         })
     }
 
@@ -2656,11 +2892,54 @@ impl EnvironmentService {
                 ),
             ));
         };
-        let product = if req.product.trim().is_empty() {
-            b.product.unwrap_or_default()
-        } else {
-            req.product
+        // A build of several components: its first chart is the
+        // deployment's own release, each further one a release beside it.
+        let (product, chart_ref, chart_version, components) = match b.charts.split_first() {
+            Some((first, rest)) if !rest.is_empty() => {
+                let images_of = |apps: &[String]| -> Vec<DeployImage> {
+                    b.images
+                        .iter()
+                        .filter(|(app, _)| apps.contains(app))
+                        .map(|(app, image)| DeployImage {
+                            app: app.clone(),
+                            image: image.clone(),
+                        })
+                        .collect()
+                };
+                let parts = rest
+                    .iter()
+                    .map(|c| model::ReleasePart {
+                        release: c.product.clone(),
+                        chart_ref: Some(model::ChartRef {
+                            reference: c.reference.clone(),
+                            version: c.version.clone(),
+                            digest: None,
+                        }),
+                        images: images_of(&c.apps),
+                        source: c.source.clone(),
+                    })
+                    .collect::<Vec<_>>();
+                // The first release runs what no further one does.
+                let others: Vec<String> = rest.iter().flat_map(|c| c.apps.clone()).collect();
+                (
+                    first.product.clone(),
+                    first.reference.clone(),
+                    first.version.clone(),
+                    Some((parts, others)),
+                )
+            }
+            _ => (
+                if req.product.trim().is_empty() {
+                    b.product.clone().unwrap_or_default()
+                } else {
+                    req.product.clone()
+                },
+                chart_ref,
+                chart_version,
+                None,
+            ),
         };
+        let (components, not_first) = components.unwrap_or_default();
         let profile = if req.profile.trim().is_empty() {
             b.profile.unwrap_or_default()
         } else {
@@ -2676,6 +2955,7 @@ impl EnvironmentService {
             images: b
                 .images
                 .into_iter()
+                .filter(|(app, _)| !not_first.contains(app))
                 .map(|(app, image)| DeployImage { app, image })
                 .collect(),
             chart: None,
@@ -2684,6 +2964,7 @@ impl EnvironmentService {
             action: DeploymentAction::Install,
             redeploy_of: None,
             preview: req.preview,
+            components,
         })
     }
 
@@ -2811,6 +3092,7 @@ impl EnvironmentService {
         profile: &str,
         product_file: Option<&str>,
         git_ref: Option<String>,
+        source_refs: &std::collections::BTreeMap<String, String>,
         dry_run: bool,
         then_deploy: bool,
     ) -> Result<BuildAsked> {
@@ -2936,11 +3218,7 @@ impl EnvironmentService {
             .map(|r| r.trim().to_owned())
             .filter(|r| !r.is_empty());
         if let Some(r) = &git_ref
-            && (r.len() > 200
-                || r.starts_with('-')
-                || !r
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'/')))
+            && !is_git_ref(r)
         {
             return Err(Refusal::Invalid(format!(
                 "'{r}' is not a branch, tag or commit"
@@ -3064,6 +3342,23 @@ impl EnvironmentService {
             repo: target.repo.clone(),
             branch: target.base_branch.clone(),
         };
+        // A ref asked for the home repository by its name is the build's ref.
+        let git_ref = git_ref.or_else(|| {
+            source_refs
+                .iter()
+                .find(|(path, _)| path.eq_ignore_ascii_case(&repo.repo))
+                .map(|(_, r)| r.clone())
+        });
+        // An own build's other repositories (ADR-0054 §7), each through its
+        // own connection.
+        let mut own = own;
+        let own_sources = match own.as_mut() {
+            Some(o) => {
+                self.own_sources(ctx, org, project, o, &repo, source_refs)
+                    .await?
+            }
+            None => Vec::new(),
+        };
         // Each check a run would fail on, in order. A plan collects the first
         // refusal and says what it can of the rest; a build stops at it.
         let mut refusal: Option<Refusal> = None;
@@ -3116,6 +3411,23 @@ impl EnvironmentService {
                 String::new()
             }
         };
+        for s in &own_sources {
+            if let Some(connection_id) = s.connection_id
+                && let Err(e) = self
+                    .check_source_readable(
+                        org,
+                        &build::RepoRef {
+                            tenant: s.tenant,
+                            connection_id,
+                            repo: s.full_path.clone(),
+                            branch: s.git_ref.clone().unwrap_or_default(),
+                        },
+                    )
+                    .await
+            {
+                refuse(e);
+            }
+        }
         if let Some(place) = &place
             && let Err(e) = self
                 .check_cluster_ready(
@@ -3148,6 +3460,15 @@ impl EnvironmentService {
                     .map(|(at, c)| connectors::holder_of_row(c, *at)),
             };
             let mut sources = vec![home_source.clone()];
+            for s in &own_sources {
+                sources.push(PlanSource {
+                    id: s.full_path.clone(),
+                    repository: s.full_path.clone(),
+                    git_ref: s.git_ref.clone().unwrap_or_default(),
+                    connection_id: s.connection_id,
+                    ..PlanSource::default()
+                });
+            }
             for (id, at) in &refs.git {
                 let pinned = at.len() >= 7 && at.bytes().all(|b| b.is_ascii_hexdigit());
                 sources.push(PlanSource {
@@ -3160,11 +3481,7 @@ impl EnvironmentService {
             }
             let prefix = place.as_ref().map(|p| p.prefix.clone()).unwrap_or_default();
             let image_repositories = match &own {
-                Some(o) => o
-                    .images
-                    .iter()
-                    .map(|i| format!("{prefix}/{}", i.name))
-                    .collect(),
+                Some(o) => o.images().map(|i| format!("{prefix}/{}", i.name)).collect(),
                 None => vec![format!("{prefix}/<each application Gearbox names>")],
             };
             let mut warnings = env.warnings();
@@ -3278,6 +3595,7 @@ impl EnvironmentService {
             source_refs: refs.git,
             strictness: Some(env.strictness().as_str().to_owned()),
             build_resources: build::build_resources(),
+            own_sources,
         };
         if let Ok(builds) = super::build_records::OrgBuilds::of(&self.hub, org) {
             let mut running = crate::artifact_ingest::port::BuildOutcome::running(
@@ -3890,6 +4208,7 @@ impl EnvironmentService {
                 description_revision: description.as_ref().map(|d| d.0),
                 description_text: description.map(|d| d.1),
             }),
+            components: Vec::new(),
         };
         if d.action == DeploymentAction::Install {
             self.check_promoted(ctx, org, env, &d).await?;

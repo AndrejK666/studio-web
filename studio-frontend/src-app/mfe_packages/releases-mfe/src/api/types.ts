@@ -411,6 +411,8 @@ export type DeploymentState =
 
 /** One deploy: asked for, decided, run -- the record of what runs where. */
 export interface Deployment {
+  /** A deploy of a build of several components: each further release. */
+  components?: { release: string; chart_ref?: string | null; chart_version?: string | null; images: { app: string; image: string }[]; source?: string | null }[];
   id: string;
   project_id: string;
   project_name: string;
@@ -574,6 +576,9 @@ export interface BuildRefs {
   /** Newest tip first. */
   items: BuildRefBranch[];
   total: number;
+  /** The project's other repositories, each with its own refs: what a build
+   *  of several repositories takes from each (`refs` of a build request). */
+  sources?: Omit<BuildRefs, 'sources'>[];
 }
 
 export interface StudioBuildStarted {
@@ -827,7 +832,30 @@ export interface ArtifactNodePage {
  *  that builds the product (ADR-0045). The rest is kept as it is. */
 export interface ProjectBuildConfig {
   build?: { repo: string; workflow: string };
+  /** The project's repositories (`project.config` `sources[]`). */
+  sources?: ProjectConfigSource[];
   [key: string]: unknown;
+}
+
+/** One repository of the project, as its config keeps it. */
+export interface ProjectConfigSource {
+  full_path?: string;
+  clone_url?: string;
+  connection_id?: string | null;
+  branch?: string | null;
+  /** A published description goes here: the home repository. */
+  publish_here?: boolean;
+  [key: string]: unknown;
+}
+
+/** One component of an own build (ADR-0054 §7): a repository of the project,
+ *  its images and the chart that runs them -- a release of its own. */
+export interface OwnBuildComponent {
+  /** `full_path` of one of the project's repositories; absent, the home one. */
+  source?: string | null;
+  images?: OwnBuildImage[];
+  chart?: string | null;
+  web?: WebApp | null;
 }
 
 /** One image of a project's own build (ADR-0054 §7): a Dockerfile of its repository. */
@@ -864,6 +892,10 @@ export interface ProjectBuild {
   cache?: { size?: string | null; storage_class?: string | null } | null;
   /** For `own` with no chart: how Studio's default chart runs the one image. */
   web?: WebApp | null;
+  /** For `own`: every component, one per repository it builds from. When
+   *  sent (not empty) it is the whole build; an answer always lists them and
+   *  repeats the first in `images`, `chart` and `web`. */
+  components?: OwnBuildComponent[];
 }
 
 /** A build arg a Dockerfile declares without a default and uses. */

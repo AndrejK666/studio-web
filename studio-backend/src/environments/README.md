@@ -217,7 +217,14 @@ such build: layers and every `RUN --mount=type=cache` survive, a
 `cache-owner` init container hands the mount point to uid 1000 (a Cinder
 class without `fsType` ignores `fsGroup`), GC keeps three quarters of the
 claim, and a second build of the project waits for the first (`flock`).
-Without `cache` a build starts cold, as before. The `build` container's
+Without `cache` a build starts cold, as before. A build may take images from
+several of the project's repositories (ADR-0054 §7a): `components`, each with
+its `source` (`full_path`), images and chart or default chart; the Job clones
+each with its own connection (`--own-sources`, credentials `GIT_*_<n>` from
+the build's git Secret), labels each image with its repository and commit
+(`/work/origin/<app>`), publishes a chart per component (`charts` in the
+manifest and the record), and a deploy installs a release per component
+(`DeployPayload::parts`, binding values keyed by release). The `build` container's
 size is the installation's: `STUDIO_BUILD_{CPU,MEMORY}_{REQUEST,LIMIT}`
 (Helm `backend.builds.resources`), default 2 CPU / 4Gi asked, 6 / 10Gi at
 most.

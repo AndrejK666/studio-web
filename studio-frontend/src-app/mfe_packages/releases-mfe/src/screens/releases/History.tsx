@@ -64,6 +64,9 @@ const WhatCell: React.FC<{ item: Deployment }> = ({ item: d }) => {
   return (
     <span>
       <b>{d.product}</b>
+      {d.components?.length ? (
+        <span className={styles.muted}> {t('history_more_releases', { releases: d.components.map((c) => c.release).join(', ') })}</span>
+      ) : null}
       {versionOf(d) ? <span className={styles.muted}> · {versionOf(d)}</span> : null}{' '}
       {d.preview && <Badge variant="outline">{t('preview_badge', { name: d.preview.name })}</Badge>}
       {(d.action ?? 'install') === 'uninstall' && <Badge variant="outline">{t('taken_out')}</Badge>}

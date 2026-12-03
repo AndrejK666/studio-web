@@ -834,27 +834,191 @@ pub struct BindingList {
     pub built_infra: Vec<super::infra::BuiltInfra>,
 }
 
-/// A project built without a product description (ADR-0054 §7): the
-/// repository's own Dockerfiles, one image each, and its own Helm chart, or
-/// Studio's default chart for a repository that has none.
+/// A project built without a product description (ADR-0054 §7): its
+/// repositories' own Dockerfiles, one image each, and their own Helm charts,
+/// or Studio's default chart for a repository that has none.
+///
+/// A build is made of components, one per repository of the project that
+/// contributes to it ([`OwnComponent`]): each builds its images from its
+/// repository and publishes one chart, which a deploy installs as a release
+/// of its own. One Job builds them all.
+///
+/// On the wire a build of one component of the home repository keeps the
+/// shape it had before components (`images`, `chart`, `web`, `cache` at the
+/// top), so a record written then reads as it was and a builder image of
+/// that time still reads what the server sends; any other build is written
+/// as `components` (and `cache`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "OwnBuildWire", into = "OwnBuildWire")]
 pub struct OwnBuild {
+    /// At least one; the first is the build's main component: its chart is
+    /// the build's `chart_ref` for a reader that knows only one.
+    pub components: Vec<OwnComponent>,
+    /// Keep BuildKit's state between builds on a claim in the build
+    /// namespace, so a repeat build reuses its layers and every
+    /// `RUN --mount=type=cache` (a Cargo target dir). Absent: each build
+    /// starts from nothing, as before. One for the whole build.
+    pub cache: Option<BuildCache>,
+}
+
+/// What one repository of the project contributes to an [`OwnBuild`]: its
+/// images and the chart that runs them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnComponent {
+    /// The repository: `full_path` of one of the project's sources
+    /// (`project.config` `sources[]`). Absent: the project's home repository
+    /// ([`crate::project_sources::description_home`]), the one every build
+    /// cloned before components.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     pub images: Vec<OwnImage>,
-    /// The chart's folder in the repository (`chart/shop`). Absent: Studio's
-    /// default chart ([`super::default_chart`]) runs the build's one image
-    /// as a web app, as [`Self::web`] says.
+    /// The chart's folder in this repository (`chart/shop`). Absent: Studio's
+    /// default chart ([`super::default_chart`]) runs the component's one
+    /// image as a web app, as [`Self::web`] says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart: Option<String>,
     /// How the default chart runs the image; its defaults when absent. Only
     /// without [`Self::chart`]: a repository's chart reads its own values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web: Option<super::default_chart::WebApp>,
-    /// Keep BuildKit's state between builds on a claim in the build
-    /// namespace, so a repeat build reuses its layers and every
-    /// `RUN --mount=type=cache` (a Cargo target dir). Absent: each build
-    /// starts from nothing, as before.
+}
+
+/// [`OwnBuild`] as it is written: the flat shape of one component, or
+/// `components`.
+#[derive(Default, Serialize, Deserialize)]
+struct OwnBuildWire {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    images: Vec<OwnImage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cache: Option<BuildCache>,
+    chart: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    web: Option<super::default_chart::WebApp>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    components: Vec<OwnComponent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cache: Option<BuildCache>,
+}
+
+impl TryFrom<OwnBuildWire> for OwnBuild {
+    type Error = String;
+
+    fn try_from(w: OwnBuildWire) -> Result<Self, String> {
+        if w.components.is_empty() {
+            return Ok(OwnBuild {
+                components: vec![OwnComponent {
+                    source: None,
+                    images: w.images,
+                    chart: w.chart,
+                    web: w.web,
+                }],
+                cache: w.cache,
+            });
+        }
+        if !w.images.is_empty() || w.chart.is_some() || w.web.is_some() {
+            return Err(
+                "a build names its images, chart and web either at the top (one repository) \
+                 or in components, not both"
+                    .into(),
+            );
+        }
+        Ok(OwnBuild {
+            components: w.components,
+            cache: w.cache,
+        })
+    }
+}
+
+impl From<OwnBuild> for OwnBuildWire {
+    fn from(b: OwnBuild) -> Self {
+        match <[OwnComponent; 1]>::try_from(b.components) {
+            Ok([c]) if c.source.is_none() => OwnBuildWire {
+                images: c.images,
+                chart: c.chart,
+                web: c.web,
+                components: Vec::new(),
+                cache: b.cache,
+            },
+            Ok([c]) => OwnBuildWire {
+                components: vec![c],
+                cache: b.cache,
+                ..OwnBuildWire::default()
+            },
+            Err(components) => OwnBuildWire {
+                components,
+                cache: b.cache,
+                ..OwnBuildWire::default()
+            },
+        }
+    }
+}
+
+impl OwnBuild {
+    /// A build of one component, of the home repository.
+    pub fn one(
+        images: Vec<OwnImage>,
+        chart: Option<String>,
+        web: Option<super::default_chart::WebApp>,
+        cache: Option<BuildCache>,
+    ) -> Self {
+        OwnBuild {
+            components: vec![OwnComponent {
+                source: None,
+                images,
+                chart,
+                web,
+            }],
+            cache,
+        }
+    }
+
+    /// Every image of every component, in order.
+    pub fn images(&self) -> impl Iterator<Item = &OwnImage> {
+        self.components.iter().flat_map(|c| c.images.iter())
+    }
+}
+
+/// How many components one build has: the repositories it builds from.
+pub const MAX_COMPONENTS: usize = 10;
+
+/// Check that each component of `b` names a repository of the project --
+/// `sources` are the `full_path`s of its sources, `home` the one an absent
+/// `source` means -- and that no two build from the same one. Names compare
+/// without case, as providers do.
+pub fn check_own_sources(
+    b: &OwnBuild,
+    sources: &[String],
+    home: Option<&str>,
+) -> Result<(), Invalid> {
+    let mut seen = std::collections::BTreeSet::new();
+    for c in &b.components {
+        let resolved = match &c.source {
+            None => home.map(str::to_owned).unwrap_or_default(),
+            Some(s) => sources
+                .iter()
+                .find(|p| p.eq_ignore_ascii_case(s))
+                .cloned()
+                .ok_or_else(|| {
+                    invalid(
+                        "source",
+                        format!("'{s}' is not one of the project's repositories"),
+                    )
+                })?,
+        };
+        if !seen.insert(resolved.to_ascii_lowercase()) {
+            return Err(invalid(
+                "source",
+                format!(
+                    "two components build from {}: one component per repository",
+                    if resolved.is_empty() {
+                        "the project's repository"
+                    } else {
+                        resolved.as_str()
+                    }
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The claim an [`OwnBuild`] keeps BuildKit's state on.
@@ -1185,19 +1349,90 @@ pub(crate) fn is_repo_path(p: &str) -> bool {
         && p.split('/').all(|seg| seg != "..")
 }
 
-/// An [`OwnBuild`] as written, checked; paths normalised.
+/// An [`OwnBuild`] as written, checked; paths normalised. Applications and
+/// image names are unique across the whole build: every image is pushed
+/// under the project's one path, and a deploy sets each application's
+/// values by its name.
 pub fn checked_own_build(mut b: OwnBuild) -> Result<OwnBuild, Invalid> {
-    if b.images.is_empty() {
+    if b.components.is_empty() || b.components.iter().all(|c| c.images.is_empty()) {
         return Err(invalid(
             "images",
             "a build of the repository's own names at least one Dockerfile",
         ));
     }
-    if b.images.len() > 20 {
+    if b.components.len() > MAX_COMPONENTS {
+        return Err(invalid(
+            "components",
+            format!("at most {MAX_COMPONENTS} components, one per repository"),
+        ));
+    }
+    if b.images().count() > 20 {
         return Err(invalid("images", "at most 20 images"));
     }
     let mut seen = std::collections::BTreeSet::new();
-    for i in &mut b.images {
+    let mut names = std::collections::BTreeSet::new();
+    for c in &mut b.components {
+        c.source = c
+            .source
+            .take()
+            .map(|s| s.trim().trim_matches('/').to_owned())
+            .filter(|s| !s.is_empty());
+        if let Some(s) = &c.source
+            && (s.len() > 200 || !is_repo_path(s))
+        {
+            return Err(invalid(
+                "source",
+                format!("'{s}' is not a repository's path, e.g. acme/shop"),
+            ));
+        }
+        if c.images.is_empty() {
+            return Err(invalid(
+                "images",
+                format!(
+                    "the component of {} builds no image: name a Dockerfile, or remove it",
+                    c.source.as_deref().unwrap_or("the project's repository")
+                ),
+            ));
+        }
+        checked_component(c, &mut seen, &mut names)?;
+    }
+    if let Some(c) = &mut b.cache {
+        c.size = c.size.trim().to_owned();
+        if !c.gibibytes().is_some_and(|g| CACHE_GIB.contains(&g)) {
+            return Err(invalid(
+                "cache",
+                format!(
+                    "the build cache's size is whole gibibytes from {}Gi to {}Gi, e.g. 50Gi",
+                    CACHE_GIB.start(),
+                    CACHE_GIB.end()
+                ),
+            ));
+        }
+        c.storage_class = c
+            .storage_class
+            .take()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        if let Some(s) = &c.storage_class
+            && !is_storage_class(s)
+        {
+            return Err(invalid(
+                "cache",
+                format!("'{s}' is not a storage class name"),
+            ));
+        }
+    }
+    Ok(b)
+}
+
+/// One component of [`checked_own_build`]: its images (`seen` and `names`
+/// are the applications and image names of the build so far) and its chart.
+fn checked_component(
+    c: &mut OwnComponent,
+    seen: &mut std::collections::BTreeSet<String>,
+    names: &mut std::collections::BTreeSet<String>,
+) -> Result<(), Invalid> {
+    for i in &mut c.images {
         i.app = i.app.trim().to_owned();
         i.name = i.name.trim().to_owned();
         i.dockerfile = i.dockerfile.trim().trim_start_matches("./").to_owned();
@@ -1236,6 +1471,12 @@ pub fn checked_own_build(mut b: OwnBuild) -> Result<OwnBuild, Invalid> {
                 format!("'{}' is not an image name, e.g. shop-api", i.name),
             ));
         }
+        if !names.insert(i.name.clone()) {
+            return Err(invalid(
+                "images",
+                format!("two images are pushed as '{}': name each its own", i.name),
+            ));
+        }
         if !is_repo_path(&i.dockerfile) {
             return Err(invalid(
                 "images",
@@ -1269,33 +1510,7 @@ pub fn checked_own_build(mut b: OwnBuild) -> Result<OwnBuild, Invalid> {
         }
         i.build_secrets = checked_build_secrets(&i.app, std::mem::take(&mut i.build_secrets))?;
     }
-    if let Some(c) = &mut b.cache {
-        c.size = c.size.trim().to_owned();
-        if !c.gibibytes().is_some_and(|g| CACHE_GIB.contains(&g)) {
-            return Err(invalid(
-                "cache",
-                format!(
-                    "the build cache's size is whole gibibytes from {}Gi to {}Gi, e.g. 50Gi",
-                    CACHE_GIB.start(),
-                    CACHE_GIB.end()
-                ),
-            ));
-        }
-        c.storage_class = c
-            .storage_class
-            .take()
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty());
-        if let Some(s) = &c.storage_class
-            && !is_storage_class(s)
-        {
-            return Err(invalid(
-                "cache",
-                format!("'{s}' is not a storage class name"),
-            ));
-        }
-    }
-    b.chart = b
+    c.chart = c
         .chart
         .take()
         .map(|c| {
@@ -1305,7 +1520,7 @@ pub fn checked_own_build(mut b: OwnBuild) -> Result<OwnBuild, Invalid> {
                 .to_owned()
         })
         .filter(|c| !c.is_empty());
-    match &b.chart {
+    match &c.chart {
         Some(chart) => {
             if !is_repo_path(chart) {
                 return Err(invalid(
@@ -1313,7 +1528,7 @@ pub fn checked_own_build(mut b: OwnBuild) -> Result<OwnBuild, Invalid> {
                     "the chart is the folder of a Helm chart in the repository, e.g. chart/shop",
                 ));
             }
-            if b.web.is_some() {
+            if c.web.is_some() {
                 return Err(invalid(
                     "web",
                     "web sets how Studio's default chart runs the image; the repository's \
@@ -1322,29 +1537,29 @@ pub fn checked_own_build(mut b: OwnBuild) -> Result<OwnBuild, Invalid> {
             }
         }
         None => {
-            if b.images.len() != 1 {
+            if c.images.len() != 1 {
                 return Err(invalid(
                     "chart",
                     "without a chart of the repository's, Studio's default chart runs exactly \
                      one image: name one, or the repository's chart",
                 ));
             }
-            if !b.images[0].values.is_default() {
+            if !c.images[0].values.is_default() {
                 return Err(invalid(
                     "images",
                     format!(
                         "{}: Studio's default chart reads the image at {0}.image.repository and \
                          {0}.image.tag; values paths are for a repository's own chart",
-                        b.images[0].app
+                        c.images[0].app
                     ),
                 ));
             }
-            b.web = Some(super::default_chart::checked_web_app(
-                b.web.take().unwrap_or_default(),
+            c.web = Some(super::default_chart::checked_web_app(
+                c.web.take().unwrap_or_default(),
             )?);
         }
     }
-    Ok(b)
+    Ok(())
 }
 
 /// How large a binding's values may be once written.
@@ -1424,9 +1639,40 @@ pub fn deploy_values(
 
 /// Where `own`'s chart reads application `app`; the convention otherwise.
 fn paths_of(app: &str, own: Option<&OwnBuild>) -> ValuesPaths {
-    own.and_then(|o| o.images.iter().find(|i| i.app == app))
+    own.and_then(|o| o.images().find(|i| i.app == app))
         .map(|i| i.values.clone())
         .unwrap_or_default()
+}
+
+/// The binding's values for `release`, one of the `releases` a deploy of a
+/// build of several components installs (each component's chart name, in
+/// order). A binding keys its values by release when the build has more
+/// than one: `{ "<release>": { ... } }` is that release's. Whatever names
+/// no release goes to the first, so a binding written for a build of one
+/// component keeps working when a second is added. A build of one
+/// component takes the binding as it is.
+pub fn release_values(
+    binding: Option<&serde_json::Value>,
+    release: &str,
+    releases: &[String],
+) -> Option<serde_json::Value> {
+    if releases.len() <= 1 {
+        return binding.cloned();
+    }
+    let all = binding?.as_object()?;
+    let mut out = serde_json::json!({});
+    if releases.first().is_some_and(|first| first == release) {
+        let rest: serde_json::Map<String, serde_json::Value> = all
+            .iter()
+            .filter(|(k, _)| !releases.contains(k))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        merge(&mut out, serde_json::Value::Object(rest));
+    }
+    if let Some(own) = all.get(release).filter(|v| v.is_object()) {
+        merge(&mut out, own.clone());
+    }
+    Some(out)
 }
 
 /// Bindings as written: each environment once (it runs one profile), each a
@@ -1715,9 +1961,36 @@ pub struct Deployment {
     /// reach (`INFRA_ISSUER_UNREACHABLE_IN_CLUSTER`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// A deploy of a build of several components (ADR-0054 §7): each further
+    /// component, a release of its own beside [`Self::product`] in the same
+    /// namespace. Empty for a deploy of one chart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<ReleasePart>,
+}
+
+/// One further release of a deploy of a build of several components: its
+/// name (its chart's), the chart the build published for it and the images
+/// it runs. An uninstall names the release alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleasePart {
+    pub release: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart_ref: Option<ChartRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<DeployImage>,
+    /// The repository it was built from, `full_path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 impl Deployment {
+    /// Every release it installs: [`Self::product`], then each component's.
+    pub fn releases(&self) -> Vec<String> {
+        std::iter::once(self.product.clone())
+            .chain(self.components.iter().map(|c| c.release.clone()))
+            .collect()
+    }
+
     /// Whether `self` installs the same release as `other`: the same build
     /// when both name one, else the same chart and images.
     pub fn same_release(&self, other: &Deployment) -> bool {
@@ -2692,8 +2965,8 @@ mod tests {
     #[test]
     fn an_own_build_lays_images_and_its_secret_where_its_chart_reads_them() {
         let e = env("prod");
-        let own = OwnBuild {
-            images: vec![
+        let own = OwnBuild::one(
+            vec![
                 own_image(
                     "api",
                     ValuesPaths {
@@ -2713,10 +2986,10 @@ mod tests {
                 ),
                 own_image("worker", ValuesPaths::default()),
             ],
-            chart: Some("chart/shop".into()),
-            web: None,
-            cache: None,
-        };
+            Some("chart/shop".into()),
+            None,
+            None,
+        );
         let images = [
             DeployImage {
                 app: "api".into(),
@@ -2746,11 +3019,13 @@ mod tests {
 
     #[test]
     fn an_own_builds_values_paths_are_checked() {
-        let build = |values: ValuesPaths| OwnBuild {
-            images: vec![own_image("api", values)],
-            chart: Some("chart".into()),
-            web: None,
-            cache: None,
+        let build = |values: ValuesPaths| {
+            OwnBuild::one(
+                vec![own_image("api", values)],
+                Some("chart".into()),
+                None,
+                None,
+            )
         };
         let ok = checked_own_build(build(ValuesPaths {
             repository: Some(" backend.image.repo ".into()),
@@ -2759,11 +3034,11 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(
-            ok.images[0].values.repository.as_deref(),
+            ok.components[0].images[0].values.repository.as_deref(),
             Some("backend.image.repo")
         );
         assert_eq!(
-            ok.images[0].values.tag, None,
+            ok.components[0].images[0].values.tag, None,
             "an empty path is the default"
         );
         for bad in [
@@ -2878,6 +3153,7 @@ mod tests {
             research: None,
             preview: None,
             warnings: Vec::new(),
+            components: Vec::new(),
         }
     }
 
@@ -3088,56 +3364,51 @@ mod tests {
             target: None,
             build_secrets: Default::default(),
         };
-        let ok = checked_own_build(OwnBuild {
-            images: vec![image("api", "./api/Dockerfile", "./")],
-            chart: Some("./chart/shop/".into()),
-            web: None,
-            cache: None,
-        })
+        let ok = checked_own_build(OwnBuild::one(
+            vec![image("api", "./api/Dockerfile", "./")],
+            Some("./chart/shop/".into()),
+            None,
+            None,
+        ))
         .unwrap();
-        assert_eq!(ok.images[0].dockerfile, "api/Dockerfile");
-        assert_eq!(ok.images[0].context, ".");
-        assert_eq!(ok.chart.as_deref(), Some("chart/shop"));
+        assert_eq!(ok.components[0].images[0].dockerfile, "api/Dockerfile");
+        assert_eq!(ok.components[0].images[0].context, ".");
+        assert_eq!(ok.components[0].chart.as_deref(), Some("chart/shop"));
         for bad in [
-            OwnBuild {
-                images: vec![],
-                chart: Some("chart".into()),
-                web: None,
-                cache: None,
-            },
-            OwnBuild {
-                images: vec![image("api", "../Dockerfile", ".")],
-                chart: Some("chart".into()),
-                web: None,
-                cache: None,
-            },
-            OwnBuild {
-                images: vec![image("api", "Dockerfile", "/etc")],
-                chart: Some("chart".into()),
-                web: None,
-                cache: None,
-            },
-            OwnBuild {
-                images: vec![image("API", "Dockerfile", ".")],
-                chart: Some("chart".into()),
-                web: None,
-                cache: None,
-            },
-            OwnBuild {
-                images: vec![
+            OwnBuild::one(vec![], Some("chart".into()), None, None),
+            OwnBuild::one(
+                vec![image("api", "../Dockerfile", ".")],
+                Some("chart".into()),
+                None,
+                None,
+            ),
+            OwnBuild::one(
+                vec![image("api", "Dockerfile", "/etc")],
+                Some("chart".into()),
+                None,
+                None,
+            ),
+            OwnBuild::one(
+                vec![image("API", "Dockerfile", ".")],
+                Some("chart".into()),
+                None,
+                None,
+            ),
+            OwnBuild::one(
+                vec![
                     image("api", "Dockerfile", "."),
                     image("api", "x/Dockerfile", "."),
                 ],
-                chart: Some("chart".into()),
-                web: None,
-                cache: None,
-            },
-            OwnBuild {
-                images: vec![image("api", "Dockerfile", ".")],
-                chart: Some("../chart".into()),
-                web: None,
-                cache: None,
-            },
+                Some("chart".into()),
+                None,
+                None,
+            ),
+            OwnBuild::one(
+                vec![image("api", "Dockerfile", ".")],
+                Some("../chart".into()),
+                None,
+                None,
+            ),
         ] {
             assert!(checked_own_build(bad).is_err());
         }
@@ -3148,8 +3419,8 @@ mod tests {
         let old = r#"{"images":[{"app":"api","name":"shop-api","dockerfile":"Dockerfile"}],
                       "chart":"chart/shop"}"#;
         let b: OwnBuild = serde_json::from_str(old).unwrap();
-        assert_eq!(b.chart.as_deref(), Some("chart/shop"));
-        assert_eq!(b.web, None);
+        assert_eq!(b.components[0].chart.as_deref(), Some("chart/shop"));
+        assert_eq!(b.components[0].web, None);
         // Written back in the shape it was read in: no `web`, `chart` a string.
         let again = serde_json::to_value(&b).unwrap();
         assert_eq!(again["chart"], "chart/shop");
@@ -3159,7 +3430,7 @@ mod tests {
             r#"{"images":[{"app":"web","name":"showcase","dockerfile":"Dockerfile"}]}"#,
         )
         .unwrap();
-        assert_eq!(none.chart, None);
+        assert_eq!(none.components[0].chart, None);
         assert!(serde_json::to_value(&none).unwrap().get("chart").is_none());
     }
 
@@ -3179,17 +3450,17 @@ mod tests {
             target: None,
             build_secrets: Default::default(),
         };
-        let build = |images: Vec<OwnImage>, chart: Option<&str>, web| OwnBuild {
-            images,
-            chart: chart.map(str::to_owned),
-            web,
-            cache: None,
+        let build = |images: Vec<OwnImage>, chart: Option<&str>, web| {
+            OwnBuild::one(images, chart.map(str::to_owned), web, None)
         };
         // No chart, or a blank one: the default chart, with its defaults.
         for chart in [None, Some("  "), Some("./")] {
             let ok = checked_own_build(build(vec![image("web")], chart, None)).unwrap();
-            assert_eq!(ok.chart, None, "{chart:?}");
-            assert_eq!(ok.web, Some(super::super::default_chart::WebApp::default()));
+            assert_eq!(ok.components[0].chart, None, "{chart:?}");
+            assert_eq!(
+                ok.components[0].web,
+                Some(super::super::default_chart::WebApp::default())
+            );
         }
         // Its section is checked.
         let web = super::super::default_chart::WebApp {
@@ -3199,7 +3470,10 @@ mod tests {
             ..Default::default()
         };
         let ok = checked_own_build(build(vec![image("web")], None, Some(web.clone()))).unwrap();
-        assert_eq!(ok.web.unwrap().writable_paths, ["/data", "/config"]);
+        assert_eq!(
+            ok.components[0].web.clone().unwrap().writable_paths,
+            ["/data", "/config"]
+        );
         let bad_web = super::super::default_chart::WebApp {
             port: 0,
             ..Default::default()
@@ -3237,26 +3511,31 @@ mod tests {
 
     #[test]
     fn an_own_images_build_args_are_names_and_one_line_values() {
-        let build = |args: &[(&str, &str)]| OwnBuild {
-            images: vec![OwnImage {
-                build_args: args
-                    .iter()
-                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                    .collect(),
-                ..own_image("gear", ValuesPaths::default())
-            }],
-            chart: Some("chart".into()),
-            web: None,
-            cache: None,
+        let build = |args: &[(&str, &str)]| {
+            OwnBuild::one(
+                vec![OwnImage {
+                    build_args: args
+                        .iter()
+                        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                        .collect(),
+                    ..own_image("gear", ValuesPaths::default())
+                }],
+                Some("chart".into()),
+                None,
+                None,
+            )
         };
         let ok = checked_own_build(build(&[
             (" GEAR ", " simple-user-settings "),
             ("RUST_PROFILE_2", "release with spaces"),
         ]))
         .unwrap();
-        assert_eq!(ok.images[0].build_args["GEAR"], "simple-user-settings");
         assert_eq!(
-            ok.images[0].build_args["RUST_PROFILE_2"],
+            ok.components[0].images[0].build_args["GEAR"],
+            "simple-user-settings"
+        );
+        assert_eq!(
+            ok.components[0].images[0].build_args["RUST_PROFILE_2"],
             "release with spaces"
         );
         for bad in [
@@ -3285,17 +3564,19 @@ mod tests {
 
     #[test]
     fn an_own_images_build_secrets_name_configuration_secrets_by_id() {
-        let build = |secrets: &[(&str, &str)]| OwnBuild {
-            images: vec![OwnImage {
-                build_secrets: secrets
-                    .iter()
-                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                    .collect(),
-                ..own_image("web", ValuesPaths::default())
-            }],
-            chart: Some("chart".into()),
-            web: None,
-            cache: None,
+        let build = |secrets: &[(&str, &str)]| {
+            OwnBuild::one(
+                vec![OwnImage {
+                    build_secrets: secrets
+                        .iter()
+                        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                        .collect(),
+                    ..own_image("web", ValuesPaths::default())
+                }],
+                Some("chart".into()),
+                None,
+                None,
+            )
         };
         let ok = checked_own_build(build(&[
             (" npmrc ", " NPMRC "),
@@ -3303,8 +3584,11 @@ mod tests {
             ("Feed_Token-2", "FEED_TOKEN"),
         ]))
         .unwrap();
-        assert_eq!(ok.images[0].build_secrets["npmrc"], "NPMRC");
-        assert_eq!(ok.images[0].build_secrets["nuget.config"], "NUGET_CONFIG");
+        assert_eq!(ok.components[0].images[0].build_secrets["npmrc"], "NPMRC");
+        assert_eq!(
+            ok.components[0].images[0].build_secrets["nuget.config"],
+            "NUGET_CONFIG"
+        );
         for bad in [
             &[("", "NPMRC")][..],
             &[(".npmrc", "NPMRC")],
@@ -3337,16 +3621,19 @@ mod tests {
 
     #[test]
     fn an_own_images_target_is_a_dockerfile_stage() {
-        let build = |target: Option<&str>| OwnBuild {
-            images: vec![OwnImage {
-                target: target.map(str::to_owned),
-                ..own_image("api", ValuesPaths::default())
-            }],
-            chart: Some("chart".into()),
-            web: None,
-            cache: None,
+        let build = |target: Option<&str>| {
+            OwnBuild::one(
+                vec![OwnImage {
+                    target: target.map(str::to_owned),
+                    ..own_image("api", ValuesPaths::default())
+                }],
+                Some("chart".into()),
+                None,
+                None,
+            )
         };
-        let target = |t| checked_own_build(build(Some(t))).map(|b| b.images[0].target.clone());
+        let target =
+            |t| checked_own_build(build(Some(t))).map(|b| b.components[0].images[0].target.clone());
         assert_eq!(target(" learn-api ").unwrap().as_deref(), Some("learn-api"));
         assert_eq!(
             target("Runtime_2.x").unwrap().as_deref(),
@@ -3364,14 +3651,16 @@ mod tests {
 
     #[test]
     fn an_own_builds_cache_is_a_claim_of_whole_gibibytes() {
-        let build = |size: &str, class: Option<&str>| OwnBuild {
-            images: vec![own_image("gear", ValuesPaths::default())],
-            chart: Some("chart".into()),
-            web: None,
-            cache: Some(BuildCache {
-                size: size.into(),
-                storage_class: class.map(str::to_owned),
-            }),
+        let build = |size: &str, class: Option<&str>| {
+            OwnBuild::one(
+                vec![own_image("gear", ValuesPaths::default())],
+                Some("chart".into()),
+                None,
+                Some(BuildCache {
+                    size: size.into(),
+                    storage_class: class.map(str::to_owned),
+                }),
+            )
         };
         let ok = checked_own_build(build(" 60Gi ", Some(" cinder-postgres "))).unwrap();
         let cache = ok.cache.unwrap();
@@ -3604,5 +3893,163 @@ mod tests {
             list.record(deployment(100 + n, 3, DeploymentState::Succeeded));
         }
         assert!(!list.items.iter().any(|d| d.id == Uuid::from_u128(3)));
+    }
+
+    fn plain_image(app: &str) -> OwnImage {
+        OwnImage {
+            app: app.into(),
+            name: format!("{app}-image"),
+            dockerfile: "Dockerfile".into(),
+            context: ".".into(),
+            values: ValuesPaths::default(),
+            build_args: Default::default(),
+            target: None,
+            build_secrets: Default::default(),
+        }
+    }
+
+    /// A build saved before components reads as one component of the home
+    /// repository and is written back in the very same shape; a build of
+    /// several repositories is written as `components`.
+    #[test]
+    fn an_own_build_without_components_reads_and_writes_as_before() {
+        let old = serde_json::json!({
+            "images": [{ "app": "web", "name": "web", "dockerfile": "Dockerfile" }],
+            "chart": "chart/web",
+            "cache": { "size": "60Gi" },
+        });
+        let b: OwnBuild = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(b.components.len(), 1);
+        assert_eq!(b.components[0].source, None);
+        assert_eq!(b.components[0].chart.as_deref(), Some("chart/web"));
+        assert_eq!(b.components[0].images[0].context, ".");
+        assert_eq!(b.cache.as_ref().unwrap().size, "60Gi");
+        let written = serde_json::to_value(&b).unwrap();
+        assert!(written.get("components").is_none(), "{written}");
+        assert_eq!(written["chart"], "chart/web");
+        assert_eq!(written["images"][0]["app"], "web");
+
+        let two = OwnBuild {
+            components: vec![
+                OwnComponent {
+                    images: vec![plain_image("web")],
+                    chart: Some("chart".into()),
+                    ..OwnComponent::default()
+                },
+                OwnComponent {
+                    source: Some("acme/api".into()),
+                    images: vec![plain_image("api")],
+                    ..OwnComponent::default()
+                },
+            ],
+            cache: None,
+        };
+        let written = serde_json::to_value(&two).unwrap();
+        assert!(written.get("images").is_none(), "{written}");
+        assert_eq!(written["components"][1]["source"], "acme/api");
+        assert_eq!(serde_json::from_value::<OwnBuild>(written).unwrap(), two);
+        // One component of another repository is no longer the old shape.
+        let elsewhere = OwnBuild {
+            components: vec![two.components[1].clone()],
+            cache: None,
+        };
+        let written = serde_json::to_value(&elsewhere).unwrap();
+        assert_eq!(written["components"][0]["source"], "acme/api");
+        // Both shapes at once are refused.
+        let both = serde_json::json!({
+            "images": [{ "app": "web", "name": "web", "dockerfile": "Dockerfile" }],
+            "components": [{ "images": [{ "app": "api", "name": "api", "dockerfile": "Dockerfile" }] }],
+        });
+        assert!(serde_json::from_value::<OwnBuild>(both).is_err());
+    }
+
+    #[test]
+    fn a_components_source_is_one_of_the_projects_repositories_once() {
+        let build = |sources: &[Option<&str>]| OwnBuild {
+            components: sources
+                .iter()
+                .enumerate()
+                .map(|(n, s)| OwnComponent {
+                    source: s.map(str::to_owned),
+                    images: vec![plain_image(&format!("app{n}"))],
+                    ..OwnComponent::default()
+                })
+                .collect(),
+            cache: None,
+        };
+        let repos = ["acme/web".to_owned(), "acme/API".to_owned()];
+        let home = Some("acme/web");
+        check_own_sources(&build(&[None, Some("acme/api")]), &repos, home).unwrap();
+        let e = check_own_sources(&build(&[None, Some("acme/nope")]), &repos, home).unwrap_err();
+        assert_eq!(e.field, "source");
+        assert!(e.reason.contains("acme/nope"), "{}", e.reason);
+        // The home repository twice: by default and by name.
+        let e = check_own_sources(&build(&[None, Some("acme/web")]), &repos, home).unwrap_err();
+        assert_eq!(e.field, "source");
+        // A project with no sources: only the home component.
+        check_own_sources(&build(&[None]), &[], None).unwrap();
+        assert!(check_own_sources(&build(&[Some("acme/web")]), &[], None).is_err());
+    }
+
+    #[test]
+    fn a_build_of_several_components_names_each_app_and_image_once() {
+        let two = |a: OwnImage, b: OwnImage| OwnBuild {
+            components: vec![
+                OwnComponent {
+                    images: vec![a],
+                    ..OwnComponent::default()
+                },
+                OwnComponent {
+                    source: Some("acme/api".into()),
+                    images: vec![b],
+                    ..OwnComponent::default()
+                },
+            ],
+            cache: None,
+        };
+        let ok = checked_own_build(two(plain_image("web"), plain_image("api"))).unwrap();
+        // Each component without a chart gets the default chart's settings.
+        assert!(ok.components.iter().all(|c| c.web.is_some()));
+        assert_eq!(ok.images().count(), 2);
+        assert_eq!(ok.components[1].source.as_deref(), Some("acme/api"));
+        let e = checked_own_build(two(plain_image("web"), plain_image("web"))).unwrap_err();
+        assert!(e.reason.contains("named twice"), "{}", e.reason);
+        let mut same_name = plain_image("api");
+        same_name.name = "web-image".into();
+        let e = checked_own_build(two(plain_image("web"), same_name)).unwrap_err();
+        assert!(e.reason.contains("web-image"), "{}", e.reason);
+        let mut empty = two(plain_image("web"), plain_image("api"));
+        empty.components[1].images.clear();
+        assert_eq!(checked_own_build(empty).unwrap_err().field, "images");
+        let mut bad = two(plain_image("web"), plain_image("api"));
+        bad.components[1].source = Some("../x".into());
+        assert_eq!(checked_own_build(bad).unwrap_err().field, "source");
+    }
+
+    /// A binding of a deploy of several releases keys its values by
+    /// release; what names none goes to the first, so a binding written for
+    /// one release keeps working.
+    #[test]
+    fn a_bindings_values_go_to_the_release_they_name() {
+        let releases = ["web".to_owned(), "api".to_owned()];
+        let binding = serde_json::json!({
+            "host": "shop.example",
+            "web": { "replicas": 2 },
+            "api": { "replicas": 3, "host": "api.example" },
+        });
+        assert_eq!(
+            release_values(Some(&binding), "web", &releases).unwrap(),
+            serde_json::json!({ "host": "shop.example", "replicas": 2 })
+        );
+        assert_eq!(
+            release_values(Some(&binding), "api", &releases).unwrap(),
+            serde_json::json!({ "replicas": 3, "host": "api.example" })
+        );
+        // One release: the binding as it is.
+        assert_eq!(
+            release_values(Some(&binding), "web", &["web".to_owned()]),
+            Some(binding.clone())
+        );
+        assert_eq!(release_values(None, "api", &releases), None);
     }
 }

@@ -11,24 +11,30 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Badge, Button, Checkbox, Input } from '@gears-frontx/ui-kit';
+import { Badge, Button, Checkbox, Input, NativeSelect, NativeSelectOption } from '@gears-frontx/ui-kit';
 import { isNotFound, useScreenAvailability } from '@constructor-studio/mfe-shared';
 import { ROUTES } from '../../model/path';
-import type { DetectedBuild, EnvironmentBinding, ProjectBuild } from '../../api/types';
+import type { DetectedBuild, EnvironmentBinding, ProjectBuild, ProjectConfigSource } from '../../api/types';
 import {
   DEFAULT_BUILD_FILE,
   answersOf,
   argOf,
   bindingHost,
   buildOf,
+  componentsOf,
   detectedBuildOf,
   detectedForm,
+  emptyComponent,
   emptyImage,
   formOf,
+  homeSource,
   isAddressArg,
   isOwnBuild,
+  sourcePaths,
+  unusedSources,
   withArgs,
   type BuildForm,
+  type ComponentForm,
   type ImageForm,
 } from '../../model/project-build';
 import { Confirm, ErrorLine, errText, useApi, useReleases } from './parts';
@@ -65,6 +71,20 @@ export function BuildSetup({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const host = useMemo(() => bindingHost(bindings), [bindings]);
+  // The project's repositories: a build takes images from any of them.
+  const [sources, setSources] = useState<ProjectConfigSource[]>([]);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .projectConfig({ projectId })
+      .fetch({ staleTime: 0 })
+      .then((c) => live && setSources(c.value?.sources ?? []))
+      .catch(() => live && setSources([]));
+    return () => {
+      live = false;
+    };
+  }, [api, projectId, round]);
 
   useEffect(() => {
     let live = true;
@@ -170,7 +190,7 @@ export function BuildSetup({
         )}
       </div>
       {readError && <ErrorLine>{readError}</ErrorLine>}
-      {!mode && build && (own ? <OwnBuildFacts build={build} /> : <p className={styles.muted}>{t(gears ? 'build_setup_gears_about' : 'build_setup_none_about')}</p>)}
+      {!mode && build && (own ? <OwnBuildFacts build={build} sources={sources} /> : <p className={styles.muted}>{t(gears ? 'build_setup_gears_about' : 'build_setup_none_about')}</p>)}
       {!mode && own && (
         <p className={styles.muted}>
           {t('build_setup_values_where')}{' '}
@@ -202,13 +222,13 @@ export function BuildSetup({
               {advanced && <span className={styles.muted}>{t('build_setup_advanced_about')}</span>}
             </div>
           )}
-          {form && advanced && <BuildEditor form={form} busy={busy} onForm={setForm} onError={setError} />}
+          {form && advanced && <BuildEditor form={form} sources={sources} busy={busy} onForm={setForm} onError={setError} />}
           {form && <Actions busy={busy} onSave={submit} onCancel={close} />}
         </div>
       )}
       {mode === 'edit' && form && (
         <div className={styles.buildForm}>
-          <BuildEditor form={form} busy={busy} onForm={setForm} onError={setError} />
+          <BuildEditor form={form} sources={sources} busy={busy} onForm={setForm} onError={setError} />
           <Actions busy={busy} onSave={submit} onCancel={close} />
         </div>
       )}
@@ -338,40 +358,51 @@ function DetectedSummary({
   );
 }
 
-/** The own build as it is saved: each image, the chart, the cache. */
-function OwnBuildFacts({ build }: { build: ProjectBuild }) {
+/** The own build as it is saved: each component's repository, images and
+ *  chart, then the cache. A build of one repository shows no repository. */
+function OwnBuildFacts({ build, sources }: { build: ProjectBuild; sources: ProjectConfigSource[] }) {
   const { t } = useReleases();
+  const components = componentsOf(build);
+  const several = components.length > 1 || components.some((c) => !!c.source);
+  const home = homeSource(sources);
   return (
     <div className={styles.stack} data-build-setup-facts>
-      <ul className={styles.rows}>
-        {(build.images ?? []).map((i) => {
-          const args = Object.entries(i.build_args ?? {});
-          return (
-            <li key={i.app} className={styles.wrapRow} data-build-setup-image={i.app}>
-              <b>{i.app}</b>
-              <span className={styles.muted}>
-                {t('build_setup_image_line', { name: i.name, dockerfile: i.dockerfile, context: i.context ?? '.' })}
-                {i.target ? ` · ${t('build_setup_target_line', { target: i.target })}` : ''}
-              </span>
-              {args.length > 0 && (
-                <code className={styles.mono}>{args.map(([k, v]) => `${k}=${v}`).join(' ')}</code>
+      {components.map((c, n) => (
+        <div key={c.source ?? `home-${n}`} className={several ? styles.buildGroup : styles.stack} data-build-setup-component={c.source || home || n}>
+          {several && <b>{t('build_setup_component_of', { source: c.source || home || t('build_setup_home_repo') })}</b>}
+          <ul className={styles.rows}>
+            {(c.images ?? []).map((i) => {
+              const args = Object.entries(i.build_args ?? {});
+              return (
+                <li key={i.app} className={styles.wrapRow} data-build-setup-image={i.app}>
+                  <b>{i.app}</b>
+                  <span className={styles.muted}>
+                    {t('build_setup_image_line', { name: i.name, dockerfile: i.dockerfile, context: i.context ?? '.' })}
+                    {i.target ? ` · ${t('build_setup_target_line', { target: i.target })}` : ''}
+                  </span>
+                  {args.length > 0 && (
+                    <code className={styles.mono}>{args.map(([k, v]) => `${k}=${v}`).join(' ')}</code>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <dl className={styles.facts}>
+            <dt>{t('build_setup_chart')}</dt>
+            <dd>
+              {c.chart ? (
+                <code>{c.chart}</code>
+              ) : (
+                t('build_setup_default_chart_line', {
+                  port: c.web?.port ?? 8080,
+                  paths: (c.web?.writable_paths ?? []).join(', ') || '—',
+                })
               )}
-            </li>
-          );
-        })}
-      </ul>
+            </dd>
+          </dl>
+        </div>
+      ))}
       <dl className={styles.facts}>
-        <dt>{t('build_setup_chart')}</dt>
-        <dd>
-          {build.chart ? (
-            <code>{build.chart}</code>
-          ) : (
-            t('build_setup_default_chart_line', {
-              port: build.web?.port ?? 8080,
-              paths: (build.web?.writable_paths ?? []).join(', ') || '—',
-            })
-          )}
-        </dd>
         <dt>{t('build_setup_cache')}</dt>
         <dd>
           {build.cache
@@ -383,17 +414,21 @@ function OwnBuildFacts({ build }: { build: ProjectBuild }) {
   );
 }
 
-/** Every setting of the own build: images with their build args, the chart,
- *  how Studio's chart runs the image, the cache; and filling it all from a
- *  `.json` file of the repository. Fields flow in a grid that wraps to one
- *  column on a phone; nothing scrolls inside. */
+/** Every setting of the own build: each component -- a repository of the
+ *  project, its images with their build args, its chart or how Studio's
+ *  chart runs its image -- then the cache; and filling it all from a
+ *  `.json` file of the repository. A project with one repository sees one
+ *  component and no repository choice. Fields flow in a grid that wraps to
+ *  one column on a phone; nothing scrolls inside. */
 function BuildEditor({
   form,
+  sources,
   busy,
   onForm,
   onError,
 }: {
   form: BuildForm;
+  sources: ProjectConfigSource[];
   busy: boolean;
   onForm: (f: BuildForm) => void;
   onError: (message: string | null) => void;
@@ -402,8 +437,12 @@ function BuildEditor({
   const api = useApi();
   const [path, setPath] = useState(DEFAULT_BUILD_FILE);
   const [reading, setReading] = useState(false);
-  const setImage = (n: number, patch: Partial<ImageForm>) =>
-    onForm({ ...form, images: form.images.map((i, k) => (k === n ? { ...i, ...patch } : i)) });
+  const several = sourcePaths(sources).length > 1 || form.more.length > 0 || !!form.source.trim();
+  const unused = unusedSources(form, sources);
+  const home = homeSource(sources);
+  // Images are numbered across the build, as a refusal names them.
+  const all = [form, ...form.more];
+  const offsets = all.map((_, n) => all.slice(0, n).reduce((sum, c) => sum + c.images.length, 0));
 
   const fill = async () => {
     setReading(true);
@@ -416,6 +455,9 @@ function BuildEditor({
       setReading(false);
     }
   };
+  const setFirst = (c: ComponentForm) => onForm({ ...form, ...c });
+  const setMore = (n: number, c: ComponentForm | null) =>
+    onForm({ ...form, more: c ? form.more.map((x, k) => (k === n ? c : x)) : form.more.filter((_, k) => k !== n) });
 
   return (
     <div className={styles.buildForm} data-build-setup-form>
@@ -430,16 +472,120 @@ function BuildEditor({
           </span>
         </label>
       </div>
-      {form.images.map((i, n) => (
-        <fieldset key={n} className={styles.buildGroup} data-build-setup-image-form={n}>
+      {several ? (
+        <fieldset className={styles.buildGroup} data-build-setup-component-form={0}>
+          <ComponentEditor component={form} offset={0} sources={sources} home={home} onChange={setFirst} />
+        </fieldset>
+      ) : (
+        <ComponentEditor component={form} offset={0} sources={sources} home={home} onChange={setFirst} />
+      )}
+      {form.more.map((c, n) => (
+        <fieldset key={n} className={styles.buildGroup} data-build-setup-component-form={n + 1}>
+          <ComponentEditor
+            component={c}
+            offset={offsets[n + 1] ?? 0}
+            sources={sources}
+            home={home}
+            onChange={(next) => setMore(n, next)}
+            onRemove={() => setMore(n, null)}
+          />
+        </fieldset>
+      ))}
+      {unused.length > 0 && (
+        <span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onForm({ ...form, more: [...form.more, emptyComponent(unused[0])] })}
+            data-build-setup-add-component
+          >
+            {t('build_setup_add_component')}
+          </Button>
+        </span>
+      )}
+      <label className={styles.row}>
+        <Checkbox checked={form.cache} onCheckedChange={(v) => onForm({ ...form, cache: v === true })} data-build-setup-cache />
+        <span>{t('build_setup_keep_cache')}</span>
+      </label>
+      {form.cache && (
+        <div className={styles.buildFields}>
+          <Field
+            label={t('build_setup_cache_size')}
+            value={form.cacheSize}
+            placeholder="50"
+            onChange={(cacheSize) => onForm({ ...form, cacheSize })}
+          />
+          <Field
+            label={t('build_setup_storage_class')}
+            value={form.storageClass}
+            placeholder={t('build_setup_default_class')}
+            onChange={(storageClass) => onForm({ ...form, storageClass })}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One component: its repository (when the project has several), its
+ *  images, and its chart or how Studio's default chart runs its image. */
+function ComponentEditor({
+  component,
+  offset,
+  sources,
+  home,
+  onChange,
+  onRemove,
+}: {
+  component: ComponentForm;
+  /** How many images come before it: its images are numbered on from there. */
+  offset: number;
+  sources: ProjectConfigSource[];
+  home: string;
+  onChange: (c: ComponentForm) => void;
+  onRemove?: () => void;
+}) {
+  const { t } = useReleases();
+  const c = component;
+  const paths = sourcePaths(sources);
+  // The repository it names stays offered even if the project no longer has it.
+  const offered = c.source && !paths.some((p) => p.toLowerCase() === c.source.toLowerCase()) ? [...paths, c.source] : paths;
+  const setImage = (n: number, patch: Partial<ImageForm>) =>
+    onChange({ ...c, images: c.images.map((i, k) => (k === n ? { ...i, ...patch } : i)) });
+  return (
+    <div className={styles.buildForm} data-build-setup-component={c.source || home}>
+      {(paths.length > 1 || onRemove || c.source) && (
+        <div className={styles.buildInline}>
+          <label className={`${styles.buildField} ${styles.grow}`}>
+            <span>{t('build_setup_repository')}</span>
+            <NativeSelect
+              value={c.source || (onRemove ? '' : home)}
+              onChange={(e) => onChange({ ...c, source: !onRemove && e.target.value === home ? '' : e.target.value })}
+              aria-label={t('build_setup_repository')}
+              data-build-setup-source
+            >
+              {onRemove && <NativeSelectOption value="">{t('build_setup_pick_repository')}</NativeSelectOption>}
+              {!onRemove && !home && <NativeSelectOption value="">{t('build_setup_home_repo')}</NativeSelectOption>}
+              {offered.map((p) => (
+                <NativeSelectOption key={p} value={p}>
+                  {p === home ? t('build_setup_home_repo_named', { source: p }) : p}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+          {onRemove && (
+            <Button size="sm" variant="outline" onClick={onRemove} data-build-setup-remove-component>
+              {t('remove')}
+            </Button>
+          )}
+        </div>
+      )}
+      {c.images.map((i, n) => (
+        <fieldset key={n} className={styles.buildGroup} data-build-setup-image-form={offset + n}>
           <legend className={styles.buildLegend}>
-            {t('build_setup_image_n', { image: n + 1 })}
-            {form.images.length > 1 && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => onForm({ ...form, images: form.images.filter((_, k) => k !== n) })}
-              >
+            {t('build_setup_image_n', { image: offset + n + 1 })}
+            {c.images.length > 1 && (
+              <Button size="sm" variant="outline" onClick={() => onChange({ ...c, images: c.images.filter((_, k) => k !== n) })}>
                 {t('remove')}
               </Button>
             )}
@@ -489,71 +635,51 @@ function BuildEditor({
         </fieldset>
       ))}
       <span>
-        <Button size="sm" variant="outline" onClick={() => onForm({ ...form, images: [...form.images, emptyImage()] })} data-build-setup-add-image>
+        <Button size="sm" variant="outline" onClick={() => onChange({ ...c, images: [...c.images, emptyImage()] })} data-build-setup-add-image>
           {t('build_setup_add_image')}
         </Button>
       </span>
       <div className={styles.buildFields}>
         <Field
           label={t('build_setup_chart')}
-          value={form.chart}
+          value={c.chart}
           placeholder={t('build_setup_chart_placeholder')}
-          onChange={(chart) => onForm({ ...form, chart })}
+          onChange={(chart) => onChange({ ...c, chart })}
         />
       </div>
-      {!form.chart.trim() && (
+      {!c.chart.trim() && (
         <fieldset className={styles.buildGroup} data-build-setup-web>
           <legend className={styles.buildLegend}>{t('build_setup_default_chart')}</legend>
           <div className={styles.buildFields}>
-            <Field label={t('build_setup_port')} value={form.web.port} placeholder="8080" onChange={(port) => onForm({ ...form, web: { ...form.web, port } })} />
+            <Field label={t('build_setup_port')} value={c.web.port} placeholder="8080" onChange={(port) => onChange({ ...c, web: { ...c.web, port } })} />
             <Field
               label={t('build_setup_health_path')}
-              value={form.web.healthPath}
+              value={c.web.healthPath}
               placeholder="/"
-              onChange={(healthPath) => onForm({ ...form, web: { ...form.web, healthPath } })}
+              onChange={(healthPath) => onChange({ ...c, web: { ...c.web, healthPath } })}
             />
             <Field
               label={t('build_setup_run_as_user')}
-              value={form.web.runAsUser}
+              value={c.web.runAsUser}
               placeholder="10001"
-              onChange={(runAsUser) => onForm({ ...form, web: { ...form.web, runAsUser } })}
+              onChange={(runAsUser) => onChange({ ...c, web: { ...c.web, runAsUser } })}
             />
             <Field
               label={t('build_setup_writable_paths')}
-              value={form.web.writablePaths}
+              value={c.web.writablePaths}
               placeholder="/data, /config"
-              onChange={(writablePaths) => onForm({ ...form, web: { ...form.web, writablePaths } })}
+              onChange={(writablePaths) => onChange({ ...c, web: { ...c.web, writablePaths } })}
             />
           </div>
           <label className={styles.row}>
             <Checkbox
-              checked={form.web.readOnlyRoot}
-              onCheckedChange={(v) => onForm({ ...form, web: { ...form.web, readOnlyRoot: v === true } })}
+              checked={c.web.readOnlyRoot}
+              onCheckedChange={(v) => onChange({ ...c, web: { ...c.web, readOnlyRoot: v === true } })}
               data-build-setup-readonly
             />
             <span>{t('build_setup_read_only_root')}</span>
           </label>
         </fieldset>
-      )}
-      <label className={styles.row}>
-        <Checkbox checked={form.cache} onCheckedChange={(v) => onForm({ ...form, cache: v === true })} data-build-setup-cache />
-        <span>{t('build_setup_keep_cache')}</span>
-      </label>
-      {form.cache && (
-        <div className={styles.buildFields}>
-          <Field
-            label={t('build_setup_cache_size')}
-            value={form.cacheSize}
-            placeholder="50"
-            onChange={(cacheSize) => onForm({ ...form, cacheSize })}
-          />
-          <Field
-            label={t('build_setup_storage_class')}
-            value={form.storageClass}
-            placeholder={t('build_setup_default_class')}
-            onChange={(storageClass) => onForm({ ...form, storageClass })}
-          />
-        </div>
       )}
     </div>
   );

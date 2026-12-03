@@ -23,6 +23,10 @@ pub struct BuildRefs {
     pub branches: Vec<RemoteBranch>,
     /// How many the checkout holds, before the cut.
     pub total: usize,
+    /// The project's other repositories, each with its own refs: what an
+    /// own build of several repositories (ADR-0054 §7) can take from each.
+    /// Empty for a project of one repository.
+    pub others: Vec<BuildRefs>,
 }
 
 /// The most branches answered: a repository with hundreds lists its newest.
@@ -66,6 +70,7 @@ pub fn build_refs(
         suggested,
         synced,
         branches,
+        others: Vec::new(),
     }
 }
 

@@ -4878,6 +4878,7 @@ impl super::port::BuildRecords for IngestService {
             images: o.images.clone(),
             chart_ref: o.chart_ref.clone(),
             chart_version: o.chart_version.clone(),
+            charts: o.charts.clone(),
             description_revision: o.description_revision,
             place: o.place.clone(),
         };

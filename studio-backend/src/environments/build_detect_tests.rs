@@ -42,13 +42,13 @@ fn proposes_the_showcase_build_on_the_default_chart() {
     let b = d.build.expect("a build");
     // The proposal passes the same checks a save does.
     super::super::model::checked_own_build(b.clone()).expect("a valid build");
-    assert_eq!(b.chart, None);
-    let i = &b.images[0];
+    assert_eq!(b.components[0].chart, None);
+    let i = &b.components[0].images[0];
     assert_eq!(i.app, "site");
     assert_eq!(i.name, "frontx-showcase");
     assert_eq!(i.dockerfile, "Dockerfile");
     assert_eq!(i.context, ".");
-    let w = b.web.expect("the default chart");
+    let w = b.components[0].web.clone().expect("the default chart");
     assert_eq!(w.port, 8080);
     assert_eq!(w.health_path, "/");
     assert_eq!(w.run_as_user, Some(10001));
@@ -116,11 +116,11 @@ fn a_dockerfile_copying_its_own_folder_by_name_builds_from_the_root() {
         true,
     );
     let b = d.build.unwrap();
-    assert_eq!(b.images[0].context, ".");
-    assert_eq!(b.images[0].app, "app");
-    assert_eq!(b.images[0].name, "shop-platform");
-    assert_eq!(b.chart.as_deref(), Some("deploy/chart"));
-    assert!(b.web.is_none());
+    assert_eq!(b.components[0].images[0].context, ".");
+    assert_eq!(b.components[0].images[0].app, "app");
+    assert_eq!(b.components[0].images[0].name, "shop-platform");
+    assert_eq!(b.components[0].chart.as_deref(), Some("deploy/chart"));
+    assert!(b.components[0].web.is_none());
 
     let own = parse_dockerfile("FROM node:22\nCOPY . .\nUSER 1000\nEXPOSE 3000\n");
     assert_eq!(own.run_as_user, Some(1000));
@@ -139,7 +139,14 @@ fn says_what_it_could_not_read() {
         None,
         false,
     );
-    assert_eq!(d.build.as_ref().unwrap().web.as_ref().unwrap().port, 8080);
+    assert_eq!(
+        d.build.as_ref().unwrap().components[0]
+            .web
+            .as_ref()
+            .unwrap()
+            .port,
+        8080
+    );
     assert_eq!(d.notes.len(), 3, "{:?}", d.notes);
     let none = propose("acme/x", vec![], None, true);
     assert!(none.build.is_none());

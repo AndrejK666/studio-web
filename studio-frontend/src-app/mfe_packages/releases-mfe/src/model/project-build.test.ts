@@ -9,8 +9,11 @@ import {
   buildOf,
   detectedBuildOf,
   detectedForm,
+  emptyComponent,
   emptyImage,
   formOf,
+  homeSource,
+  unusedSources,
   gibOf,
   isAddressArg,
   isOwnBuild,
@@ -179,5 +182,62 @@ describe("project build", () => {
     expect(r.build?.web).toMatchObject({ port: 8080, writable_paths: ["/data", "/config"], run_as_user: 10001, read_only_root_filesystem: true });
     expect(formOf(r.build).web.writablePaths).toBe("/data, /config");
     expect(buildOf({ ...form, web: { ...form.web, port: "http" } }).problem?.key).toBe("build_setup_port_bad");
+  });
+});
+
+describe("a build of several repositories", () => {
+  const sources = [
+    { full_path: "acme/web", connection_id: "c1" },
+    { full_path: "acme/api", connection_id: "c2" },
+    { full_path: "acme/docs" },
+  ];
+  const image = (app: string) => ({ app, name: `${app}-image`, dockerfile: "Dockerfile", context: ".", build_args: {} });
+  const two: ProjectBuild = {
+    kind: "own",
+    components: [
+      { source: null, images: [image("web")], chart: "deploy/chart" },
+      { source: "acme/api", images: [image("api")], chart: null, web: { port: 5000 } },
+    ],
+    cache: null,
+  };
+
+  it("names the home repository as the server does", () => {
+    expect(homeSource(sources)).toBe("acme/web");
+    expect(homeSource([{ full_path: "a/x" }, { full_path: "a/y", publish_here: true }])).toBe("a/y");
+    expect(homeSource([])).toBe("");
+  });
+
+  it("reads each component into the form and saves them back as components", () => {
+    const form = formOf(two);
+    expect(form.source).toBe("");
+    expect(form.chart).toBe("deploy/chart");
+    expect(form.more).toHaveLength(1);
+    expect(form.more[0].source).toBe("acme/api");
+    expect(form.more[0].web.port).toBe("5000");
+    expect(unusedSources(form, sources)).toEqual(["acme/docs"]);
+    const r = buildOf(form);
+    expect(r.problem).toBeNull();
+    expect(r.build?.images).toBeUndefined();
+    expect(r.build?.components?.map((c) => c.source)).toEqual([null, "acme/api"]);
+    expect(r.build?.components?.[1].web?.port).toBe(5000);
+  });
+
+  it("keeps the one-repository shape when only the home repository builds", () => {
+    const r = buildOf(formOf({ ...two, components: [two.components![0]] }));
+    expect(r.build?.components).toBeUndefined();
+    expect(r.build?.chart).toBe("deploy/chart");
+    expect(r.build?.images?.[0].app).toBe("web");
+  });
+
+  it("asks for each further component's repository, once each", () => {
+    const form = formOf(two);
+    expect(buildOf({ ...form, more: [...form.more, emptyComponent("")] }).problem).toEqual({
+      key: "build_setup_need_source",
+      params: { component: 3 },
+    });
+    expect(buildOf({ ...form, more: [...form.more, { ...form.more[0] }] }).problem?.key).toBe("build_setup_source_twice");
+    // Images are numbered across the build.
+    const blank = { ...form, more: [{ ...form.more[0], images: [{ ...emptyImage(), name: "x" }] }] };
+    expect(buildOf(blank).problem).toEqual({ key: "build_setup_need_app", params: { image: 2 } });
   });
 });

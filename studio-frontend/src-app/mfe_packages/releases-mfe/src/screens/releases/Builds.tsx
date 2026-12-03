@@ -525,6 +525,11 @@ function BuildDetails({
           <span className={styles.muted}>
             {b.images.length > 0 ? t.count('build_made_images', b.images.length) : t('build_made_chart', { version: b.chartVersion ?? '' })}
           </span>
+          {(b.charts?.length ?? 0) > 1 && (
+            <span className={styles.muted} data-build-charts>
+              {t('build_made_charts', { charts: (b.charts ?? []).map((c) => (c.source ? `${c.product} (${c.source})` : c.product)).join(', ') })}
+            </span>
+          )}
           <Button size="sm" variant="outline" onClick={() => onImages(b)} data-build-see-images>
             {t('build_see_images')}
           </Button>
