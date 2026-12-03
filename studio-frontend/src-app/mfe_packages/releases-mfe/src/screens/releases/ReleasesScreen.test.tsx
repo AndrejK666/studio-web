@@ -34,6 +34,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 }));
 
 import { ReleasesScreen } from './ReleasesScreen';
+import { OTHER_REF } from './BuildRef';
 
 /** A read: `api.name(params).fetch()`. */
 const read = (name: string, value: unknown) => (params?: unknown) => {
@@ -1219,23 +1220,25 @@ describe('ReleasesScreen › Build in an environment', () => {
   it('builds the branch last pushed from the IDE, offering the others newest first', async () => {
     render(<ReleasesScreen bridge={null} />);
     await openStage('build');
-    const picker = (await el('[data-build-ref]')) as HTMLInputElement;
+    const picker = (await el('[data-build-ref]')) as HTMLSelectElement;
+    expect(picker.tagName).toBe('SELECT');
     await waitFor(() => expect(picker.value).toBe('feature/form'));
-    expect([...document.querySelectorAll('[data-build-ref-option]')].map((o) => o.getAttribute('value'))).toEqual([
-      'feature/form',
-      'main',
-    ]);
-    expect((await el('[data-build-ref-commit]')).textContent).toBe('abcdef1');
+    const options = [...document.querySelectorAll('[data-build-ref-option]')];
+    expect(options.map((o) => o.getAttribute('value'))).toEqual(['feature/form', 'main']);
+    // Each line: the name (the base marked), its short commit and its subject.
+    expect(options.map((o) => o.textContent)).toEqual(['feature/form · abcdef1 · Fix the form', 'main (build_ref_base) · 1234567']);
+    expect(document.querySelector('[data-build-ref-other]')).toBeTruthy();
+    expect(document.querySelector('[data-build-ref-text]')).toBeNull();
     fireEvent.click(await el('[data-cluster-build]'));
     await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
     expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev', ref: 'feature/form' });
     expect((await el('[data-deploy-notice]')).textContent).toContain('cluster_build_started_ref');
   });
 
-  it('names no ref for the base branch, and takes a tag typed in', async () => {
+  it('names no ref for the base branch, and takes a tag typed under "Other ref"', async () => {
     render(<ReleasesScreen bridge={null} />);
     await openStage('build');
-    const picker = (await el('[data-build-ref]')) as HTMLInputElement;
+    const picker = (await el('[data-build-ref]')) as HTMLSelectElement;
     await waitFor(() => expect(picker.value).toBe('feature/form'));
     fireEvent.change(picker, { target: { value: 'main' } });
     fireEvent.click(await el('[data-cluster-build]'));
@@ -1243,20 +1246,84 @@ describe('ReleasesScreen › Build in an environment', () => {
     expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev' });
 
     calls.length = 0;
-    fireEvent.change(picker, { target: { value: 'v1.2.0' } });
+    fireEvent.change(picker, { target: { value: OTHER_REF } });
+    const typed = (await el('[data-build-ref-text]')) as HTMLInputElement;
+    expect(typed.value).toBe('');
+    fireEvent.change(typed, { target: { value: 'v1.2.0' } });
     await waitFor(() => expect((document.querySelector('[data-cluster-build]') as HTMLButtonElement).disabled).toBe(false));
+    expect(picker.value).toBe(OTHER_REF);
     fireEvent.click(await el('[data-cluster-build]'));
     await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
     expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev', ref: 'v1.2.0' });
+
+    // Back to a branch: the field goes.
+    fireEvent.change(picker, { target: { value: 'feature/form' } });
+    await waitFor(() => expect(document.querySelector('[data-build-ref-text]')).toBeNull());
   });
 
   it('will not build what is no ref', async () => {
     render(<ReleasesScreen bridge={null} />);
     await openStage('build');
-    const picker = (await el('[data-build-ref]')) as HTMLInputElement;
-    fireEvent.change(picker, { target: { value: 'not a ref' } });
+    const picker = (await el('[data-build-ref]')) as HTMLSelectElement;
+    await waitFor(() => expect(picker.value).toBe('feature/form'));
+    fireEvent.change(picker, { target: { value: OTHER_REF } });
+    fireEvent.change(await el('[data-build-ref-text]'), { target: { value: 'not a ref' } });
     expect(await el('[data-build-ref-invalid]')).toBeTruthy();
     expect((document.querySelector('[data-cluster-build]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('fetches the branches from the provider on refresh and offers the one just pushed', async () => {
+    render(<ReleasesScreen bridge={null} />);
+    await openStage('build');
+    const picker = (await el('[data-build-ref]')) as HTMLSelectElement;
+    await waitFor(() => expect(picker.value).toBe('feature/form'));
+    expect(calls.filter((c) => c.name === 'buildRefs').every((c) => !(c.args[0] as { fetch?: boolean }).fetch)).toBe(true);
+
+    service.buildRefs = read('buildRefs', {
+      repository: 'acme/shop',
+      base_branch: 'main',
+      suggested: 'test-red-branch',
+      synced: true,
+      total: 3,
+      items: [
+        { name: 'test-red-branch', commit: 'feedface00000000', committed_at: '2026-12-03T10:00:00Z', subject: 'Make it red' },
+        { name: 'feature/form', commit: 'abcdef1234567890', committed_at: '2026-12-02T10:00:00Z', subject: 'Fix the form' },
+        { name: 'main', commit: '1234567abcdef', committed_at: '2026-12-01T10:00:00Z', subject: null },
+      ],
+    });
+    fireEvent.click(await el('[data-build-ref-refresh]'));
+    await waitFor(() => expect(picker.value).toBe('test-red-branch'));
+    expect(calls.filter((c) => c.name === 'buildRefs').at(-1)?.args[0]).toEqual({ projectId: 'p1', fetch: true });
+    expect(document.querySelector('[data-build-ref-option="test-red-branch"]')?.textContent).toBe('test-red-branch · feedfac · Make it red');
+  });
+
+  it('says when the branches could not be fetched, and keeps the list it had', async () => {
+    render(<ReleasesScreen bridge={null} />);
+    await openStage('build');
+    const picker = (await el('[data-build-ref]')) as HTMLSelectElement;
+    await waitFor(() => expect(picker.value).toBe('feature/form'));
+    service.buildRefs = read('buildRefs', {
+      repository: 'acme/shop',
+      base_branch: 'main',
+      suggested: 'feature/form',
+      synced: true,
+      total: 2,
+      fetch_warning: 'the branches of acme/shop could not be fetched (denied)',
+      items: [
+        { name: 'feature/form', commit: 'abcdef1234567890', committed_at: '2026-12-02T10:00:00Z', subject: 'Fix the form' },
+        { name: 'main', commit: '1234567abcdef', committed_at: '2026-12-01T10:00:00Z', subject: null },
+      ],
+    });
+    fireEvent.click(await el('[data-build-ref-refresh]'));
+    const warning = await el('[data-build-ref-fetch-warning]');
+    expect(warning.textContent).toBe('build_ref_fetch_warning');
+    expect(warning.getAttribute('title')).toContain('(denied)');
+    expect(picker.value).toBe('feature/form');
+
+    service.buildRefs = read('buildRefs', new Error('offline'));
+    fireEvent.click(await el('[data-build-ref-refresh]'));
+    expect((await el('[data-build-ref-refresh-failed]')).textContent).toBe('build_ref_refresh_failed');
+    expect(picker.value).toBe('feature/form');
   });
 
   it('shows the ref a Studio build took in the builds list', async () => {

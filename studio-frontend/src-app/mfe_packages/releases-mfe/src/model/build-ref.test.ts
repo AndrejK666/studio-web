@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildRefs } from '../api/types';
-import { initialRef, refError, refOptions, refToSend } from './build-ref';
+import { fetchWarnings, initialRef, isOtherRef, refError, refOptionLabel, refOptions, refToSend } from './build-ref';
 
 const refs = (over: Partial<BuildRefs> = {}): BuildRefs => ({
   repository: 'acme/shop',
@@ -52,5 +52,33 @@ describe('build ref', () => {
     expect(refError('a~1')).toBe('invalid');
     expect(refError('x'.repeat(201))).toBe('invalid');
     expect(refToSend('a b', refs())).toBeUndefined();
+  });
+
+  it("writes a branch's line as name, short commit and subject, the base marked and a long subject cut", () => {
+    const [form, main] = refOptions(refs());
+    expect(refOptionLabel(form, 'base')).toBe('feature/form · abcdef1 · Fix the form');
+    expect(refOptionLabel(main, 'base')).toBe('main (base) · 1234567');
+    const long = refOptionLabel({ ...form, subject: 'x'.repeat(100) }, 'base');
+    expect(long.endsWith('…')).toBe(true);
+    expect(long.length).toBeLessThan(90);
+    // The base before any sync: its name alone.
+    expect(refOptionLabel(refOptions(refs({ items: [] }))[0], 'base')).toBe('main (base)');
+  });
+
+  it('tells a ref typed in from a branch on the list', () => {
+    const options = refOptions(refs());
+    expect(isOtherRef('feature/form', options)).toBe(false);
+    expect(isOtherRef(' main ', options)).toBe(false);
+    expect(isOtherRef('', options)).toBe(false);
+    expect(isOtherRef('v1.2.0', options)).toBe(true);
+  });
+
+  it("collects every repository's fetch warning", () => {
+    expect(fetchWarnings(null)).toEqual([]);
+    expect(fetchWarnings(refs())).toEqual([]);
+    const other = { ...refs({ repository: 'acme/api' }), fetch_warning: 'api: denied' };
+    expect(
+      fetchWarnings(refs({ fetch_warning: 'shop: timed out', sources: { items: [other, refs({ repository: 'acme/web' })], total: 2 } }))
+    ).toEqual(['shop: timed out', 'api: denied']);
   });
 });

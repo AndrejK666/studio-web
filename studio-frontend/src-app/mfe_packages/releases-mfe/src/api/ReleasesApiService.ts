@@ -118,9 +118,10 @@ export class ReleasesApiService extends BaseApiService {
     ({ projectId, buildId }) => `${ENV}/builds/${enc(buildId)}?${project(projectId)}`
   );
 
-  /** The refs a build of the project can take: its branches from the server's checkout, and the one proposed. */
-  readonly buildRefs = this.protocol(RestEndpointProtocol).queryWith<BuildRefs, ProjectParams>(
-    ({ projectId }) => `${ENV}/project-build/refs?${project(projectId)}`
+  /** The refs a build of the project can take: its branches from the server's checkout, and the one proposed.
+   *  `fetch` brings the checkout's branches up to the provider first (a branch pushed a moment ago). */
+  readonly buildRefs = this.protocol(RestEndpointProtocol).queryWith<BuildRefs, ProjectParams & { fetch?: boolean }>(
+    ({ projectId, fetch }) => `${ENV}/project-build/refs?${project(projectId)}${fetch ? '&fetch=true' : ''}`
   );
 
   /** Build the product in an environment: its cluster, or Constructor Research; `ref` a branch, tag or commit. */

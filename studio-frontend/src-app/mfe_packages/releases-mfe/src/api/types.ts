@@ -576,9 +576,12 @@ export interface BuildRefs {
   /** Newest tip first. */
   items: BuildRefBranch[];
   total: number;
+  /** Asked with `fetch=true` and the branches could not be fetched from the
+   *  provider: why. `items` is then the list as the server last had it. */
+  fetch_warning?: string | null;
   /** The project's other repositories, each with its own refs: what a build
    *  of several repositories takes from each (`refs` of a build request). */
-  sources?: Omit<BuildRefs, 'sources'>[];
+  sources?: { items: Omit<BuildRefs, 'sources'>[]; total: number };
 }
 
 export interface StudioBuildStarted {

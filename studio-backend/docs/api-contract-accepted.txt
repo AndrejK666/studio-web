@@ -4489,6 +4489,7 @@ response	GET /studio-environments/v1/project-build/file	web.resources.memory_req
 response	GET /studio-environments/v1/project-build/file	web.run_as_user	u32	optional
 response	GET /studio-environments/v1/project-build/file	web.writable_paths	Vec<String>	optional
 response	GET /studio-environments/v1/project-build/refs	base_branch	String	always
+response	GET /studio-environments/v1/project-build/refs	fetch_warning	String	optional
 response	GET /studio-environments/v1/project-build/refs	items	Vec<{}>	always
 response	GET /studio-environments/v1/project-build/refs	items.commit	String	always
 response	GET /studio-environments/v1/project-build/refs	items.committed_at	String	optional
@@ -4497,6 +4498,7 @@ response	GET /studio-environments/v1/project-build/refs	items.subject	String	opt
 response	GET /studio-environments/v1/project-build/refs	repository	String	always
 response	GET /studio-environments/v1/project-build/refs	sources	Vec<{}>	always
 response	GET /studio-environments/v1/project-build/refs	sources.base_branch	String	always
+response	GET /studio-environments/v1/project-build/refs	sources.fetch_warning	String	optional
 response	GET /studio-environments/v1/project-build/refs	sources.items	Vec<{}>	always
 response	GET /studio-environments/v1/project-build/refs	sources.items.commit	String	always
 response	GET /studio-environments/v1/project-build/refs	sources.items.committed_at	String	optional

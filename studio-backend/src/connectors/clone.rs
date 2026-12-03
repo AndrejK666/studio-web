@@ -530,6 +530,202 @@ fn parse_remote_branches(text: &str) -> Vec<RemoteBranch> {
         .collect()
 }
 
+/// What [`refresh_branch_heads`] changed in a checkout's
+/// `refs/remotes/origin/*`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HeadsRefreshed {
+    /// Branches that appeared or moved.
+    pub updated: usize,
+    /// Branches gone from the remote, dropped.
+    pub dropped: usize,
+}
+
+/// How a checkout's branch list is brought up to the remote's branch heads
+/// ([`plan_branch_heads`]).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct HeadsPlan {
+    /// Heads whose commit the checkout already holds: only the ref is set,
+    /// nothing is fetched.
+    pub set: Vec<(String, String)>,
+    /// Heads fetched with their history.
+    pub fetch: Vec<String>,
+    /// Heads fetched as their tip alone: in a shallow checkout a branch new
+    /// to it would otherwise bring its whole history.
+    pub fetch_tip: Vec<String>,
+    /// Branches the remote no longer has.
+    pub drop: Vec<String>,
+}
+
+/// A branch name git could take for an option or a refspec operator is
+/// never put in a refspec.
+fn plain_branch_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(['-', '/', '.'])
+        && !name.ends_with(['/', '.'])
+        && !name.ends_with(".lock")
+        && !name.contains("..")
+        && !name.contains("@{")
+        && !name
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || ":^~?*[\\".contains(c))
+}
+
+/// What to do so the checkout's `origin/*` branches are the remote's `heads`
+/// (`name`, commit), given the branches it holds (`local`), the branch it
+/// tracks and whether it is shallow. The tracked branch is never dropped --
+/// the sync says when it is gone -- and is fetched with its history, as the
+/// sync fetches it; any other branch of a shallow checkout comes as its tip.
+pub fn plan_branch_heads(
+    heads: &[(String, String)],
+    local: &[RemoteBranch],
+    tracked: Option<&str>,
+    shallow: bool,
+    has_commit: &dyn Fn(&str) -> bool,
+) -> HeadsPlan {
+    let mut plan = HeadsPlan::default();
+    for (name, commit) in heads {
+        if !plain_branch_name(name) {
+            continue;
+        }
+        if local.iter().any(|b| &b.name == name && &b.commit == commit) {
+            continue;
+        }
+        if has_commit(commit) {
+            plan.set.push((name.clone(), commit.clone()));
+        } else if !shallow || tracked == Some(name.as_str()) {
+            plan.fetch.push(name.clone());
+        } else {
+            plan.fetch_tip.push(name.clone());
+        }
+    }
+    for b in local {
+        if tracked != Some(b.name.as_str())
+            && plain_branch_name(&b.name)
+            && !heads.iter().any(|(name, _)| name == &b.name)
+        {
+            plan.drop.push(b.name.clone());
+        }
+    }
+    plan
+}
+
+/// `git ls-remote --heads` output, read: (`branch`, commit) a line.
+fn parse_ls_remote_heads(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|line| {
+            let (commit, name) = line.split_once('\t')?;
+            let name = name.trim().strip_prefix("refs/heads/")?;
+            let commit = commit.trim();
+            is_commit_id(commit).then(|| (name.to_owned(), commit.to_owned()))
+        })
+        .collect()
+}
+
+/// **The checkout's branch list, brought up to the remote's branch heads.**
+///
+/// The cheap half of a sync: asks the remote for its heads (`ls-remote`),
+/// sets the `origin/*` ref of a head whose commit is already here, fetches
+/// the others (a shallow checkout's other branches as their tip), and drops
+/// the branches the remote no longer has. The working tree, `HEAD`, the
+/// branch the IDE has checked out and the commit the sync read
+/// ([`SYNCED_REF`]) are not touched; reading the code stays the sync's job.
+/// So a branch pushed a moment ago is offered to a build without waiting for
+/// one. Blocking -- call under `spawn_blocking`.
+pub fn refresh_branch_heads(
+    dir: &Path,
+    username: &str,
+    token: &str,
+) -> anyhow::Result<HeadsRefreshed> {
+    if !dir.join(".git").exists() {
+        anyhow::bail!("{} is not a checkout", dir.display());
+    }
+    let safe = format!("safe.directory={}", dir.display());
+    let remote_git = || {
+        let mut cmd = git(username, token);
+        // A host that stops answering ends the command rather than holding
+        // a blocking thread for good.
+        cmd.args([
+            "-c",
+            "http.lowSpeedLimit=1000",
+            "-c",
+            "http.lowSpeedTime=20",
+        ])
+        .arg("-c")
+        .arg(&safe)
+        .arg("-C")
+        .arg(dir);
+        cmd
+    };
+    let mut ls = remote_git();
+    ls.args(["ls-remote", "--heads", "origin"]);
+    let out = ls
+        .output()
+        .map_err(|e| anyhow::anyhow!("failed to run git (ls-remote): {e} — is git installed?"))?;
+    if !out.status.success() {
+        anyhow::bail!(
+            "git ls-remote failed ({}): {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+                .trim()
+                .chars()
+                .take(400)
+                .collect::<String>()
+        );
+    }
+    let heads = parse_ls_remote_heads(&String::from_utf8_lossy(&out.stdout));
+    let local = remote_branches(dir).unwrap_or_default();
+    let tracked = tracked_branch(dir);
+    let has_commit = |commit: &str| {
+        local_git(dir)
+            .args(["cat-file", "-e", format!("{commit}^{{commit}}").as_str()])
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    let plan = plan_branch_heads(
+        &heads,
+        &local,
+        tracked.as_deref(),
+        is_shallow(dir),
+        &has_commit,
+    );
+
+    let refspec = |name: &String| format!("+refs/heads/{name}:refs/remotes/origin/{name}");
+    for (names, depth) in [(&plan.fetch, None), (&plan.fetch_tip, Some("--depth=1"))] {
+        if names.is_empty() {
+            continue;
+        }
+        let mut fetch = remote_git();
+        fetch.args(["fetch", "--quiet", "--no-tags"]);
+        if let Some(depth) = depth {
+            fetch.arg(depth);
+        }
+        fetch.arg("origin").args(names.iter().map(refspec));
+        run(fetch, "fetch branch heads")?;
+    }
+    for (name, commit) in &plan.set {
+        let mut set = local_git(dir);
+        set.args([
+            "update-ref",
+            format!("refs/remotes/origin/{name}").as_str(),
+            commit.as_str(),
+        ]);
+        run(set, "update-ref")?;
+    }
+    for name in &plan.drop {
+        let mut gone = local_git(dir);
+        gone.args([
+            "update-ref",
+            "-d",
+            format!("refs/remotes/origin/{name}").as_str(),
+        ]);
+        run(gone, "update-ref -d")?;
+    }
+    Ok(HeadsRefreshed {
+        updated: plan.set.len() + plan.fetch.len() + plan.fetch_tip.len(),
+        dropped: plan.drop.len(),
+    })
+}
+
 /// One file as it is at `git_ref` of `origin`, fetched into a checkout that
 /// is on another branch, and the commit it was read at. The checkout's tree is
 /// not touched: a build takes its code from the branch it cloned and only the
@@ -1653,6 +1849,119 @@ mod tests {
             );
         }
 
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    fn head(name: &str, commit: &str) -> (String, String) {
+        (name.to_owned(), commit.to_owned())
+    }
+
+    fn held(name: &str, commit: &str) -> RemoteBranch {
+        RemoteBranch {
+            name: name.to_owned(),
+            commit: commit.to_owned(),
+            committed_at: None,
+            subject: None,
+        }
+    }
+
+    #[test]
+    fn heads_are_read_from_ls_remote_and_other_lines_skipped() {
+        let a = "a".repeat(40);
+        let text = format!(
+            "{a}\trefs/heads/main\n{a}\trefs/heads/feature/x\n{a}\trefs/tags/v1\nshort\trefs/heads/y\n"
+        );
+        assert_eq!(
+            parse_ls_remote_heads(&text),
+            vec![head("main", &a), head("feature/x", &a)]
+        );
+    }
+
+    #[test]
+    fn a_pushed_branch_is_fetched_a_known_commit_only_set_and_a_gone_one_dropped() {
+        let (a, b, c) = ("a".repeat(40), "b".repeat(40), "c".repeat(40));
+        let heads = [
+            head("main", &a),
+            head("same", &a),
+            head("moved", &c),
+            head("test-red-branch", &b),
+            head("-x", &b),
+            head("x..y", &b),
+        ];
+        let local = [held("main", &a), held("moved", &a), held("old", &a)];
+        let has = |commit: &str| commit == a || commit == c;
+        let plan = plan_branch_heads(&heads, &local, Some("main"), false, &has);
+        assert_eq!(plan.set, vec![head("same", &a), head("moved", &c)]);
+        assert_eq!(plan.fetch, vec!["test-red-branch".to_owned()]);
+        assert!(plan.fetch_tip.is_empty());
+        assert_eq!(plan.drop, vec!["old".to_owned()]);
+    }
+
+    #[test]
+    fn a_shallow_checkout_takes_other_branches_as_their_tip_and_keeps_its_own() {
+        let (a, b) = ("a".repeat(40), "b".repeat(40));
+        let none = |_: &str| false;
+        let plan = plan_branch_heads(
+            &[head("main", &a), head("feature", &b)],
+            &[],
+            Some("main"),
+            true,
+            &none,
+        );
+        assert_eq!(plan.fetch, vec!["main".to_owned()]);
+        assert_eq!(plan.fetch_tip, vec!["feature".to_owned()]);
+        // The tracked branch gone from the remote is the sync's to report.
+        let plan = plan_branch_heads(&[], &[held("main", &a)], Some("main"), true, &none);
+        assert_eq!(plan, HeadsPlan::default());
+    }
+
+    /// A branch pushed to the remote shows in the checkout's branch list
+    /// after the cheap refresh, and a deleted one leaves it; the checked-out
+    /// branch and the working tree stay as they were.
+    #[test]
+    fn a_branch_pushed_elsewhere_reaches_the_checkout_without_a_sync() {
+        let root = std::env::temp_dir().join(format!("heads-{}", uuid::Uuid::new_v4()));
+        let (seed, ide) = init_pair(&root);
+        let before = head_commit(&ide);
+        std::fs::write(seed.join("red.txt"), "red\n").expect("write");
+        sh(&seed, &["add", "."]);
+        sh(&seed, &["commit", "--quiet", "-m", "Make it red"]);
+        sh(
+            &seed,
+            &["push", "--quiet", "origin", "HEAD:test-red-branch"],
+        );
+        let names = |dir: &Path| -> Vec<String> {
+            remote_branches(dir)
+                .expect("branches")
+                .into_iter()
+                .map(|b| b.name)
+                .collect()
+        };
+        assert!(!names(&ide).contains(&"test-red-branch".to_owned()));
+
+        let done = refresh_branch_heads(&ide, "", "").expect("refresh");
+        assert_eq!(done.updated, 1);
+        let branches = remote_branches(&ide).expect("branches");
+        let red = branches
+            .iter()
+            .find(|b| b.name == "test-red-branch")
+            .expect("the pushed branch");
+        assert_eq!(red.subject.as_deref(), Some("Make it red"));
+        assert_eq!(head_commit(&ide), before);
+        assert_eq!(head_ref(&ide).as_deref(), Some("main"));
+        // Nothing moved: nothing to do.
+        assert_eq!(
+            refresh_branch_heads(&ide, "", "").expect("refresh"),
+            HeadsRefreshed::default()
+        );
+
+        sh(
+            &seed,
+            &["push", "--quiet", "origin", "--delete", "test-red-branch"],
+        );
+        let done = refresh_branch_heads(&ide, "", "").expect("refresh");
+        assert_eq!(done.dropped, 1);
+        assert_eq!(names(&ide), vec!["main".to_owned()]);
         std::fs::remove_dir_all(&root).ok();
     }
 }

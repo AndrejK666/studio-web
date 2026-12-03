@@ -307,7 +307,11 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
   const [starting, setStarting] = useState(false);
   // The ref the build takes: the branch last pushed from the IDE when the
   // server knows it, else the base -- until somebody picks or types another.
-  const buildRefs = useBuildRefs(projectId, !!clusterTarget, round);
+  const { refs: buildRefs, refreshing: refreshingRefs, refreshFailed: refsRefreshFailed, refresh: refreshRefs } = useBuildRefs(
+    projectId,
+    !!clusterTarget,
+    round
+  );
   const [buildRef, setBuildRef] = useState<string | null>(null);
   const shownRef = buildRef ?? initialRef(buildRefs);
   const buildInCluster = async () => {
@@ -526,7 +530,15 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
                   </Button>
                 )}
                 {clusterTarget && (
-                  <BuildRefPicker refs={buildRefs} value={shownRef} onChange={setBuildRef} disabled={starting} />
+                  <BuildRefPicker
+                    refs={buildRefs}
+                    value={shownRef}
+                    onChange={setBuildRef}
+                    disabled={starting}
+                    refreshing={refreshingRefs}
+                    refreshFailed={refsRefreshFailed}
+                    onRefresh={refreshRefs}
+                  />
                 )}
                 {clusterTarget && (
                   <Button

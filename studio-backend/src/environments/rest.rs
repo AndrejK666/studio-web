@@ -979,6 +979,9 @@ pub struct BuildRefsDto {
     /// repositories takes from each, asked for in `POST /builds` `refs`.
     /// An object of its own, so this list's collection stays `items` (B1).
     pub sources: SourceRefsListDto,
+    /// Asked with `?fetch=true` and the branches could not be fetched from
+    /// the provider: why. `items` is then the list as the server last had it.
+    pub fetch_warning: Option<String>,
 }
 
 /// The project's other repositories and their refs.
@@ -1001,6 +1004,8 @@ pub struct SourceRefsDto {
     pub synced: bool,
     pub items: Vec<BuildRefBranchDto>,
     pub total: u32,
+    /// As on the project's repository.
+    pub fetch_warning: Option<String>,
 }
 
 #[derive(Debug)]
@@ -1575,14 +1580,23 @@ async fn get_project_build_detected(
     Ok(Json(detected_dto(d)))
 }
 
+/// `?project_id=&fetch=` of `GET /project-build/refs`.
+#[derive(Debug, Deserialize)]
+pub struct BuildRefsQuery {
+    project_id: Uuid,
+    /// Fetch the branch heads from the provider before reading them.
+    #[serde(default)]
+    fetch: bool,
+}
+
 async fn get_project_build_refs(
     Extension(ctx): Extension<SecurityContext>,
     Extension(envs): Extension<Environments>,
-    Query(q): Query<ProjectQuery>,
+    Query(q): Query<BuildRefsQuery>,
 ) -> ApiResult<JsonBody<BuildRefsDto>> {
     let r = envs
         .0
-        .project_build_refs(&ctx, q.project_id)
+        .project_build_refs(&ctx, q.project_id, q.fetch)
         .await
         .map_err(problem)?;
     let items = |branches: Vec<crate::connectors::sdk::git_checkout::RemoteBranch>| {
@@ -1603,6 +1617,7 @@ async fn get_project_build_refs(
         synced: r.synced,
         total: total(r.total),
         items: items(r.branches),
+        fetch_warning: r.fetch_warning,
         sources: {
             let others: Vec<SourceRefsDto> = r
                 .others
@@ -1614,6 +1629,7 @@ async fn get_project_build_refs(
                     synced: o.synced,
                     total: total(o.total),
                     items: items(o.branches),
+                    fetch_warning: o.fetch_warning,
                 })
                 .collect();
             SourceRefsListDto {
@@ -2793,12 +2809,21 @@ pub fn register_routes(
              tip first, each with its commit, and the ref proposed -- the branch last pushed \
              or the one the IDE works on, else the base branch. Read from the checkout, never \
              the provider; a repository never synced answers no branches (`synced: false`). \
+             With `fetch=true` each checkout's branch list is first brought up to the \
+             provider's heads (at most 20 s; no sync, nothing else moves); a repository whose \
+             heads could not be fetched answers its list as it was, with `fetch_warning`. \
              A tag or a commit is asked for by name in `POST /builds` (`ref`).",
         )
         .tag(TAG)
         .authenticated()
         .require_license_features::<License>([])
         .query_param_typed("project_id", true, "The project", "string")
+        .query_param_typed(
+            "fetch",
+            false,
+            "Fetch the branch heads from the provider first",
+            "boolean",
+        )
         .handler(get_project_build_refs)
         .json_response_with_schema::<BuildRefsDto>(openapi, StatusCode::OK, "Its refs")
         .error_400(openapi)

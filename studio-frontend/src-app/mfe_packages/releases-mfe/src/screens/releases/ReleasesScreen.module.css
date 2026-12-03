@@ -227,6 +227,12 @@
   max-width: 100%;
 }
 
+/* The branch dropdown: a branch's line carries its commit and subject, so it may be wider than a name. */
+.refSelect {
+  min-width: 14rem;
+  max-width: min(28rem, 100%);
+}
+
 .pick {
   padding: var(--space-2) 0;
 }

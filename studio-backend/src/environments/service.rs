@@ -1433,14 +1433,22 @@ impl EnvironmentService {
 
     /// The refs a build of the project can take: its repository's branches
     /// as the server's checkout last fetched them, newest first, and the one
-    /// proposed (`build_refs::suggested_ref`). Read from the checkout only;
-    /// a repository never synced answers its base branch alone.
+    /// proposed (`build_refs::suggested_ref`). Read from the checkout; a
+    /// repository never synced answers its base branch alone.
+    ///
+    /// With `fetch`, each checkout's branch list is first brought up to the
+    /// provider's heads (`git_checkout::refresh_branch_heads`), through the
+    /// repository's connection read as the organization's service -- as a
+    /// build reads it -- at most `build_refs::FETCH_TIMEOUT`. A refresh that
+    /// fails is no refusal: that repository answers the list it had, with a
+    /// `fetch_warning`.
     pub async fn project_build_refs(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
+        fetch: bool,
     ) -> Result<super::build_refs::BuildRefs> {
-        self.organization_of_project(ctx, project).await?;
+        let org = self.organization_of_project(ctx, project).await?;
         let files = self
             .hub
             .get::<dyn crate::product::port::ProjectFiles>()
@@ -1453,26 +1461,117 @@ impl EnvironmentService {
             .repository(ctx, &project.to_string())
             .await
             .map_err(|e| Refusal::Invalid(format!("{e:#}")))?;
+        let sources = crate::project_sources::read(self.store.am().as_ref(), ctx, project)
+            .await
+            .unwrap_or_default();
+        // Each other repository of the project, read the same way.
+        let others: Vec<_> = sources
+            .iter()
+            .filter(|s| !s.full_path.is_empty() && !s.full_path.eq_ignore_ascii_case(&target.repo))
+            .collect();
+
+        let mut warnings: std::collections::HashMap<String, String> = Default::default();
+        if fetch {
+            let reader = self.service(org)?;
+            let am = self.store.am();
+            let mut asked = vec![(target.repo.clone(), target.tenant, target.connection_id)];
+            for s in &others {
+                let tenant = match s.connection_id {
+                    Some(id) => connectors::connection_by_id(am.as_ref(), &reader, project, id)
+                        .await
+                        .map_or(project, |(tenant, _)| tenant),
+                    None => project,
+                };
+                asked.push((s.full_path.clone(), tenant, s.connection_id));
+            }
+            let fetched =
+                futures_util::future::join_all(asked.iter().map(|(repo, tenant, connection)| {
+                    self.fetch_checkout_heads(ctx, &reader, project, repo, *tenant, *connection)
+                }))
+                .await;
+            for ((repo, _, _), warning) in asked.iter().zip(fetched) {
+                if let Some(warning) = warning {
+                    warnings.insert(repo.to_ascii_lowercase(), warning);
+                }
+            }
+        }
+
         let mut refs = super::build_refs::build_refs(
             target.repo.clone(),
             target.base_branch,
             self.checkout_branches(ctx, project, &target.repo).await,
         );
-        // Each other repository of the project, read the same way.
-        let sources = crate::project_sources::read(self.store.am().as_ref(), ctx, project)
-            .await
-            .unwrap_or_default();
-        for s in sources
-            .iter()
-            .filter(|s| !s.full_path.is_empty() && !s.full_path.eq_ignore_ascii_case(&target.repo))
-        {
-            refs.others.push(super::build_refs::build_refs(
+        refs.fetch_warning = warnings.remove(&target.repo.to_ascii_lowercase());
+        for s in others {
+            let mut other = super::build_refs::build_refs(
                 s.full_path.clone(),
                 s.branch.clone().unwrap_or_else(|| "main".to_owned()),
                 self.checkout_branches(ctx, project, &s.full_path).await,
-            ));
+            );
+            other.fetch_warning = warnings.remove(&s.full_path.to_ascii_lowercase());
+            refs.others.push(other);
         }
         Ok(refs)
+    }
+
+    /// Bring the branch list of the server's checkout of `repo` up to the
+    /// provider's heads, through `connection` (found from `tenant`) read as
+    /// `reader`. `None` when that went through or there is no checkout to
+    /// refresh (never synced: the list is empty either way); else what the
+    /// caller is told.
+    async fn fetch_checkout_heads(
+        &self,
+        ctx: &SecurityContext,
+        reader: &SecurityContext,
+        project: Uuid,
+        repo: &str,
+        tenant: Uuid,
+        connection: Option<Uuid>,
+    ) -> Option<String> {
+        use super::build_refs::{FETCH_TIMEOUT, fetch_warning};
+        let checkout = self
+            .hub
+            .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
+            .ok()?
+            .checkout_of(ctx, project, repo)
+            .await?;
+        let (username, password) = match connection {
+            // A public repository, cloned without a credential.
+            None => (String::new(), String::new()),
+            Some(id) => {
+                let Some(service) = connectors::Connectors::new(Arc::clone(&self.hub)).get() else {
+                    return Some(fetch_warning(
+                        repo,
+                        Some("connections are not available in this deployment"),
+                    ));
+                };
+                match service.driver_and_auth(reader, tenant, id).await {
+                    Ok((driver, auth, _)) => {
+                        let (username, password) = driver.clone_credentials(&auth.token);
+                        (username.to_owned(), password.to_owned())
+                    }
+                    Err(e) => return Some(fetch_warning(repo, Some(&format!("{e:#}")))),
+                }
+            }
+        };
+        let dir = checkout.dir.clone();
+        let refresh = tokio::task::spawn_blocking(move || {
+            connectors::git_checkout::refresh_branch_heads(&dir, &username, &password)
+        });
+        let error = match tokio::time::timeout(FETCH_TIMEOUT, refresh).await {
+            Ok(Ok(Ok(done))) => {
+                if done != connectors::git_checkout::HeadsRefreshed::default() {
+                    tracing::info!(%project, repo, updated = done.updated, dropped = done.dropped, "studio-environments: the checkout's branches were fetched");
+                }
+                return None;
+            }
+            Ok(Ok(Err(e))) => Some(format!("{e:#}")),
+            Ok(Err(e)) => Some(format!("the fetch did not finish: {e}")),
+            // The blocking git goes on and ends by itself (`http.lowSpeedTime`).
+            Err(_) => None,
+        };
+        tracing::warn!(%project, repo, error = error.as_deref().unwrap_or("timed out"), "studio-environments: the checkout's branches could not be fetched");
+        Some(fetch_warning(repo, error.as_deref()))
     }
 
     /// The branches of the server's checkout of `repo` and the one it has

@@ -2,8 +2,12 @@
 //! the server's checkout last fetched them, newest first, and the one
 //! Releases proposes -- the branch the IDE last pushed, else the base.
 //!
-//! Read from the checkout only (`ProjectCheckout`), never the provider: a
-//! branch pushed since the last sync shows once the push's sync has run.
+//! Read from the checkout (`ProjectCheckout`). Its branch list is kept up
+//! to the provider's heads cheaply, without a sync: a push through Studio's
+//! git proxy refreshes it in the background, and `?fetch=true` refreshes it
+//! before the read (`git_checkout::refresh_branch_heads`), at most
+//! [`FETCH_TIMEOUT`]; a refresh that fails answers the list as it was, with
+//! [`BuildRefs::fetch_warning`] saying why.
 
 use crate::connectors::sdk::git_checkout::RemoteBranch;
 
@@ -27,6 +31,24 @@ pub struct BuildRefs {
     /// own build of several repositories (ADR-0054 §7) can take from each.
     /// Empty for a project of one repository.
     pub others: Vec<BuildRefs>,
+    /// The branches were asked to be fetched first and could not be: why.
+    /// The list is then the checkout's as it was.
+    pub fetch_warning: Option<String>,
+}
+
+/// The longest a read waits for the provider's branch heads.
+pub const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// What a reader is told when `repository`'s branches could not be fetched
+/// (`error`), or not within [`FETCH_TIMEOUT`] (`None`).
+pub fn fetch_warning(repository: &str, error: Option<&str>) -> String {
+    let why = match error.map(str::trim).filter(|e| !e.is_empty()) {
+        Some(error) => error.chars().take(300).collect::<String>(),
+        None => format!("no answer within {} s", FETCH_TIMEOUT.as_secs()),
+    };
+    format!(
+        "the branches of {repository} could not be fetched ({why});          they are listed as the server last had them"
+    )
 }
 
 /// The most branches answered: a repository with hundreds lists its newest.
@@ -71,6 +93,7 @@ pub fn build_refs(
         synced,
         branches,
         others: Vec::new(),
+        fetch_warning: None,
     }
 }
 
@@ -132,5 +155,23 @@ mod tests {
         assert_eq!(r.branches.len(), MAX_BRANCHES);
         assert_eq!(r.branches[0].name, "b0");
         assert_eq!(r.suggested, "b0");
+    }
+
+    #[test]
+    fn a_failed_fetch_says_which_repository_and_why() {
+        let w = fetch_warning(
+            "acme/shop",
+            Some(
+                "git ls-remote failed: denied
+",
+            ),
+        );
+        assert!(w.contains("acme/shop"), "{w}");
+        assert!(w.contains("git ls-remote failed: denied)"), "{w}");
+        assert!(w.contains("as the server last had them"), "{w}");
+        let w = fetch_warning("acme/shop", None);
+        assert!(w.contains("no answer within 20 s"), "{w}");
+        let long = "x".repeat(1000);
+        assert!(fetch_warning("a/b", Some(&long)).len() < 500);
     }
 }

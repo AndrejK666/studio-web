@@ -1,8 +1,9 @@
 /**
  * The ref "Build in <environment>" takes: the repository's branches as the
- * server's checkout last fetched them (`GET /project-build/refs`), newest
- * first, the one proposed -- the branch last pushed from the IDE, else the
- * base -- and whatever else is typed (a tag, a commit).
+ * server's checkout last fetched them (`GET /project-build/refs`, with
+ * `fetch=true` up to the provider first), newest first, the one proposed --
+ * the branch last pushed from the IDE, else the base -- and another ref typed
+ * in (a tag, a commit).
  */
 
 import type { BuildRefs } from '../api/types';
@@ -59,4 +60,27 @@ export function refToSend(chosen: string, refs: BuildRefs | null): string | unde
   if (!r || refError(r)) return undefined;
   if (refs && r === refs.base_branch) return undefined;
   return r;
+}
+
+/** The longest subject a branch's line shows: the list stays a list, not a log. */
+const SUBJECT_MAX = 60;
+
+/** One branch's line in the picker: `name (base) · 1234567 · subject`. */
+export function refOptionLabel(o: RefOption, baseWord: string): string {
+  const subject = o.subject && o.subject.length > SUBJECT_MAX ? `${o.subject.slice(0, SUBJECT_MAX - 1)}…` : o.subject;
+  return [o.base ? `${o.name} (${baseWord})` : o.name, o.shortSha, subject].filter(Boolean).join(' · ');
+}
+
+/** Whether `value` is no branch on the list -- a tag or a commit typed in -- so the picker shows it as another ref. */
+export function isOtherRef(value: string, options: RefOption[]): boolean {
+  const r = value.trim();
+  return r !== '' && !options.some((o) => o.name === r);
+}
+
+/** Every repository whose branches could not be fetched when asked, with why: the project's, then its others'. */
+export function fetchWarnings(refs: BuildRefs | null): string[] {
+  if (!refs) return [];
+  return [refs.fetch_warning, ...(refs.sources?.items ?? []).map((s) => s.fetch_warning)].filter(
+    (w): w is string => !!w
+  );
 }
