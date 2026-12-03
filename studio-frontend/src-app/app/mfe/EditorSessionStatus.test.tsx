@@ -193,20 +193,19 @@ describe('EditorSessionStatus', () => {
 
   it('sends a browser that is not Construct Browser to download it, with this page to open there', () => {
     show({ phase: 'failed', failure: { kind: 'device' } });
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
     render(<EditorSessionStatus />);
 
     const alert = screen.getByRole('alert');
     expect(alert.getAttribute('data-editor-session')).toBe('construct');
     expect(alert.textContent).toContain('editor_construct_title');
     expect(alert.textContent).not.toContain('editor_session_failed');
-    fireEvent.click(screen.getByRole('button', { name: 'editor_construct_download' }));
-    expect(open).toHaveBeenCalledWith('https://github.com/constructorfabric/construct/releases', '_blank', 'noopener,noreferrer');
+    const download = screen.getByRole('link', { name: 'editor_construct_download' });
+    expect(download.getAttribute('href')).toBe('https://github.com/constructorfabric/construct/releases');
+    expect(download.getAttribute('target')).toBe('_blank');
     expect(screen.getByRole('button', { name: 'editor_construct_copy_link' })).toBeTruthy();
     for (const key of ['editor_construct_title', 'editor_construct_body', 'editor_construct_download', 'editor_construct_copy_link', 'editor_construct_copied', 'editor_construct_then']) {
       expect(DICTIONARY).toHaveProperty(key);
     }
-    open.mockRestore();
   });
 
   it('asks the shell to try again', () => {

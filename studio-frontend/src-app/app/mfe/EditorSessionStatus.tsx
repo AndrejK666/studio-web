@@ -224,19 +224,37 @@ function ConstructRequired({ t }: { t: ScreenText }) {
           <div className="text-body text-muted-foreground">{t('editor_construct_body')}</div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button
-            onClick={() => window.open(env.constructDownloadUrl, '_blank', 'noopener,noreferrer')}
-            title={env.constructDownloadUrl}
+          {/* A link, not the kit's Button: it is a place to go, and drawn by the
+              shell's own classes it shows on every theme. */}
+          <a
+            href={env.constructDownloadUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-body font-medium text-primary-foreground no-underline hover:bg-primary/90"
             data-construct-download
           >
-            <Download className="size-4" aria-hidden="true" />
+            <Download className="size-4 shrink-0" aria-hidden="true" />
             {t('editor_construct_download')}
-          </Button>
-          <Button variant="outline" onClick={copy} data-construct-copy-link>
-            {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
+          </a>
+          <button
+            type="button"
+            onClick={copy}
+            className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-4 py-2 text-body font-medium text-foreground hover:bg-muted"
+            data-construct-copy-link
+          >
+            {copied ? <Check className="size-4 shrink-0" aria-hidden="true" /> : <Copy className="size-4 shrink-0" aria-hidden="true" />}
             {copied ? t('editor_construct_copied') : t('editor_construct_copy_link')}
-          </Button>
+          </button>
         </div>
+        <a
+          href={env.constructDownloadUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="break-all text-label text-primary underline-offset-2 hover:underline"
+          data-construct-download-url
+        >
+          {env.constructDownloadUrl}
+        </a>
         <div className="text-label text-muted-foreground">{t('editor_construct_then')}</div>
       </div>
     </div>
