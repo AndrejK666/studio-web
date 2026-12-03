@@ -605,7 +605,6 @@ pub fn upstream_headers(
     out
 }
 
-
 /// The most of a request body read to check its model against an allow-list:
 /// a conversation with its attachments, well past any prompt a model takes.
 const MAX_CHECKED_BODY: usize = 64 << 20;
@@ -1469,15 +1468,24 @@ mod tests {
         };
 
         let only_tf = providers(vec![("token-factory", org_key(None))]);
-        let choice = only_tf.chat_choice(&person(0x7A5), None).await.expect("a key");
+        let choice = only_tf
+            .chat_choice(&person(0x7A5), None)
+            .await
+            .expect("a key");
         assert_eq!(choice.provider.name, "token-factory");
         assert_eq!(choice.model, "deepseek-v4.1-flash-1017");
         assert_eq!(choice.provider.chat_path, "chat/completions");
-        assert_eq!(choice.key.base_url(choice.provider), "https://23.111.239.47/v1");
+        assert_eq!(
+            choice.key.base_url(choice.provider),
+            "https://23.111.239.47/v1"
+        );
         assert_eq!(choice.key.chat_key_header(), &KeyHeader::Bearer);
 
         let named = providers(vec![("token-factory", org_key(Some("tf-own")))]);
-        let choice = named.chat_choice(&person(0x7A5), None).await.expect("a key");
+        let choice = named
+            .chat_choice(&person(0x7A5), None)
+            .await
+            .expect("a key");
         assert_eq!(choice.model, "tf-own");
 
         let both = providers(vec![

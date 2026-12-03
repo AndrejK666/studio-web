@@ -96,8 +96,7 @@ mod tests {
     #[test]
     fn the_driver_exists_only_with_the_address() {
         assert!(driver_from_env(link(), |_: &str| None).is_none());
-        let blank =
-            |name: &str| (name == "STUDIO_TOKEN_FACTORY_BASE_URL").then(|| " ".to_owned());
+        let blank = |name: &str| (name == "STUDIO_TOKEN_FACTORY_BASE_URL").then(|| " ".to_owned());
         assert!(driver_from_env(link(), blank).is_none());
 
         let env = |name: &str| match name {

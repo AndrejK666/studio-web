@@ -528,7 +528,10 @@ impl ConnectorDriver for TokenFactoryDriver {
     }
 
     async fn test(&self, auth: &ConnectionAuth) -> anyhow::Result<DriverIdentity> {
-        Ok(token_factory_identity(self.listed(&auth.token).await?, None))
+        Ok(token_factory_identity(
+            self.listed(&auth.token).await?,
+            None,
+        ))
     }
 
     async fn test_with_options(

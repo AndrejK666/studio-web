@@ -44,8 +44,7 @@ use uuid::Uuid;
 use super::gateway;
 use super::port::profile_key_id;
 use super::providers::{
-    KeySource, OPTION_MODEL, OfferedKey, ProviderConfig, ProviderKey, TOKEN_FACTORY,
-    scope_of_payer,
+    KeySource, OPTION_MODEL, OfferedKey, ProviderConfig, ProviderKey, TOKEN_FACTORY, scope_of_payer,
 };
 use crate::connectors::sdk::{Connectors, ModelKey, ModelKeyQuery};
 use crate::usage::port::Payer;

@@ -322,7 +322,9 @@ fn a_missing_key_is_told_in_the_organizations_terms() {
     let shown = stopped_reason(&refused);
     assert!(!shown.contains("Studio profile, or connect one"), "{shown}");
     assert!(
-        shown.contains("No AI connection of the organization answers for Anthropic, OpenAI or Token Factory"),
+        shown.contains(
+            "No AI connection of the organization answers for Anthropic, OpenAI or Token Factory"
+        ),
         "{shown}"
     );
     assert!(
@@ -331,7 +333,9 @@ fn a_missing_key_is_told_in_the_organizations_terms() {
     );
 
     // Without Token Factory configured, it is not offered.
-    let shown = stopped_reason(&crate::llm_proxy::port::no_key_message("anthropic or openai"));
+    let shown = stopped_reason(&crate::llm_proxy::port::no_key_message(
+        "anthropic or openai",
+    ));
     assert!(shown.contains("for Anthropic or OpenAI."), "{shown}");
     assert!(!shown.contains("Token Factory"), "{shown}");
 
