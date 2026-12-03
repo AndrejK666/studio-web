@@ -80,6 +80,7 @@ import { StudioDocumentOpener } from './studio-document-opener';
 import { StudioChromeMode } from './studio-chrome-mode';
 import { StudioModeLayout } from './studio-mode-layout';
 import { GlasshouseWorkbench } from './glasshouse-workbench';
+import { PortalOpenRequests } from './portal-open-requests';
 import { GlasshouseBoundaryContribution, GlasshouseOpenGuard, GLASSHOUSE_BOUNDARY_PREFERENCE_SCHEMA } from './glasshouse-boundary';
 import { GlasshouseTerminalContribution } from './glasshouse-terminal-contribution';
 import { TerminalFrontendContribution } from '@theia/terminal/lib/browser/terminal-frontend-contribution';
@@ -294,6 +295,7 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
     // The Studio colour themes: the portal's palette, which the bridge applies (#1073).
     bind(StudioThemeContribution).toSelf().inSingletonScope();
     bind(FrontendApplicationContribution).toService(StudioThemeContribution);
+    bind(PortalOpenRequests).toSelf().inSingletonScope();
     bind(PortalBridgeContribution).toSelf().inSingletonScope();
     bind(FrontendApplicationContribution).toService(PortalBridgeContribution);
     bind(CommandContribution).toService(PortalBridgeContribution);

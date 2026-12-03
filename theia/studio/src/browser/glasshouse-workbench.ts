@@ -18,6 +18,7 @@ import { GLASSHOUSE_CHAT_COMMAND, GLASSHOUSE_PERSPECTIVE_ID,
     WORKBENCH_PERSPECTIVE_ID, isGlasshouseLaunch } from '../common/studio-modes';
 import { EXPLORER } from './studio-mode-layout';
 import { WorkspaceSuggestionGate } from './workspace-suggestion-gate';
+import { PortalOpenRequests } from './portal-open-requests';
 
 // Theia prefixes the container declared in OpenChamber's VSIX manifest.
 const CHAT_CONTAINER = 'workbench.view.extension.openchamber';
@@ -51,6 +52,7 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
         @inject(MessageService) protected readonly messages: MessageService,
         @inject(CommandRegistry) protected readonly commands: CommandRegistry,
         @inject(WorkspaceService) protected readonly workspace: WorkspaceService,
+        @inject(PortalOpenRequests) protected readonly openRequests: PortalOpenRequests,
         @inject(StorageService) protected readonly storage: StorageService,
         @inject(StatusBar) protected readonly statusBar: StatusBar,
     ) {
@@ -100,7 +102,10 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
             rightTabs.currentChanged.connect(onRightSelection);
             this.toDispose.push(Disposable.create(() => rightTabs.currentChanged.disconnect(onRightSelection)));
             this.toDispose.push(this.perspectives.onDidChangePerspective(() => this.applyLayout()));
-            const preferred = isGlasshouseLaunch(window.location.search)
+            // The portal opened something (a spec, a file) before the IDE was
+            // ready: that view stays in front, in the perspective it chose,
+            // instead of the full-width chat covering it with a new draft.
+            const preferred = isGlasshouseLaunch(window.location.search) && !this.openRequests.any
                 ? this.settings.layout ?? GLASSHOUSE_PERSPECTIVE_ID
                 : this.perspectives.getActivePerspectiveId();
             if (preferred && preferred !== this.perspectives.getActivePerspectiveId()) {

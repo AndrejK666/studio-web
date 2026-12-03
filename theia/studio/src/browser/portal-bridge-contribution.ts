@@ -51,6 +51,7 @@ import { StudioDocumentOpener } from './studio-document-opener';
 import { StudioWorkspaceName } from './studio-workspace-name';
 import { StudioDocumentResourceResolver } from './studio-document-resource';
 import { FRAME_V1, FRAME_V2, frameType, readFrameType } from '../common/ide-bridge-names';
+import { PortalOpenRequests } from './portal-open-requests';
 
 /**
  * The person the portal has signed in, as `studio.init` and `studio.token`
@@ -193,6 +194,9 @@ export class PortalBridgeContribution implements FrontendApplicationContribution
 
     // Optional: an application without perspectives still opens documents, it
     // just does not rearrange itself around them.
+    @inject(PortalOpenRequests) @optional()
+    protected readonly openRequests: PortalOpenRequests | undefined;
+
     @inject(PerspectiveService) @optional()
     protected readonly perspectives: PerspectiveService | undefined;
 
@@ -546,6 +550,7 @@ export class PortalBridgeContribution implements FrontendApplicationContribution
      * the portal asked for is the thing on top.
      */
     protected openWhenLayoutReady(open: () => void): void {
+        this.openRequests?.note();
         if (this.layoutReady) {
             open();
             return;
