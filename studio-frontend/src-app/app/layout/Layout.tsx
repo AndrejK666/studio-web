@@ -59,7 +59,7 @@ export const Layout: React.FC<LayoutProps> = ({ children }) => {
   useRecordRecentProject();
 
   const sidebar = layout === 'sidebar';
-  // Folded to its rail, the sidebar leaves the level's tab row to the screen.
+  // Folded to its rail, the sidebar keeps only its icons.
   const rail = sidebar && collapsed && !narrow;
   const inset = sidebar && !narrow && !noOrganization;
 
@@ -104,9 +104,9 @@ export const Layout: React.FC<LayoutProps> = ({ children }) => {
         )}
 
         {/* The level's tabs, then the screen they mount. Its name is in the path
-            (ContextChain), the prototype's way (ADR-0069). The open sidebar
-            lists them itself. */}
-        {!noOrganization && (!sidebar || rail) && <LevelTabs />}
+            (ContextChain), the prototype's way (ADR-0069). The sidebar lists
+            them itself, open or folded: no row over the screen there. */}
+        {!noOrganization && !sidebar && <LevelTabs />}
         {/* Kits' screens loaded at run time, and a tile for any that did not come up. */}
         {!noOrganization && <RuntimeKits />}
         {/* Which screens a row inside a screen may lead to (kits installed here). */}

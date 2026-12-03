@@ -115,12 +115,13 @@ describe('Layout', () => {
       expect(screen.getByTestId('mounted-screen')).toBeTruthy();
     });
 
-    it('gives the tab row back to the screen when the sidebar is folded to its rail', () => {
+    it('keeps the one-line bar and no tab row when the sidebar is folded to its rail', () => {
       shell.layout = 'sidebar';
       shell.collapsed = true;
       renderLayout();
       expect(screen.getByTestId('sidebar').getAttribute('data-rail')).toBe('true');
-      expect(screen.getByTestId('level-tabs')).toBeTruthy();
+      expect(screen.getByTestId('screen-bar')).toBeTruthy();
+      expect(screen.queryByTestId('level-tabs')).toBeNull();
     });
 
     it('is a drawer under 900px, never a rail, its tabs in the drawer', () => {
