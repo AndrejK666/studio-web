@@ -529,6 +529,10 @@ describe('ReleasesScreen', () => {
       fireEvent.click(document.querySelector('[data-deploy-history-row="d1"]')?.closest('tr') as HTMLElement);
       const detail = await el('[data-deploy-history-detail="d1"]');
       expect(detail.textContent).toContain('first try');
+      // In place: the row right under the deploy's own, inside the table.
+      const d1 = document.querySelector('[data-deploy-history-row="d1"]')?.closest('tr');
+      expect(detail.closest('tr[data-grid-row-detail]')?.previousElementSibling).toBe(d1);
+      expect(d1?.getAttribute('aria-expanded')).toBe('true');
       // What runs there now is not deployed again from here.
       expect(detail.querySelector('[data-deploy-again]')).toBeNull();
       fireEvent.click(document.querySelector('[data-deploy-history-row="d0"]')?.closest('tr') as HTMLElement);
@@ -568,11 +572,12 @@ describe('ReleasesScreen', () => {
       expect(failed.querySelector('[data-build-cause="gear"]')?.textContent).toContain('Gear billing fails');
       await waitFor(() => expect(document.querySelectorAll('[data-product-build]').length).toBe(2));
       expect(document.querySelector('[data-product-build="desktop-3"]')?.hasAttribute('data-product-build-open')).toBe(true);
-      // A click on another row opens it under the list instead; a second click closes it.
+      // A click on another row opens it under that row instead; a second click closes it.
       const row = () => document.querySelector('[data-product-build="studio-2"]')?.closest('tr') as HTMLElement;
       fireEvent.click(row());
       const card = await el('[data-build-card="studio-2"]');
       expect(document.querySelector('[data-build-card="desktop-3"]')).toBeNull();
+      expect(card.closest('tr[data-grid-row-detail]')?.previousElementSibling).toBe(row());
       // What it made is the Images stage's.
       fireEvent.click(card.querySelector('[data-build-see-images]') as HTMLElement);
       expect((await el('[data-release-stage="images"]')).querySelector('[data-images-build]')?.getAttribute('data-images-build')).toBe('studio-2');
@@ -1079,6 +1084,8 @@ describe('ReleasesScreen', () => {
       const [name, value] = row.querySelectorAll('input');
       type(name, 'run_tests');
       type(value, '0');
+      // Read again after the save (the screen's next round), the server answers what was saved.
+      service.projectBuild = read('projectBuild', { ...own, images: [{ ...own.images[0], context: '.' }] });
       fireEvent.click(await el('[data-build-setup-save]'));
       await waitFor(() => expect(calls.find((c) => c.name === 'saveProjectBuild')).toBeTruthy());
       const saved = calls.find((c) => c.name === 'saveProjectBuild')!;

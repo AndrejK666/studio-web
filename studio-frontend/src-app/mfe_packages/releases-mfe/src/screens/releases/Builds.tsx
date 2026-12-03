@@ -404,7 +404,7 @@ function InCi({
 }
 
 /** The product's builds, newest first -- run by Studio, the IDE or CI -- as
- *  one list. The newest is open under it: its log, what failed or what it
+ *  one list. The newest is open under its row: its log, what failed or what it
  *  published, and Deploy; another opens on a click on its row, and a second
  *  click closes it. A Studio build whose Job's hour is long past without word
  *  is lost, not running. */
@@ -424,31 +424,41 @@ function ProductBuilds({
   const [open, setOpen] = useState<string | null | undefined>(undefined);
   const shown = open === undefined ? (product[0]?.id ?? null) : open;
   const toggle = useCallback((b: IdeBuild) => setOpen(shown === b.id ? null : b.id), [shown]);
+  const close = useCallback(() => setOpen(null), []);
+  const renderOpen = useCallback(
+    (row: IdeBuild) => {
+      // The build as last read (a running one moves on), not as the grid's page last loaded it.
+      const b = product.find((x) => x.id === row.id) ?? row;
+      return (
+        <section data-product-build-open={b.buildId}>
+          <h3 className={styles.subTitle}>
+            {b.product ?? t('the_product')}
+            {b.profile ? <span className={styles.muted}> · {b.profile}</span> : null}
+            <span className={styles.muted}> · {b.buildId}</span>
+          </h3>
+          <BuildDetails build={b} lost={isLost(b, now)} now={now} onImages={onImages} />
+        </section>
+      );
+    },
+    [product, t, now, onImages]
+  );
   if (product.length === 0) return null;
   const opened = product.find((b) => b.id === shown);
   return (
     <section className={styles.stack} data-product-builds>
-      <ProductBuildsGrid builds={product} now={now} open={opened?.id ?? null} onToggle={toggle} />
-      {opened && (
-        <section className={styles.card} data-product-build-open={opened.buildId}>
-          <h3 className={styles.subTitle}>
-            {opened.product ?? t('the_product')}
-            {opened.profile ? <span className={styles.muted}> · {opened.profile}</span> : null}
-            <span className={styles.muted}> · {opened.buildId}</span>
-          </h3>
-          <BuildDetails
-            build={opened}
-            lost={isLost(opened, now)}
-            now={now}
-            onImages={onImages}
-          />
-        </section>
-      )}
+      <ProductBuildsGrid
+        builds={product}
+        now={now}
+        open={opened?.id ?? null}
+        onToggle={toggle}
+        renderOpen={renderOpen}
+        onClose={close}
+      />
     </section>
   );
 }
 
-/** One build, open under the list: where it ran, how far a running one is,
+/** One build, open under its row: where it ran, how far a running one is,
  *  its log, what failed and whose it is to fix, and what it made, which the
  *  Images stage shows. */
 function BuildDetails({

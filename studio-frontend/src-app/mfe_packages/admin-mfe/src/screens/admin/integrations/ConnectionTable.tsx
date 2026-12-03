@@ -4,7 +4,7 @@
  * connector as quick filters, a search, header sort by connection and kind, one
  * row per connection with its health, what uses it and its scope; Test again,
  * Edit, Browse repositories and Remove in its actions; the editor and the
- * repository browser open below the list; "Not connected yet" names the kinds
+ * repository browser open in place, under their row; "Not connected yet" names the kinds
  * nothing is connected for. Health is asked once when the list shows and kept
  * five minutes, across visits; a forced test always asks. The search, filters
  * and order stay in the address under `conn.`.
@@ -223,12 +223,19 @@ const RowActions: React.FC<{ item: StoredConnection }> = ({ item }) => {
         // Inherited connections are edited where they are defined.
         disabled={inheritedOf(item)}
         onClick={() => onEdit(item)}
+        aria-expanded={editing === item.id}
         data-connection-edit
       >
         {editing === item.id ? t('int_close_editor') : t('int_edit')}
       </Button>
       {browsable(item) && (
-        <Button size="sm" variant="outline" onClick={() => onBrowse(item)} data-connection-browse>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => onBrowse(item)}
+          aria-expanded={open === item.id && editing !== item.id}
+          data-connection-browse
+        >
           {open === item.id ? t('int_hide_repos') : t('int_browse_repos')}
         </Button>
       )}
@@ -486,6 +493,53 @@ export function ConnectionTable({
   const edited = editing ? connections.find((c) => c.id === editing) : undefined;
   const browsed = !edited && open ? connections.find((c) => c.id === open && browsable(c)) : undefined;
 
+  // The editor and the repository browser open in place, under their row.
+  const closeDetail = useCallback(() => {
+    setEditing(null);
+    setOpen(null);
+  }, []);
+  const renderDetail = useCallback(
+    (c: StoredConnection) =>
+      editing === c.id ? (
+        <div data-connection-detail={c.id}>
+          <EditConnection
+            org={org}
+            connection={c}
+            onNote={onNote}
+            onDone={(changed) => {
+              setEditing(null);
+              if (changed) {
+                // A rotated credential invalidates the cached answer: it was for the old token.
+                healthCache.delete(c.id);
+                retest(c);
+                onChanged();
+              }
+            }}
+          />
+        </div>
+      ) : (
+        <div data-connection-detail={c.id}>
+          <RepoBrowser
+            org={org}
+            connection={c}
+            sourcesTick={sourcesTick}
+            onSourcesChanged={onSourcesChanged}
+            onNote={onNote}
+          />
+        </div>
+      ),
+    [editing, org, onNote, retest, onChanged, sourcesTick, onSourcesChanged]
+  );
+  const detail = useMemo(
+    () => ({
+      openId: (edited ?? browsed)?.id ?? null,
+      render: renderDetail,
+      onClose: closeDetail,
+      label: (c: StoredConnection) => c.label,
+    }),
+    [edited, browsed, renderDetail, closeDetail]
+  );
+
   return (
     <Card data-connections>
       <CardContent className={styles.cardBody}>
@@ -511,43 +565,13 @@ export function ConnectionTable({
               empty={ConnectionsEmpty}
               unsortable={['answers', 'used', 'scope']}
               minWidth="64rem"
+              detail={detail}
             >
               <DataGridRowActionsPlugin<StoredConnection> component={RowActions} />
               <GridAddress prefix={CONNECTIONS_LIST_PREFIX} filterKeys={ADDRESS_FILTERS} />
               {reloadBridge}
             </ListGrid>
           </ConnectionCellsProvider>
-        )}
-
-        {/* The editor and the repository browser open below the list, not under their row. */}
-        {edited && (
-          <div data-connection-detail={edited.id}>
-            <EditConnection
-              org={org}
-              connection={edited}
-              onNote={onNote}
-              onDone={(changed) => {
-                setEditing(null);
-                if (changed) {
-                  // A rotated credential invalidates the cached answer: it was for the old token.
-                  healthCache.delete(edited.id);
-                  retest(edited);
-                  onChanged();
-                }
-              }}
-            />
-          </div>
-        )}
-        {browsed && (
-          <div data-connection-detail={browsed.id}>
-            <RepoBrowser
-              org={org}
-              connection={browsed}
-              sourcesTick={sourcesTick}
-              onSourcesChanged={onSourcesChanged}
-              onNote={onNote}
-            />
-          </div>
         )}
 
         {missing.length > 0 && (

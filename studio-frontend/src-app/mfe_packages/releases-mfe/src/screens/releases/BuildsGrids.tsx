@@ -3,7 +3,7 @@
  * list (#1076): the CI runs of the workflow Build in CI chose, and the
  * product's builds. Search, header sort, pages, the list's empty state and the
  * portal theme come from the shared grid; what a row says is what the tables
- * said. A product build opens on a click, under the list (Builds.tsx).
+ * said. A product build opens on a click, in place under its row (Builds.tsx).
  */
 
 import React, { useMemo } from 'react';
@@ -210,7 +210,7 @@ interface BuildCells {
   t: Text;
   /** When Releases last read: what "lost" and "took" are measured against. */
   now: number;
-  /** The build open under the list, if any. */
+  /** The build open under its row, if any. */
   open: string | null;
 }
 
@@ -321,13 +321,17 @@ const BuildsEmpty: React.FC = () => {
   );
 };
 
-/** The product's builds, newest first; a click on one opens it under the list, a second closes it. */
+/** The product's builds, newest first; a click on one opens it in place under its row, a second closes it. */
 export const ProductBuildsGrid: React.FC<{
   builds: readonly IdeBuild[];
   now: number;
   open: string | null;
   onToggle: (build: IdeBuild) => void;
-}> = ({ builds, now, open, onToggle }) => {
+  /** What the open build shows under its row. */
+  renderOpen: (build: IdeBuild) => React.ReactNode;
+  /** Escape in the open build closes it. */
+  onClose: () => void;
+}> = ({ builds, now, open, onToggle, renderOpen, onClose }) => {
   const { t } = useReleases();
   const { load, reloadBridge } = useLocalGridLoad(builds, BUILD_OPTIONS);
   const columns = useMemo<DataGridTableColumn<IdeBuild>[]>(
@@ -343,6 +347,15 @@ export const ProductBuildsGrid: React.FC<{
     [t]
   );
   const cells = useMemo<BuildCells>(() => ({ t, now, open }), [t, now, open]);
+  const detail = useMemo(
+    () => ({
+      openId: open,
+      render: renderOpen,
+      onClose,
+      label: (b: IdeBuild) => [b.product ?? t('the_product'), b.buildId].join(' · '),
+    }),
+    [open, renderOpen, onClose, t]
+  );
   return (
     <BuildCellsProvider value={cells}>
       <ListGrid<IdeBuild>
@@ -354,6 +367,7 @@ export const ProductBuildsGrid: React.FC<{
         empty={BuildsEmpty}
         unsortable={['stages', 'commit', 'took']}
         minWidth="64rem"
+        detail={detail}
       >
         <DataGridRowClickPlugin<IdeBuild> click={onToggle} />
         {reloadBridge}

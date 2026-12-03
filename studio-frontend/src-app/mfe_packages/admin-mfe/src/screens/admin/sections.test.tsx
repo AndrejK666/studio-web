@@ -171,12 +171,17 @@ describe('People', () => {
     expect(put?.body).toEqual({ role: 'member', status: 'suspended' });
   });
 
-  it('opens what a person is known by below the list, not inside it', async () => {
+  it('opens what a person is known by in place, in the row under theirs', async () => {
     render(<PeopleSection />);
     const ann = (await screen.findByText('Ann Owner')).closest('tr') as HTMLElement;
-    fireEvent.click(within(ann).getByRole('button', { name: 'people_details' }));
+    const toggle = within(ann).getByRole('button', { name: 'people_details' });
+    fireEvent.click(toggle);
     const panel = await shown('[data-member-panel="u1"]');
-    expect(panel.closest('tr')).toBeNull();
+    expect(panel.closest('tr[data-grid-row-detail="u1"]')?.previousElementSibling).toBe(ann);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    // Escape closes it.
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    await waitFor(() => expect(document.querySelector('[data-member-panel]')).toBeNull());
   });
 
   it('offers adding an identity only when the directory answers', async () => {
@@ -350,6 +355,21 @@ describe('Secrets', () => {
       .map((a) => a?.tenantId);
     expect(configReads).toContain('p1');
     expect(configReads).not.toContain('w1');
+  });
+
+  it('asks a new value in place, under the reference, its field focused; Escape closes it', async () => {
+    render(<SecretsSection />);
+    const row = (await screen.findByText('gh-token')).closest('tr') as HTMLElement;
+    const rotate = row.querySelector('[data-secret-rotate]') as HTMLElement;
+    rotate.focus();
+    fireEvent.click(rotate);
+    const form = await shown('[data-secret-rotating="gh-token"]');
+    expect(form.closest('tr[data-grid-row-detail="gh-token"]')?.previousElementSibling).toBe(row);
+    expect(rotate.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(form.querySelector('input[type="password"]'));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
+    await waitFor(() => expect(document.querySelector('[data-secret-rotating]')).toBeNull());
+    expect(document.activeElement).toBe(rotate);
   });
 });
 
