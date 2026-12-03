@@ -488,6 +488,9 @@ pub struct IngestService {
     /// Where a sync says its fetch of the shared checkout found the source's
     /// branch gone (#1071's clone status). `None` without the gear's database.
     clone_outcomes: Option<Arc<dyn super::port::CloneOutcomes>>,
+    /// Where a sync counts the languages of the commit it read
+    /// (`source_languages`). `None` without the gear's database.
+    source_languages: Option<Arc<super::source_languages::SourceLanguagesStore>>,
     /// Where a project's artifacts live: its organization's model, whoever
     /// asks ([`Self::org_ctx`]). `None` (no account-management) keeps every
     /// read and write in the caller's tenant, as before.
@@ -579,6 +582,7 @@ impl IngestService {
             platform: None,
             kits: None,
             clone_outcomes: None,
+            source_languages: None,
             orgs: None,
         }
     }
@@ -710,6 +714,15 @@ impl IngestService {
         outcomes: Option<Arc<dyn super::port::CloneOutcomes>>,
     ) -> Self {
         self.clone_outcomes = outcomes;
+        self
+    }
+
+    #[must_use]
+    pub fn with_source_languages(
+        mut self,
+        store: Option<Arc<super::source_languages::SourceLanguagesStore>>,
+    ) -> Self {
+        self.source_languages = store;
         self
     }
 
@@ -2013,10 +2026,28 @@ impl IngestService {
             && !dir.as_os_str().is_empty()
         {
             let (dir, commit) = (dir.clone(), commit.clone());
+            let (count_dir, count_commit) = (dir.clone(), commit.clone());
             match tokio::task::spawn_blocking(move || git_checkout::mark_synced(&dir, &commit))
                 .await
             {
-                Ok(Ok(())) => {}
+                Ok(Ok(())) => {
+                    // The languages of the commit just read, once per commit
+                    // (the Overview's language bar).
+                    let url = source
+                        .as_ref()
+                        .map(|s| s.clone_url.clone())
+                        .or_else(|| driver.clone_url(clone_base_url, repo_full_path).ok());
+                    if let (Some(store), Some(project), Some(url)) = (
+                        &self.source_languages,
+                        project_id.and_then(|p| Uuid::parse_str(p).ok()),
+                        url,
+                    ) && let Err(e) = store
+                        .refresh_after_sync(project, &url, count_dir, count_commit)
+                        .await
+                    {
+                        tracing::warn!(%project, repo = repo_full_path, error = %format!("{e:#}"), "studio-artifact-ingest: the source's languages were not counted");
+                    }
+                }
                 Ok(Err(e)) => tracing::warn!(
                     error = %format!("{e:#}"),
                     repo = repo_full_path,

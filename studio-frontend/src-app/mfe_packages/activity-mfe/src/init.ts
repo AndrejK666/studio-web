@@ -9,10 +9,12 @@ import { authShared } from '@constructor-studio/mfe-shared';
 import { ActivityApiService } from './api/ActivityApiService';
 import { ProjectPathApiService } from './api/ProjectPathApiService';
 import { ProjectPhaseApiService } from './api/ProjectPhaseApiService';
+import { SourceLanguagesApiService } from './api/SourceLanguagesApiService';
 
 apiRegistry.register(ActivityApiService);
 apiRegistry.register(ProjectPathApiService);
 apiRegistry.register(ProjectPhaseApiService);
+apiRegistry.register(SourceLanguagesApiService);
 apiRegistry.initialize();
 
 // authShared(): the host's auth plugin lives in the host's realm, so without it

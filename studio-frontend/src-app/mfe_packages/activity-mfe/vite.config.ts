@@ -34,6 +34,7 @@ export default defineConfig({
         './lifecycle': './src/lifecycle.tsx',
         './overview': './src/overview.tsx',
         './overviewPath': './src/overviewPath.tsx',
+        './overviewLanguages': './src/overviewLanguages.tsx',
         './overviewPhase': './src/overviewPhase.tsx',
       },
       // Empty shared config — MF 2.0's shared dep mechanism is bypassed.

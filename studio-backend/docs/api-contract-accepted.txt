@@ -1728,6 +1728,26 @@ response	GET /studio-artifact-ingest/v1/sources/clone-status	items.full_path	Str
 response	GET /studio-artifact-ingest/v1/sources/clone-status	items.state	String	always
 response	GET /studio-artifact-ingest/v1/sources/clone-status	items.upstream_status	u16	optional
 response	GET /studio-artifact-ingest/v1/sources/clone-status	total	u32	always
+response	GET /studio-artifact-ingest/v1/sources/languages	items	Vec<{}>	always
+response	GET /studio-artifact-ingest/v1/sources/languages	items.clone_url	String	always
+response	GET /studio-artifact-ingest/v1/sources/languages	items.commit	String	optional
+response	GET /studio-artifact-ingest/v1/sources/languages	items.computed_at	String	optional
+response	GET /studio-artifact-ingest/v1/sources/languages	items.full_path	String	always
+response	GET /studio-artifact-ingest/v1/sources/languages	items.languages	Vec<{}>	always
+response	GET /studio-artifact-ingest/v1/sources/languages	items.languages.bytes	u64	always
+response	GET /studio-artifact-ingest/v1/sources/languages	items.languages.files	u32	always
+response	GET /studio-artifact-ingest/v1/sources/languages	items.languages.kind	String	always
+response	GET /studio-artifact-ingest/v1/sources/languages	items.languages.name	String	always
+response	GET /studio-artifact-ingest/v1/sources/languages	items.languages.share	f64	always
+response	GET /studio-artifact-ingest/v1/sources/languages	items.state	String	always
+response	GET /studio-artifact-ingest/v1/sources/languages	items.total_bytes	u64	always
+response	GET /studio-artifact-ingest/v1/sources/languages	project_languages	Vec<{}>	always
+response	GET /studio-artifact-ingest/v1/sources/languages	project_languages.bytes	u64	always
+response	GET /studio-artifact-ingest/v1/sources/languages	project_languages.files	u32	always
+response	GET /studio-artifact-ingest/v1/sources/languages	project_languages.kind	String	always
+response	GET /studio-artifact-ingest/v1/sources/languages	project_languages.name	String	always
+response	GET /studio-artifact-ingest/v1/sources/languages	project_languages.share	f64	always
+response	GET /studio-artifact-ingest/v1/sources/languages	total	u32	always
 response	GET /studio-assembly/v1/manifest	build	{}	always
 response	GET /studio-assembly/v1/manifest	build.commit	String	optional
 response	GET /studio-assembly/v1/manifest	build.features	Vec<String>	always
@@ -10142,6 +10162,7 @@ route	GET /studio-artifact-ingest/v1/repo-files
 route	GET /studio-artifact-ingest/v1/runs
 route	GET /studio-artifact-ingest/v1/source-activity
 route	GET /studio-artifact-ingest/v1/sources/clone-status
+route	GET /studio-artifact-ingest/v1/sources/languages
 route	GET /studio-assembly/v1/manifest
 route	GET /studio-components-catalog/v1/activity
 route	GET /studio-components-catalog/v1/component-history
