@@ -1,9 +1,9 @@
 /**
  * The project's languages on its Overview, as the Git kit's contribution to
- * the `project.overview.content` slot: a GitHub-style stacked bar of the code
- * the project's repositories hold, its top languages with percents, the
- * config and documentation formats named apart, and each repository's main
- * languages.
+ * the `project.overview.side` slot (the sidebar): a GitHub-style stacked bar
+ * of the code the project's repositories hold, its top languages with
+ * percents, the config and documentation formats named apart, and — folded,
+ * where there is more than one — each repository's main languages.
  *
  * Counted by the server once per synced commit
  * (`GET /studio-artifact-ingest/v1/sources/languages`); read again when a run
@@ -14,10 +14,11 @@
 
 import React from 'react';
 import { apiRegistry, useApiQuery, useSharedProperty, useTranslation } from '@gears-frontx/react';
-import { Card, CardContent, CardHeader, CardTitle } from '@gears-frontx/ui-kit';
 import {
   anchorKitThemeOnShadowHost,
   isRunEnding,
+  OverviewSideNote,
+  OverviewSideSection,
   STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
   StudioMfeLifecycle,
   useStudioEventRefresh,
@@ -92,39 +93,37 @@ export function OverviewLanguages({ projectId }: { projectId: string }) {
   const bar = codeBar(projectLanguages);
   const formats = otherKinds(projectLanguages);
   return (
-    <Card data-overview-languages>
-      <CardHeader>
-        <CardTitle>{t('languages_title')}</CardTitle>
-      </CardHeader>
-      <CardContent className={styles.body}>
-        {counted.length === 0 ? (
-          <p className={styles.muted} data-languages-empty>
-            {t('languages_not_synced')}
-          </p>
-        ) : (
-          <>
-            {bar.length > 0 ? (
-              <>
-                <LanguageBar segments={bar} t={t} locale={locale} />
-                <Legend segments={bar} t={t} locale={locale} />
-              </>
-            ) : (
-              <p className={styles.muted} data-languages-no-code>
-                {t('languages_no_code')}
-              </p>
-            )}
-            {formats.length > 0 && (
-              <p className={styles.muted} data-languages-formats>
-                {t('languages_also', { names: formats.join(', ') })}
-              </p>
-            )}
-            {items.length > 1 && (
+    <OverviewSideSection title={t('languages_title')} data-overview-languages>
+      {counted.length === 0 ? (
+        <OverviewSideNote data-languages-empty>{t('languages_not_synced')}</OverviewSideNote>
+      ) : (
+        <div className={styles.body}>
+          {bar.length > 0 ? (
+            <>
+              <LanguageBar segments={bar} t={t} locale={locale} />
+              <Legend segments={bar} t={t} locale={locale} />
+            </>
+          ) : (
+            <p className={styles.muted} data-languages-no-code>
+              {t('languages_no_code')}
+            </p>
+          )}
+          {formats.length > 0 && (
+            <p className={styles.muted} data-languages-formats>
+              {t('languages_also', { names: formats.join(', ') })}
+            </p>
+          )}
+          {items.length > 1 && (
+            <details className={styles.byRepo}>
+              <summary className={styles.muted}>{t('languages_by_repo')}</summary>
               <ul className={styles.repos}>
                 {items.map((item) => {
                   const repoBar = codeBar(item.languages, 3);
                   return (
                     <li key={item.clone_url} className={styles.repo} data-repo-languages={item.full_path}>
-                      <span className={styles.repoName}>{item.full_path}</span>
+                      <span className={styles.repoName} title={item.full_path}>
+                        {item.full_path}
+                      </span>
                       {item.state !== 'counted' ? (
                         <span className={styles.muted}>{t('languages_repo_not_synced')}</span>
                       ) : repoBar.length === 0 ? (
@@ -143,11 +142,11 @@ export function OverviewLanguages({ projectId }: { projectId: string }) {
                   );
                 })}
               </ul>
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
+            </details>
+          )}
+        </div>
+      )}
+    </OverviewSideSection>
   );
 }
 

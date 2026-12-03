@@ -1,7 +1,7 @@
 /**
  * The project's path on its Overview -- sources to running product -- as the
- * Git kit's contribution to the `project.overview.content` slot. It was the
- * Overview's own; a Studio with no kits has no path to walk, so the kit that
+ * Git kit's contribution to the `project.overview.lead` slot (the top of the
+ * main column). It was the Overview's own; a Studio with no kits has no path to walk, so the kit that
  * brings the repositories brings it (2026-12-01).
  *
  * The stages are the server's (`GET /studio-organizations/v1/project-status`,

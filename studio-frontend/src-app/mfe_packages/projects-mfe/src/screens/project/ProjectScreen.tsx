@@ -131,7 +131,14 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
 
     switch (section) {
       case 'overview':
-        return <OverviewSection projectId={projectId} orgId={org?.id ?? null} />;
+        return (
+          <OverviewSection
+            projectId={projectId}
+            orgId={org?.id ?? null}
+            projectName={project.name}
+            createdAt={project.created_at}
+          />
+        );
       case 'artifacts':
         return <ArtifactsSection projectId={projectId} projectName={project.name} />;
       case 'specs':

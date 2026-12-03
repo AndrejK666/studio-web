@@ -1,8 +1,8 @@
 /**
  * A project's phase on its Overview -- the lifecycle's badge and the moves
  * it allows -- as Project lifecycle's contribution to the
- * `project.overview.content` slot. It was the Overview's own (`PhaseChip`);
- * a Studio without the kit has no phase to show (2026-12-01).
+ * `project.overview.lead` slot (the top of the main column). It was the
+ * Overview's own (`PhaseChip`); a Studio without the kit has no phase to show (2026-12-01).
  */
 
 import React, { useEffect, useState } from 'react';

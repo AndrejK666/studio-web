@@ -82,6 +82,24 @@ describe('OverviewLanguages', () => {
     expect(document.querySelector('[data-repo-languages="a/api"]')?.textContent).toContain('languages_repo_not_synced');
   });
 
+  it("is a compact sidebar section: a heading, the bar, and each repository's folded away", () => {
+    query.mockReturnValue(
+      ok({
+        total: 2,
+        items: [
+          { clone_url: 'u1', full_path: 'a/web', state: 'counted', total_bytes: 1, languages: [share('Go', 'programming', 1)] },
+          { clone_url: 'u2', full_path: 'a/api', state: 'counted', total_bytes: 1, languages: [share('Go', 'programming', 1)] },
+        ],
+        project: { languages: [share('Go', 'programming', 2)] },
+      })
+    );
+    render(<OverviewLanguages projectId="p1" />);
+    const section = document.querySelector('section[data-overview-languages]');
+    expect(section?.querySelector('h2')?.textContent).toBe('languages_title');
+    expect(section?.querySelector('details [data-repo-languages="a/web"]')).toBeTruthy();
+    expect(section?.querySelector('details')?.hasAttribute('open')).toBe(false);
+  });
+
   it('says the languages come with the first sync', () => {
     query.mockReturnValue(
       ok({

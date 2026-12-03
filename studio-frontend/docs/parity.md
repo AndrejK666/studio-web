@@ -210,7 +210,9 @@ count, and its origin badges classify each type by its visible provenance.
 - #1006: cold deep links wait for runtime registration, unload
   and remount on uninstall/upgrade, named slots (`project.header.status`,
   `screen.toolbar.actions`, `screen.panels`). Project Overview, Organization
-  Overview and Inbox expose in-page slots `project.overview.content`,
+  Overview and Inbox expose in-page slots `project.overview.lead`,
+  `project.overview.content`, `project.overview.side` (main column top,
+  main column, sidebar),
   `organization.overview.content` and `organization.inbox.content`. The hello-kit example calculates a delivery
   estimate in the Overview slot. A public FrontX API to evict a loaded
   remote is still pending. Backend support (#1045) includes repository-backed bundles for an

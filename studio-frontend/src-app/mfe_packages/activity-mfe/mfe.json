@@ -72,7 +72,7 @@
   "extensions": [
     {
       "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.activity.slots.project_phase.v1",
-      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_overview_content.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_overview_lead.v1",
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.overview_phase.v1",
       "presentation": {
         "label": "Project phase",
@@ -83,7 +83,7 @@
     },
     {
       "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.activity.slots.project_path.v1",
-      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_overview_content.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_overview_lead.v1",
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.overview_path.v1",
       "presentation": {
         "label": "Project path",
@@ -94,7 +94,7 @@
     },
     {
       "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.activity.slots.project_languages.v1",
-      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_overview_content.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_overview_side.v1",
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.overview_languages.v1",
       "presentation": {
         "label": "Languages",

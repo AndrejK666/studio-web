@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectStatus } from '../../../../model/projectStatus';
 
-const { query, openScreen, phaseRead, phaseSet, available, live, nextSteps, deliveryRead } = vi.hoisted(() => ({
+const { query, openScreen, phaseRead, phaseSet, available, live, nextSteps, deliveryRead, projectType } = vi.hoisted(() => ({
+  projectType: { value: { type: null, config: null } as { type: unknown; config: unknown } },
   deliveryRead: vi.fn(),
   nextSteps: vi.fn((_props: Record<string, unknown>) => null),
   available: { value: null as unknown },
@@ -31,6 +32,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
       phase: () => ({ fetch: phaseRead }),
       setPhase: () => ({ fetch: phaseSet }),
       path: () => ({ fetch: deliveryRead }),
+      nodes: () => ({}),
     }),
   },
   useApiQuery: query,
@@ -44,6 +46,8 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 
 // The type's next steps read their own data; NextSteps.test.tsx covers them.
 vi.mock('./NextSteps', () => ({ NextSteps: nextSteps }));
+// The project's type and config: what the header and About show.
+vi.mock('./useProjectType', () => ({ useProjectType: () => projectType.value }));
 
 import { OverviewSection } from './OverviewSection';
 
@@ -83,6 +87,8 @@ const ok = (data: ProjectStatus) => ({ data, isLoading: false, isError: false, e
 describe('OverviewSection', () => {
   beforeEach(() => {
     available.value = null;
+    projectType.value = { type: null, config: null };
+    nextSteps.mockImplementation(() => null);
     openScreen.mockReset();
     query.mockReturnValue(ok(blocked));
     phaseRead.mockReset();
@@ -126,7 +132,7 @@ describe('OverviewSection', () => {
     expect(screen.getAllByRole('button', { name: 'open_ide' })).toHaveLength(1);
   });
 
-  it('shows Open IDE disabled, with the reason, where this browser may not open an IDE', () => {
+  it('shows Open IDE disabled, with the reason as its tooltip, where this browser may not open an IDE', () => {
     available.value = {
       routes: ['/projects/overview', '/projects/specs', '/space'],
       kits: null,
@@ -136,7 +142,9 @@ describe('OverviewSection', () => {
     const button = screen.getByRole('button', { name: 'open_ide' }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(button.title).toBe('open_ide_construct_browser');
-    expect(document.querySelector('[data-ide-refused]')?.textContent).toBe('open_ide_construct_browser');
+    // The reason is the button's tooltip (and its wrapper's: a disabled button takes no pointer), not a loose line.
+    expect(document.querySelector('[data-ide-refused]')?.getAttribute('title')).toBe('open_ide_construct_browser');
+    expect(screen.queryByText('open_ide_construct_browser')).toBeNull();
     fireEvent.click(button);
     expect(openScreen).not.toHaveBeenCalled();
   });
@@ -284,5 +292,95 @@ describe('OverviewSection', () => {
     query.mockReturnValue(ok({ ...blocked, verdict: 'on_track', label: 'On track', signals: [], unread: [], more: 0 }));
     render(<OverviewSection projectId="p1" />);
     expect(screen.getByText('nothing_waits')).toBeTruthy();
+  });
+
+  describe('laid out like a repository home page', () => {
+    const placeOf = (node: Element) =>
+      node.getAttribute('data-kit-content-anchor') ??
+      (node.hasAttribute('data-project-todo')
+        ? 'todo'
+        : node.hasAttribute('data-overview-about')
+          ? 'about'
+          : node.hasAttribute('data-overview-repositories')
+            ? 'repos'
+            : '?');
+
+    it('puts the lead slot, What to do now and the content slot in the main column, in that order', () => {
+      render(<OverviewSection projectId="p1" />);
+      const main = document.querySelector('[data-overview-main]');
+      expect([...(main?.querySelectorAll('[data-kit-content-anchor], [data-project-todo]') ?? [])].map(placeOf)).toEqual([
+        'project.overview.lead',
+        'todo',
+        'project.overview.content',
+      ]);
+    });
+
+    it("gives the kits' side slot the sidebar, after About and Repositories", () => {
+      render(<OverviewSection projectId="p1" />);
+      const side = screen.getByRole('complementary', { name: 'sidebar_label' });
+      const order = [
+        ...side.querySelectorAll('[data-overview-about], [data-overview-repositories], [data-kit-content-anchor]'),
+      ].map(placeOf);
+      expect(order).toEqual(['about', 'repos', 'project.overview.side']);
+      expect(document.querySelector('[data-overview-main] [data-kit-content-anchor="project.overview.side"]')).toBeNull();
+    });
+
+    it('merges what needs attention and the next steps into one card, attention first', () => {
+      nextSteps.mockImplementation(() => <div data-next-steps="gears-project" /> as never);
+      render(<OverviewSection projectId="p1" />);
+      const todo = document.querySelector('[data-project-todo]');
+      const groups = [...(todo?.querySelectorAll('[data-project-needs], [data-next-steps]') ?? [])];
+      expect(groups.map((g) => (g.hasAttribute('data-project-needs') ? 'needs' : 'next'))).toEqual(['needs', 'next']);
+      expect(todo?.querySelector('[data-attention="build"]')).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'todo_title' })).toBeTruthy();
+    });
+
+    it('heads the screen with the project, its type and its verdict', () => {
+      projectType.value = { type: { slug: 'gears-project', name: 'Gears project', description: '' }, config: null };
+      render(<OverviewSection projectId="p1" projectName="Fleet" />);
+      const head = document.querySelector('[data-overview-head]');
+      expect(head?.textContent).toContain('Fleet');
+      expect(head?.querySelector('[data-project-type]')?.textContent).toBe('Gears project');
+      expect(head?.querySelector('[data-verdict]')).toBeTruthy();
+      expect(head?.querySelector('[data-next-step]')).toBeTruthy();
+    });
+
+    it('shows when the status was computed in the header, with its own recompute instead of a second refresh', () => {
+      query.mockReturnValue(ok({ ...blocked, computed_at: new Date(Date.now() - 9 * 60_000).toISOString() }));
+      render(<OverviewSection projectId="p1" />);
+      const computed = document.querySelector('[data-overview-head] [data-status-computed]');
+      expect(computed?.textContent).toContain('status_computed');
+      expect(screen.queryByRole('button', { name: 'refresh' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'status_refresh' })).toBeTruthy();
+    });
+
+    it("tells About the project's type, brief and creation, and lists its repositories with their branch", () => {
+      projectType.value = {
+        type: { slug: 'gears-project', name: 'Gears project', description: '' },
+        config: {
+          brief: 'Tea for the fleet',
+          sources: [{ connection_id: 'c1', full_path: 'acme/fleet', clone_url: 'https://x/acme/fleet.git', branch: 'main' }],
+        },
+      };
+      available.value = { routes: ['/projects/overview', '/projects/sources'], kits: null };
+      render(<OverviewSection projectId="p1" createdAt="2026-11-02T10:00:00Z" />);
+      const about = document.querySelector('[data-overview-about]');
+      expect(about?.textContent).toContain('Tea for the fleet');
+      expect(about?.querySelector('[data-about-type]')?.textContent).toBe('Gears project');
+      expect(about?.querySelector('[data-about-created]')?.textContent).not.toBe('');
+      const repo = document.querySelector('[data-repo="acme/fleet"]');
+      expect(repo?.textContent).toContain('main');
+      // The answer carries no repository node: it was never synced.
+      expect(repo?.querySelector('[data-repo-sync]')?.getAttribute('data-repo-sync')).toBe('not_synced');
+      fireEvent.click(screen.getByRole('button', { name: 'repos_open' }));
+      expect(openScreen).toHaveBeenCalledWith(null, '/projects/sources');
+    });
+
+    it('says a project has no repositories, and offers no Sources link where the tab is missing', () => {
+      available.value = { routes: ['/projects/overview'], kits: null };
+      render(<OverviewSection projectId="p1" />);
+      expect(document.querySelector('[data-repos-empty]')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'repos_open' })).toBeNull();
+    });
   });
 });

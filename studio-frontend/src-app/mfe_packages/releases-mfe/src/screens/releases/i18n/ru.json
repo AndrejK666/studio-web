@@ -540,5 +540,18 @@
   "own_secrets": "Секреты ({count})",
   "own_col_fits": "Выбранная сборка",
   "own_filter_fits": "Принимает выбранную сборку",
-  "own_choose_title": "Выбрать эту среду"
+  "own_choose_title": "Выбрать эту среду",
+  "overview_deploys_title": "Развёртывания",
+  "overview_deploys_open": "Релизы",
+  "overview_deploys_none": "Развернуть пока некуда: проекту не открыто ни одно окружение.",
+  "overview_deploys_never": "не развёртывался",
+  "overview_deploys_ago": "{ago} назад",
+  "overview_deploy_state_awaiting_approval": "Ждёт одобрения",
+  "overview_deploy_state_declined": "Отклонён",
+  "overview_deploy_state_queued": "В очереди",
+  "overview_deploy_state_running": "Развёртывается",
+  "overview_deploy_state_succeeded": "Развёрнут",
+  "overview_deploy_state_failed": "Ошибка",
+  "overview_deploy_state_cancelled": "Отменён",
+  "overview_deploy_state_uninstalled": "Снят"
 }

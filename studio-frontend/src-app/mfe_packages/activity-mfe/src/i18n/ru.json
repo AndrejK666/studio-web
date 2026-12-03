@@ -84,5 +84,7 @@
   "languages_also": "Также: {names}",
   "languages_no_code": "Кода пока нет, только конфигурация и документация.",
   "languages_not_synced": "Языки появятся после синхронизации репозиториев.",
-  "languages_repo_not_synced": "ещё не синхронизирован"
+  "languages_repo_not_synced": "ещё не синхронизирован",
+  "languages_by_repo": "По репозиториям",
+  "activity_ago": "{ago} назад"
 }
