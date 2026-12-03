@@ -39,8 +39,9 @@ import {
 } from '@gears-frontx/ui-kit/dropdown-menu';
 import { Avatar, AvatarImage, AvatarFallback } from '@gears-frontx/ui-kit/avatar';
 import { Skeleton } from '@gears-frontx/ui-kit/skeleton';
-import { Building2, ChevronsUpDown, CircleUserRound, Inbox, LogOut, Moon, PanelLeft, PanelTop, Shield, Server, Sun } from 'lucide-react';
+import { Building2, ChevronsUpDown, CircleUserRound, Inbox, Languages, LogOut, Moon, PanelLeft, PanelTop, Shield, Server, Sun } from 'lucide-react';
 import { useThemeChoice } from '@/app/preferences/theme';
+import { LANGUAGE_CHOICES, useLanguageChoice, type LanguageChoice } from '@/app/preferences/language';
 import { useShellLayout, type ShellLayout } from '@/app/preferences/shellLayout';
 import { cn } from '@/app/lib/utils';
 import { resolveLevelMenu, type StudioScreenExtension } from '@/app/mfe/screenLevels';
@@ -87,6 +88,8 @@ export const UserMenu: React.FC<UserMenuProps> = ({ variant = 'avatar' }) => {
   const profile = screens.find((screen) => screen.presentation?.route === PROFILE_ROUTE);
   // The person's theme: applied once their preferences answer, switched here.
   const [theme, chooseTheme] = useThemeChoice();
+  // The person's language: remembered in their preferences, applied at sign-in.
+  const [language, chooseLanguage] = useLanguageChoice();
   // The shell's layout, the person's choice: switched here, live.
   const [layout, chooseLayout] = useShellLayout();
   const [requestsOpen, setRequestsOpen] = useState(false);
@@ -186,6 +189,18 @@ export const UserMenu: React.FC<UserMenuProps> = ({ variant = 'avatar' }) => {
             {theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
             {theme === 'dark' ? t('user_menu_theme_light') : t('user_menu_theme_dark')}
           </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="text-label text-muted-foreground">{t('user_menu_language')}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={language} onValueChange={(value) => chooseLanguage(value as LanguageChoice)}>
+              {LANGUAGE_CHOICES.map((choice) => (
+                <DropdownMenuRadioItem key={choice.value} value={choice.value} closeOnClick data-language-choice={choice.value}>
+                  <Languages aria-hidden="true" />
+                  {choice.label}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuGroup>
           <DropdownMenuSeparator />
           {/* The shell's layout: the top bar, or the sidebar (the designer's). */}
           <DropdownMenuGroup>

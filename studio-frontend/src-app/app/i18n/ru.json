@@ -172,5 +172,6 @@
   "editor_construct_download": "Скачать Construct Browser",
   "editor_construct_copy_link": "Скопировать ссылку",
   "editor_construct_copied": "Ссылка скопирована",
-  "editor_construct_then": "Уже установлен? Откройте эту страницу в Construct Browser — IDE запустится там."
+  "editor_construct_then": "Уже установлен? Откройте эту страницу в Construct Browser — IDE запустится там.",
+  "user_menu_language": "Язык"
 }
