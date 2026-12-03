@@ -442,6 +442,47 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
   const previewsHere = !!chosen && chosen.environment.kind !== 'research' && !!chosen.environment.previews;
 
   // A project with its own build: every deploy here binds its environment by itself.
+  // The chosen environment's settings: opened under its row in the environments grid.
+  const chosenDetail = (): React.ReactNode => (
+    <>
+      {targets && chosen && own && chosen.environment.kind !== 'research' && (
+        <section className={styles.stack} data-environment-chosen={chosen.environment.name}>
+          <h3 className={styles.subTitle}>{t('own_environment_title', { environment: chosen.environment.name })}</h3>
+          <OwnEnvironment
+            key={`${chosen.environment.id}-${round}`}
+            step={chosen}
+            names={names}
+            bindings={targets.bindings}
+            secrets={targets.secrets ?? []}
+            defaultChart={!projectBuild?.chart}
+            build={ownDeployBuild}
+            blocked={blocked}
+            onChanged={changed}
+          />
+          <EnvironmentPreviews env={chosen.environment} deployments={deployments} onChanged={changed} />
+        </section>
+      )}
+      {targets && chosen && !(own && chosen.environment.kind !== 'research') && (
+        <section className={styles.stack} data-environment-chosen={chosen.environment.name}>
+          <h3 className={styles.subTitle}>
+            {t(previewsHere ? 'environment_settings' : 'environment_settings_plain', {
+              environment: chosen.environment.name,
+            })}
+          </h3>
+          <EnvironmentDetail step={chosen} bindings={targets.bindings} />
+          <EnvironmentPreviews env={chosen.environment} deployments={deployments} onChanged={changed} />
+          <EnvironmentConfig
+            key={`${chosen.environment.id}-${round}`}
+            env={chosen.environment}
+            bindings={targets.bindings}
+            secrets={targets.secrets ?? []}
+            onChanged={changed}
+          />
+        </section>
+      )}
+    </>
+  );
+
   const page = (
     <ProjectPage
       title={t('title')}
@@ -629,45 +670,11 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
                         build={imagesBuild?.buildId ?? null}
                         own={own}
                         onSelect={chooseEnvironment}
+                        detail={chosenDetail}
                       />
                     )}
                   </>
                 )
-              )}
-              {targets && chosen && own && chosen.environment.kind !== 'research' && (
-                <section className={styles.stack} data-environment-chosen={chosen.environment.name}>
-                  <h3 className={styles.subTitle}>{t('own_environment_title', { environment: chosen.environment.name })}</h3>
-                  <OwnEnvironment
-                    key={`${chosen.environment.id}-${round}`}
-                    step={chosen}
-                    names={names}
-                    bindings={targets.bindings}
-                    secrets={targets.secrets ?? []}
-                    defaultChart={!projectBuild?.chart}
-                    build={ownDeployBuild}
-                    blocked={blocked}
-                    onChanged={changed}
-                  />
-                  <EnvironmentPreviews env={chosen.environment} deployments={deployments} onChanged={changed} />
-                </section>
-              )}
-              {targets && chosen && !(own && chosen.environment.kind !== 'research') && (
-                <section className={styles.stack} data-environment-chosen={chosen.environment.name}>
-                  <h3 className={styles.subTitle}>
-                    {t(previewsHere ? 'environment_settings' : 'environment_settings_plain', {
-                      environment: chosen.environment.name,
-                    })}
-                  </h3>
-                  <EnvironmentDetail step={chosen} bindings={targets.bindings} />
-                  <EnvironmentPreviews env={chosen.environment} deployments={deployments} onChanged={changed} />
-                  <EnvironmentConfig
-                    key={`${chosen.environment.id}-${round}`}
-                    env={chosen.environment}
-                    bindings={targets.bindings}
-                    secrets={targets.secrets ?? []}
-                    onChanged={changed}
-                  />
-                </section>
               )}
               {targets && targets.environments.length > 0 && !own && (
                 // Folded: the exception, not the way a release goes (ADR-0056 §1).

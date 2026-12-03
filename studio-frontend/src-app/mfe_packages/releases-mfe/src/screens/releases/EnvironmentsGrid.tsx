@@ -8,7 +8,7 @@
  * stage can open this list on the environments its images can go to.
  */
 
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Badge,
   Button,
@@ -243,6 +243,7 @@ export function EnvironmentsGrid({
   build,
   own = false,
   onSelect,
+  detail,
 }: {
   rows: EnvironmentRow[];
   names: TargetNames;
@@ -253,6 +254,8 @@ export function EnvironmentsGrid({
   /** A project with its own build: the words say "build", not "images". */
   own?: boolean;
   onSelect: (environment: string) => void;
+  /** The chosen environment's settings, opened under its row. Folding them keeps the choice. */
+  detail?: (row: EnvironmentRow) => React.ReactNode;
 }) {
   const { t } = useReleases();
   const reloadBridge = useLocalGridReload(rows);
@@ -302,7 +305,33 @@ export function EnvironmentsGrid({
     () => ({ t, names, selected, blocked, onSelect, build, own }),
     [t, names, selected, blocked, onSelect, build, own]
   );
-  const click = useCallback((row: EnvironmentRow) => !blocked && onSelect(row.id), [blocked, onSelect]);
+  // The chosen row's settings open under it; a click on it again (or Escape) folds them and the
+  // environment stays chosen, a click on another row chooses that one and opens its settings.
+  const [folded, setFolded] = useState<string | null>(null);
+  const click = useCallback(
+    (row: EnvironmentRow) => {
+      if (row.id === selected) {
+        setFolded((was) => (was === row.id ? null : row.id));
+        return;
+      }
+      setFolded(null);
+      if (!blocked) onSelect(row.id);
+    },
+    [blocked, onSelect, selected]
+  );
+  const openId = detail && selected && folded !== selected ? selected : null;
+  const rowDetail = useMemo(
+    () =>
+      detail
+        ? {
+            openId,
+            onClose: () => setFolded(selected),
+            label: (row: EnvironmentRow) => row.step.environment.name,
+            render: (row: EnvironmentRow) => detail(row),
+          }
+        : undefined,
+    [detail, openId, selected]
+  );
   return (
     <EnvironmentCellsProvider value={cells}>
       <div data-environments-grid>
@@ -316,6 +345,7 @@ export function EnvironmentsGrid({
           empty={EnvironmentsEmpty}
           unsortable={['target', 'runs', 'fits', 'choose']}
           minWidth="72rem"
+          detail={rowDetail}
         >
           <DataGridRowClickPlugin<EnvironmentRow> click={click} />
           <GridAddress prefix={ENVIRONMENTS_ADDRESS} filterKeys={ADDRESS_FILTERS} />
