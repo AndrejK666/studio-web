@@ -161,11 +161,16 @@
   "sidebar_open": "Открыть навигацию",
   "sidebar_close": "Закрыть навигацию",
   "sidebar_switch_context": "Сменить организацию или воркспейс",
-  "sidebar_workspaces": "Воркспейсы",
   "sidebar_organizations": "Организации",
   "sidebar_where": "Где вы сейчас",
   "login_constructor": "Constructor",
   "login_constructor_title": "Аккаунт Constructor (через федерацию удостоверений Keycloak)",
   "login_gitlab": "GitLab",
-  "login_gitlab_title": "Аккаунт GitLab (через федерацию удостоверений Keycloak)"
+  "login_gitlab_title": "Аккаунт GitLab (через федерацию удостоверений Keycloak)",
+  "editor_construct_title": "IDE открывается в Construct Browser",
+  "editor_construct_body": "На этой установке исходный код остаётся внутри Construct Browser — управляемого браузера для работы с защищённым кодом. Портал работает в любом браузере, IDE — только в нём.",
+  "editor_construct_download": "Скачать Construct Browser",
+  "editor_construct_copy_link": "Скопировать ссылку",
+  "editor_construct_copied": "Ссылка скопирована",
+  "editor_construct_then": "Уже установлен? Откройте эту страницу в Construct Browser — IDE запустится там."
 }

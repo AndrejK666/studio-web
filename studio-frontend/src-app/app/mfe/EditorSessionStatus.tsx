@@ -6,7 +6,8 @@
 import { useEffect, useState } from 'react';
 import { eventBus, useAppSelector } from '@gears-frontx/react';
 import { Button } from '@gears-frontx/ui-kit/button';
-import { Check, Circle, LoaderCircle, X } from 'lucide-react';
+import { Check, Circle, Copy, Download, LoaderCircle, ShieldCheck, X } from 'lucide-react';
+import { env } from '@/app/config/env';
 import type { ScreenText } from '@constructor-studio/mfe-shared';
 import { useShellText } from '@/app/i18n/shellTranslations';
 import {
@@ -200,6 +201,48 @@ function Launching({ session, t }: { session: EditorSessionState; t: ScreenText 
   );
 }
 
+/**
+ * The IDE opens only in Construct Browser here and this is another browser:
+ * why, where to get it, and this page's address to open there.
+ */
+function ConstructRequired({ t }: { t: ScreenText }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard?.writeText(window.location.href).then(
+      () => setCopied(true),
+      () => undefined
+    );
+  };
+  return (
+    <div className="absolute inset-0 flex items-center justify-center overflow-auto bg-card px-4 py-6" role="alert" data-editor-session="construct">
+      <div className="flex w-full max-w-md flex-col gap-4">
+        <div className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+          <ShieldCheck className="size-6" aria-hidden="true" />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <div className="text-lg font-semibold text-foreground">{t('editor_construct_title')}</div>
+          <div className="text-body text-muted-foreground">{t('editor_construct_body')}</div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            onClick={() => window.open(env.constructDownloadUrl, '_blank', 'noopener,noreferrer')}
+            title={env.constructDownloadUrl}
+            data-construct-download
+          >
+            <Download className="size-4" aria-hidden="true" />
+            {t('editor_construct_download')}
+          </Button>
+          <Button variant="outline" onClick={copy} data-construct-copy-link>
+            {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
+            {copied ? t('editor_construct_copied') : t('editor_construct_copy_link')}
+          </Button>
+        </div>
+        <div className="text-label text-muted-foreground">{t('editor_construct_then')}</div>
+      </div>
+    </div>
+  );
+}
+
 export function EditorSessionStatus() {
   const t = useShellText();
   const session = useAppSelector(
@@ -211,6 +254,7 @@ export function EditorSessionStatus() {
   if (session.phase === 'launching') return <Launching session={session} t={t} />;
 
   if (session.phase !== 'failed' || !session.failure) return null;
+  if (session.failure.kind === 'device') return <ConstructRequired t={t} />;
   const failed = clones.filter((clone) => clone.state === 'failed');
   return (
     <div className="absolute inset-0 flex items-center justify-center overflow-auto bg-card px-4 py-6" role="alert" data-editor-session="failed">

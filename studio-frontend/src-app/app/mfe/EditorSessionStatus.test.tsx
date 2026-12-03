@@ -173,7 +173,6 @@ describe('EditorSessionStatus', () => {
     ["the run's own error", { kind: 'run', error: 'still starting after 3 minutes' }, 'still starting after 3 minutes'],
     ['a run that ended with nothing said', { kind: 'run', error: null }, 'editor_session_reason_run'],
     ['a project out of reach', { kind: 'unavailable' }, 'editor_session_reason_unavailable'],
-    ['a browser that is not Construct Browser', { kind: 'device' }, 'editor_session_reason_device'],
     ['a session that stopped', { kind: 'stopped' }, 'editor_session_reason_stopped'],
     ['a session the person stopped', { kind: 'ended' }, 'editor_session_reason_ended'],
     ['a record that never said running', { kind: 'timeout' }, 'editor_session_reason_timeout'],
@@ -190,6 +189,24 @@ describe('EditorSessionStatus', () => {
     expect(alert.textContent).toContain(reason);
     // A key the component asks for must be in the dictionary, or a raw key renders.
     if (reason.startsWith('editor_session_')) expect(DICTIONARY).toHaveProperty(reason);
+  });
+
+  it('sends a browser that is not Construct Browser to download it, with this page to open there', () => {
+    show({ phase: 'failed', failure: { kind: 'device' } });
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    render(<EditorSessionStatus />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert.getAttribute('data-editor-session')).toBe('construct');
+    expect(alert.textContent).toContain('editor_construct_title');
+    expect(alert.textContent).not.toContain('editor_session_failed');
+    fireEvent.click(screen.getByRole('button', { name: 'editor_construct_download' }));
+    expect(open).toHaveBeenCalledWith('https://github.com/constructorfabric/construct/releases', '_blank', 'noopener,noreferrer');
+    expect(screen.getByRole('button', { name: 'editor_construct_copy_link' })).toBeTruthy();
+    for (const key of ['editor_construct_title', 'editor_construct_body', 'editor_construct_download', 'editor_construct_copy_link', 'editor_construct_copied', 'editor_construct_then']) {
+      expect(DICTIONARY).toHaveProperty(key);
+    }
+    open.mockRestore();
   });
 
   it('asks the shell to try again', () => {

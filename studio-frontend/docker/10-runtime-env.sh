@@ -34,6 +34,7 @@ js_escape() {
     true|1|yes|on) ide_requires_construct=1 ;;
   esac
   [ -n "$ide_requires_construct" ] && echo "  IDE_REQUIRES_CONSTRUCT: \"true\","
+  [ -n "${STUDIO_CONSTRUCT_DOWNLOAD_URL:-}" ] && echo "  CONSTRUCT_DOWNLOAD_URL: \"$(js_escape "$STUDIO_CONSTRUCT_DOWNLOAD_URL")\","
   # The realm brokers the Constructor IdP: any value but empty, false or 0
   # turns the sign-in button on. Compose passes the broker's issuer, which is
   # empty exactly when its keycloak-constructor-idp job switches the broker off.

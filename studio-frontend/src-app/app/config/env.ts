@@ -33,7 +33,12 @@ export interface StudioRuntimeEnv {
    * then offers no Open IDE in another browser instead of failing on the click.
    */
   IDE_REQUIRES_CONSTRUCT?: string;
+  /** Where Construct Browser is downloaded from (`STUDIO_CONSTRUCT_DOWNLOAD_URL`); its releases page unless said. */
+  CONSTRUCT_DOWNLOAD_URL?: string;
 }
+
+/** Construct Browser's releases: the newest build on top, every platform's installer. */
+export const CONSTRUCT_RELEASES_URL = 'https://github.com/constructorfabric/construct/releases';
 
 /** The product's name per edition; an edition with none is Constructor Studio. */
 const PRODUCT_NAMES: Readonly<Record<string, string>> = {
@@ -82,6 +87,14 @@ export const env = {
     return productNameOf(this.edition);
   },
   /** Whether the backend opens an IDE only in Construct Browser. Off unless said. */
+  /** Where the portal sends a person to get Construct Browser. */
+  get constructDownloadUrl(): string {
+    return (
+      runtime().CONSTRUCT_DOWNLOAD_URL ||
+      (import.meta.env.VITE_CONSTRUCT_DOWNLOAD_URL as string | undefined) ||
+      CONSTRUCT_RELEASES_URL
+    );
+  },
   get ideRequiresConstruct(): boolean {
     const raw =
       runtime().IDE_REQUIRES_CONSTRUCT ??

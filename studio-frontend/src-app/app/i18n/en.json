@@ -159,11 +159,16 @@
   "sidebar_open": "Open navigation",
   "sidebar_close": "Close navigation",
   "sidebar_switch_context": "Switch organization or workspace",
-  "sidebar_workspaces": "Workspaces",
   "sidebar_organizations": "Organizations",
   "sidebar_where": "Where you are",
   "login_constructor": "Constructor",
   "login_constructor_title": "Constructor account (via Keycloak identity federation)",
   "login_gitlab": "GitLab",
-  "login_gitlab_title": "GitLab account (via Keycloak identity federation)"
+  "login_gitlab_title": "GitLab account (via Keycloak identity federation)",
+  "editor_construct_title": "The IDE opens in Construct Browser",
+  "editor_construct_body": "This installation keeps source code inside Construct Browser, the managed browser for work on protected code. The portal works in any browser; the IDE only there.",
+  "editor_construct_download": "Download Construct Browser",
+  "editor_construct_copy_link": "Copy this link",
+  "editor_construct_copied": "Link copied",
+  "editor_construct_then": "Installed already? Open this page in Construct Browser: the IDE starts there."
 }
