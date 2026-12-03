@@ -33,6 +33,8 @@ export interface StudioRuntimeEnv {
    * then offers no Open IDE in another browser instead of failing on the click.
    */
   IDE_REQUIRES_CONSTRUCT?: string;
+  /** `"true"` shows FrontX's developer panel in a production build (`STUDIO_DEV_OVERLAY`). */
+  DEV_OVERLAY?: string;
   /** Where Construct Browser is downloaded from (`STUDIO_CONSTRUCT_DOWNLOAD_URL`); its releases page unless said. */
   CONSTRUCT_DOWNLOAD_URL?: string;
 }
@@ -87,6 +89,10 @@ export const env = {
     return productNameOf(this.edition);
   },
   /** Whether the backend opens an IDE only in Construct Browser. Off unless said. */
+  /** Whether a production build shows FrontX's developer panel. Off unless said. */
+  get devOverlay(): boolean {
+    return (runtime().DEV_OVERLAY ?? '').trim().toLowerCase() === 'true';
+  },
   /** Where the portal sends a person to get Construct Browser. */
   get constructDownloadUrl(): string {
     return (
