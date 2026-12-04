@@ -614,7 +614,7 @@ impl SessionService {
     }
 
     /// The model names the session's agents ask for, when their calls go out
-    /// on a model gateway with an allow-list (Token Factory): Claude Code's
+    /// on a model gateway with an allow-list: Claude Code's
     /// `ANTHROPIC_MODEL` / `ANTHROPIC_SMALL_FAST_MODEL` and aliases for a
     /// gateway speaking Anthropic's API, Codex's `STUDIO_CODEX_MODEL` for one
     /// speaking OpenAI's, as the kit that proxies model calls answers them
@@ -1154,7 +1154,7 @@ impl SessionService {
         // comes from the connection.
         env.extend(self.agent_proxy_env(workspace_id));
         // The gateway's model names, when the calls go out on one with an
-        // allow-list (Token Factory): no key, only names.
+        // allow-list, or on an installation's gateway: no key, only names.
         env.extend(self.agent_model_env(ctx, workspace_id).await);
         // Orca runtime for the IDE's Agents panel. Container-local: the
         // entrypoint starts `orca serve` beside Theia and the panel's backend
@@ -2362,7 +2362,7 @@ mod tests {
         }
     }
 
-    /// TOKEN FACTORY'S NAMES. When the session's model calls go out on a
+    /// A GATEWAY'S NAMES. When the session's model calls go out on a
     /// gateway with an allow-list, the agents ask for the gateway's names,
     /// not their own defaults; a provider reached directly sets nothing.
     #[tokio::test]

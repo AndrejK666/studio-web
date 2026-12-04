@@ -6,9 +6,8 @@ Studio's own completions) reaches models through `studio-llm-proxy`
 gateway (OP-2 in [`../glasshouse-plan.md`](../glasshouse-plan.md), WP1).
 
 Studio already has a provider that does not depend on Token Factory's details:
-a **model gateway** connection (`llm-gateway`, shown as "Token Factory"). How
-it works is in
-[`studio-backend/src/llm_proxy/README.md`](../../studio-backend/src/llm_proxy/README.md#a-model-gateway-token-factory).
+a **model gateway** connection (`llm-gateway`). How it works is in
+[`studio-backend/src/llm_proxy/README.md`](../../studio-backend/src/llm_proxy/README.md#a-model-gateway-llm-gateway).
 In short:
 
 - the installation names the gateway's hosts (`STUDIO_LLM_GATEWAY_HOSTS`, Helm
@@ -18,14 +17,29 @@ In short:
 - the operator makes it once as an organization connection of the platform's
   root, and every organization uses it unless it connects its own.
 
-An installation configured with `backend.tokenFactory` (TEST:
-`STUDIO_TOKEN_FACTORY_BASE_URL`, `STUDIO_TOKEN_FACTORY_MODEL`) has a second,
-simpler path: a **Token Factory** connection (`token-factory`), pinned to the
+The second, simpler path is the installation's **OpenAI-compatible gateway**:
+Token Factory is one entry of Helm `backend.llmGateways` (rendered to
+`STUDIO_LLM_GATEWAYS`), and Studio's code names no vendor. Glasshouse's TEST
+values ([`deploy/helm/editions/glasshouse-test.yaml`](../../deploy/helm/editions/glasshouse-test.yaml)):
+
+```yaml
+backend:
+  llmGateways:
+    - id: token-factory          # provider id; connections and the profile key token-factory-key keep it
+      displayName: Token Factory
+      baseUrl: https://23.111.239.47/v1
+      model: deepseek-v4.1-flash-1017
+      insecureTls: true          # staging certificate; only that address, only /models and /chat/completions
+```
+
+That makes a **Token Factory** connection (`token-factory`), pinned to the
 configured host, holding only the key and optionally a model. An organization
 owner adds it once (Connections › Add connection › AI › Token Factory), and the
 organization's background pipeline (domain model, mapping) then runs on Token
 Factory's OpenAI-compatible chat with that model. See
-[`studio-backend/src/llm_proxy/README.md`](../../studio-backend/src/llm_proxy/README.md#the-installations-token-factory-token-factory).
+[`studio-backend/src/llm_proxy/README.md`](../../studio-backend/src/llm_proxy/README.md#the-installations-openai-compatible-gateways-studio_llm_gateways).
+The old `backend.tokenFactory` values (`STUDIO_TOKEN_FACTORY_*`) still work as
+that one entry, and are deprecated.
 
 ## Model names in the session
 

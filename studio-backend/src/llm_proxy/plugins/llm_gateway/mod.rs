@@ -45,7 +45,7 @@ fn default_priority() -> i16 {
     100
 }
 fn default_label() -> String {
-    "Token Factory".into()
+    "Model gateway".into()
 }
 
 #[toolkit::gear(name = "llm-gateway-connector-plugin", deps = [types_registry])]

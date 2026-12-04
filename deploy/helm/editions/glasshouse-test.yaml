@@ -2,16 +2,19 @@
 # only TEST needs on top of editions/glasshouse.yaml
 # (docs/glasshouse/test-rollout.md). Rollback: helm rollback studio <rev>.
 backend:
-  # Virtuozzo Token Factory staging (LiteLLM), its model for the IDE agents.
-  tokenFactory:
-    baseUrl: https://23.111.239.47/v1
-    model: deepseek-v4.1-flash-1017
-    stagingTls: true
+  # Virtuozzo Token Factory staging (LiteLLM), an OpenAI-compatible gateway
+  # (src/llm_proxy/README.md). The id stays token-factory: existing
+  # connections and the profile entry token-factory-key keep working. The
+  # staging address has no trusted certificate yet: insecureTls accepts it
+  # there only. A member with a key for it gets OpenCode (and Codex without
+  # an OpenAI key) on it in the IDE, from the proxy.
+  llmGateways:
+    - id: token-factory
+      displayName: Token Factory
+      baseUrl: https://23.111.239.47/v1
+      model: deepseek-v4.1-flash-1017
+      insecureTls: true
   sessions:
-    # OpenChamber/OpenCode on Token Factory through the Studio proxy.
-    extraEnv:
-      STUDIO_OPENCODE_PROVIDER: token-factory
-      STUDIO_OPENCODE_MODEL: deepseek-v4.1-flash-1017
     # The image TEST pulls today (pull secret `ghcr-pull`); the deploy
     # workflow replaces the prefix with its STUDIO_IMAGE_PREFIX.
     image:

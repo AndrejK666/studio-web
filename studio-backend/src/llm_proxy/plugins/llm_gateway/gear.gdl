@@ -8,7 +8,7 @@
 gear(
     maturity = "preview",
     name = "LLM Gateway Connector Plugin",
-    description = "The assistant kit's model-gateway driver (Token Factory): an installation's own LLM endpoint speaking Anthropic's or OpenAI's API, at hosts the installation names, registered under studio-connector's connector plugin point (ADR-0079).",
+    description = "The assistant kit's model-gateway driver: an installation's own LLM endpoint speaking Anthropic's or OpenAI's API, at hosts the installation names, registered under studio-connector's connector plugin point (ADR-0079).",
     category = "core-platform-integration",
     visibility = "internal",
     package = cargo(

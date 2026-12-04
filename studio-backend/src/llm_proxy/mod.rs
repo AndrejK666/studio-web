@@ -19,6 +19,9 @@ mod connector_drivers;
 pub mod gateway;
 #[cfg(test)]
 mod gateway_tests;
+/// The installation's OpenAI-compatible gateways, configured as data
+/// (`STUDIO_LLM_GATEWAYS`).
+pub mod gateways;
 pub mod gear;
 pub mod keys;
 pub mod port;
@@ -33,18 +36,18 @@ pub mod usage_tap;
 /// key test goes out through this gear's provider layer.
 #[path = "plugins/anthropic/mod.rs"]
 mod anthropic_connector_plugin;
-/// A model gateway (Token Factory) at the installation's hosts, speaking
-/// Anthropic's or OpenAI's API ([`gateway`]).
+/// A model gateway at the installation's hosts, speaking Anthropic's or
+/// OpenAI's API ([`gateway`]).
 #[path = "plugins/llm_gateway/mod.rs"]
 mod llm_gateway_connector_plugin;
 /// OpenAI — what `@theia/ai-codex` uses.
 #[path = "plugins/openai/mod.rs"]
 mod openai_connector_plugin;
-/// The installation's Token Factory (`STUDIO_TOKEN_FACTORY_BASE_URL`) as an
-/// AI connection of provider `token-factory`: the proxy's provider of that
-/// name, on a key an owner stores once for the organization.
-#[path = "plugins/token_factory/mod.rs"]
-mod token_factory_connector_plugin;
+/// The installation's own OpenAI-compatible gateways ([`gateways`]), each as
+/// an AI connection of provider `<id>`: the proxy's provider of that name, on
+/// a key an owner stores once for the organization.
+#[path = "plugins/openai_gateway/mod.rs"]
+mod openai_gateway_connector_plugin;
 
 // The kit this gear belongs to, and the API domain it serves: which kits
 // start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
@@ -75,7 +78,7 @@ inventory::submit! {
 }
 inventory::submit! {
     crate::composition::KitGear {
-        gear: "token-factory-connector-plugin",
+        gear: "openai-gateway-connector-plugin",
         kit: "assistant",
     }
 }

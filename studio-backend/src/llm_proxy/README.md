@@ -41,11 +41,11 @@ This README is what you need to work in the directory.
   chat is asked for `stream_options.include_usage`. Whose money a call was
   comes with the key (`keys.rs`, `ProviderKey::payer`).
 
-## A model gateway (Token Factory)
+## A model gateway (`llm-gateway`)
 
-An installation can put its own LLM endpoint in front of the providers --
-Constructor's Token Factory for Glasshouse (OP-2), or any gateway that speaks
-Anthropic's or OpenAI's API. It is an AI connection of provider `llm-gateway`
+An installation can put its own LLM endpoint in front of the providers
+(Glasshouse OP-2) -- any gateway that speaks Anthropic's or OpenAI's API. It
+is an AI connection of provider `llm-gateway`
 (`gateway.rs`, driver `LlmGatewayDriver` in `connector_drivers.rs`, plugin gear
 `llm-gateway-connector-plugin` in `plugins/llm_gateway`), not a third proxy
 provider:
@@ -98,28 +98,62 @@ front of it: a LiteLLM proxy (the gateway gears-matcher talks to,
 (`model: openai/<name>`, `api_base: <gateway>/v1`) serves Anthropic's
 `/v1/messages` and translates. Connect *that* host with `flavour: anthropic`
 for Claude Code, and the gateway itself with `flavour: openai` for Codex and
-the chat. Not built here. What we need from the Token Factory team:
-[`docs/glasshouse/token-factory.md`](../../../docs/glasshouse/token-factory.md).
+the chat. Not built here. What one installation needs from its gateway's
+team: [`docs/glasshouse/token-factory.md`](../../../docs/glasshouse/token-factory.md).
 
-## The installation's Token Factory (`token-factory`)
+## The installation's OpenAI-compatible gateways (`STUDIO_LLM_GATEWAYS`)
 
-When the deployment sets `STUDIO_TOKEN_FACTORY_BASE_URL` (Helm
-`backend.tokenFactory.baseUrl`; model `STUDIO_TOKEN_FACTORY_MODEL`, staging
-certificate `STUDIO_TOKEN_FACTORY_STAGING_TLS`), the proxy has a third
-provider, `token-factory`, speaking OpenAI's chat completions, and the plugin
-gear `token-factory-connector-plugin` (`plugins/token_factory`, driver
-`TokenFactoryDriver`) offers it as an AI connection of the same provider: an
-owner adds it under Connections › Add connection › AI › Token Factory with
-the key, and optionally a `model`. Without the address neither exists. The
-connection's address is pinned to the configured host, and its key goes where
-a member's profile key `token-factory-key` goes -- the configured address,
-with the staging certificate exception when that is on; the key test lists
-models there the same way. Connections are found in the usual order
-(personal, workspace, organization, then the platform root's organization
-connection, `keys::PLATFORM_PROVIDERS`). The chat and Studio's own completions
--- the organization's background spec pipeline among them -- take
-`token-factory` after Anthropic and OpenAI, on the model the connection names,
-else `STUDIO_TOKEN_FACTORY_MODEL` (`providers::chat_model_for`); with neither,
-Token Factory is not asked. Anthropic's and OpenAI's keys keep their own chat
-models. A pipeline that finds no key says so in the organization's terms,
-naming the providers this installation offers (`documents::pipeline::stopped_reason`).
+An installation that runs or rents an OpenAI-compatible endpoint with models
+of its own (a LiteLLM, a vLLM, a hosted model service) configures it as data,
+any number of them (`gateways.rs`, issue #1145). `STUDIO_LLM_GATEWAYS` is a
+JSON list (Helm `backend.llmGateways`, rendered to that variable):
+
+```json
+[{ "id": "acme-llm", "displayName": "ACME LLM",
+   "baseUrl": "https://llm.acme.example/v1", "model": "acme-chat-1",
+   "keyEntry": "acme-llm-key", "insecureTls": false }]
+```
+
+| field | meaning |
+|---|---|
+| `id` | the provider id: `/studio-llm/v1/providers/<id>/…`, and the connector provider of its AI connections. Lower-case letters, digits, `-`; not `anthropic`, `openai`, `llm-gateway` |
+| `displayName` | what the connection picker and a "no key" refusal call it; default: the id in words |
+| `baseUrl` | the OpenAI-compatible root (`<baseUrl>/models`, `<baseUrl>/chat/completions`) |
+| `model` | asked for when a connection names none; unset, only a connection naming one makes it answer |
+| `keyEntry` | the private profile entry a member keeps their key under; default `<id>-key` |
+| `insecureTls` | accept an invalid certificate at exactly `baseUrl`, for its model list and chat completions only (a staging certificate) |
+
+Each gateway is a proxy provider after Anthropic and OpenAI, in the
+configured order (`providers::with_gateways`), speaking OpenAI's chat
+completions with the key as a bearer. The plugin gear
+`openai-gateway-connector-plugin` (`plugins/openai_gateway`, driver
+`OpenAiGatewayDriver`, one instance id for all of them) offers each as an AI
+connection of provider `<id>`: an owner adds it under Connections › Add
+connection › AI › `<displayName>` with the key, and optionally a `model`.
+Without any gateway configured the plugin offers nothing. A connection's
+address is pinned to the configured host, and its key goes where a member's
+profile key `<keyEntry>` goes -- the configured address, with the certificate
+exception when that is on; the key test lists models there the same way.
+Connections are found in the usual order (personal, workspace, organization,
+then the platform root's organization connection,
+`keys::platform_providers`). The chat and Studio's own completions -- the
+organization's background spec pipeline among them -- take a gateway after
+Anthropic and OpenAI, on the model the connection names, else the configured
+`model` (`providers::chat_model_for`); with neither, the gateway is not asked.
+Anthropic's and OpenAI's keys keep their own chat models. A pipeline that
+finds no key says so in the organization's terms, naming the providers this
+installation offers (`documents::pipeline::stopped_reason`).
+
+An IDE session gets OpenCode (and Codex, when the member has no OpenAI key)
+on the first configured gateway the member has a key for:
+`STUDIO_OPENCODE_PROVIDER`/`_MODEL` and `STUDIO_CODEX_PROVIDER`/`_MODEL`
+(`session_models.rs`), which the session's entrypoint and the IDE's
+OpenCode relay point at `/providers/<id>`.
+
+**Deprecated:** `STUDIO_TOKEN_FACTORY_BASE_URL`, `STUDIO_TOKEN_FACTORY_MODEL`
+and `STUDIO_TOKEN_FACTORY_STAGING_TLS` are still read, as one gateway of id
+`token-factory` (profile entry `token-factory-key`, `insecureTls` from the
+last), after those `STUDIO_LLM_GATEWAYS` lists and only when it has no
+`token-factory` of its own -- so connections of provider `token-factory` and
+profile keys `token-factory-key` keep working. Move them to
+`STUDIO_LLM_GATEWAYS`; they will be removed.

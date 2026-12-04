@@ -1,8 +1,9 @@
 //! The model names an IDE session's agents ask for, answered for
 //! studio-session through its port ([`SessionModelNames`]): the core names no
 //! kit's gear (ADR-0079), so the proxy contributes what only it knows -- whose
-//! key a call goes out on, and whether that key is a model gateway's with an
-//! allow-list (Token Factory).
+//! key a call goes out on, whether that key is a model gateway's with an
+//! allow-list, and which of the installation's gateways the member has a key
+//! for ([`super::gateways`]).
 
 use std::sync::Arc;
 
@@ -11,7 +12,7 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::gateway;
-use super::providers::{KeySource, ProviderConfig, TOKEN_FACTORY, chat_model_for};
+use super::providers::{KeySource, ProviderConfig, chat_model_for};
 use crate::studio_session::sdk::SessionModelNames;
 
 /// The proxy's answer: each provider's key resolved in the proxy's own order
@@ -33,23 +34,29 @@ impl SessionModelNames for ProxySessionModels {
                 openai_reached = true;
             }
         }
+        // One gateway sets the agents' provider: the first configured.
+        let mut gateway_set = false;
         for provider in &self.providers {
-            // OpenCode (OpenChamber in the IDE) on the deployment's own
-            // provider, when the member keeps a key for it: Token Factory.
-            // Codex too, when nothing takes its calls to OpenAI: it speaks
-            // chat completions to Token Factory on this proxy's route for it
-            // (`STUDIO_CODEX_PROVIDER`, which the session's entrypoint writes
-            // into Codex's config as a model provider).
+            // OpenCode (OpenChamber in the IDE) on the installation's own
+            // gateway, the first in configuration order the member keeps a
+            // key for. Codex too, when nothing takes its calls to OpenAI: it
+            // speaks chat completions to the gateway on this proxy's route
+            // for it (`STUDIO_CODEX_PROVIDER`, which the session's entrypoint
+            // writes into Codex's config as a model provider).
             // The model is the key's connection's when it names one, else the
-            // installation's (`chat_model_for`).
-            if provider.name == TOKEN_FACTORY {
+            // gateway's configured one (`chat_model_for`).
+            if provider.gateway {
+                if gateway_set {
+                    continue;
+                }
                 if let Ok(Some(key)) = self.keys.key_for(ctx, provider, Some(workspace_id)).await
                     && let Some(model) = chat_model_for(provider, &key)
                 {
-                    out.push("STUDIO_OPENCODE_PROVIDER=token-factory".to_owned());
+                    gateway_set = true;
+                    out.push(format!("STUDIO_OPENCODE_PROVIDER={}", provider.name));
                     out.push(format!("STUDIO_OPENCODE_MODEL={model}"));
                     if !openai_reached {
-                        out.push("STUDIO_CODEX_PROVIDER=token-factory".to_owned());
+                        out.push(format!("STUDIO_CODEX_PROVIDER={}", provider.name));
                         out.push(format!("STUDIO_CODEX_MODEL={model}"));
                     }
                 }
@@ -81,7 +88,7 @@ mod tests {
     use crate::llm_proxy::providers::{ProviderKey, default_providers};
 
     /// Keys as the proxy would resolve them: Anthropic's from a gateway with
-    /// an allow-list (Token Factory), OpenAI's straight from OpenAI.
+    /// an allow-list, OpenAI's straight from OpenAI.
     struct GatewayKeys;
 
     #[async_trait]
@@ -110,7 +117,7 @@ mod tests {
         }
     }
 
-    /// TOKEN FACTORY'S NAMES. When the session's model calls go out on a
+    /// A GATEWAY'S NAMES. When the session's model calls go out on a
     /// gateway with an allow-list, the agents ask for the gateway's names,
     /// not their own defaults; a provider reached directly sets nothing, and
     /// no key is among them.
@@ -159,25 +166,19 @@ mod tests {
         }
     }
 
-    fn with_token_factory() -> Vec<ProviderConfig> {
-        let mut providers = default_providers();
-        let mut tf = providers
-            .iter()
-            .find(|p| p.name == "openai")
-            .expect("openai")
-            .clone();
-        tf.name = "token-factory".into();
-        tf.base_url = "https://tf.example.com/v1".into();
-        tf.secret_ref = "token-factory-key".into();
-        tf.chat_model = Some("tf-chat".into());
-        providers.push(tf);
-        providers
+    /// The defaults, then two of the installation's gateways.
+    fn with_gateways() -> Vec<ProviderConfig> {
+        let gateways = crate::llm_proxy::gateways::parse(
+            r#"[{"id": "token-factory", "baseUrl": "https://tf.example.com/v1", "model": "tf-chat"},
+                {"id": "acme-llm", "baseUrl": "https://llm.acme.example/v1", "model": "acme-chat"}]"#,
+        );
+        crate::llm_proxy::providers::with_gateways(default_providers(), &gateways)
     }
 
     async fn env_with(keys: &'static [&'static str]) -> Vec<String> {
         let models = ProxySessionModels {
             keys: Arc::new(KeysFor(keys)),
-            providers: with_token_factory(),
+            providers: with_gateways(),
         };
         let ctx = SecurityContext::builder()
             .subject_id(Uuid::from_u128(0x7A5))
@@ -188,11 +189,12 @@ mod tests {
         models.model_env(&ctx, Uuid::from_u128(0xD2)).await
     }
 
-    /// CODEX ON TOKEN FACTORY. A member with a Token Factory key and nothing
-    /// for OpenAI gets Codex on Token Factory (its provider and model), so
-    /// Codex does not call an OpenAI route that has no key behind it.
+    /// CODEX ON A GATEWAY. A member with a key for an installation's gateway
+    /// and nothing for OpenAI gets Codex on that gateway (its provider and
+    /// model), so Codex does not call an OpenAI route that has no key behind
+    /// it.
     #[tokio::test]
-    async fn codex_goes_to_token_factory_when_openai_has_no_key() {
+    async fn codex_goes_to_a_gateway_when_openai_has_no_key() {
         let env = env_with(&["token-factory"]).await;
         for wanted in [
             "STUDIO_CODEX_PROVIDER=token-factory",
@@ -202,6 +204,28 @@ mod tests {
             assert!(env.iter().any(|v| v == wanted), "missing {wanted}: {env:?}");
         }
         assert!(!env.iter().any(|v| v.ends_with("=k")), "no key");
+
+        // The second gateway answers when the member has a key only for it.
+        let env = env_with(&["acme-llm"]).await;
+        for wanted in [
+            "STUDIO_OPENCODE_PROVIDER=acme-llm",
+            "STUDIO_OPENCODE_MODEL=acme-chat",
+            "STUDIO_CODEX_PROVIDER=acme-llm",
+        ] {
+            assert!(env.iter().any(|v| v == wanted), "missing {wanted}: {env:?}");
+        }
+    }
+
+    /// With keys for both gateways, the first configured sets the agents'
+    /// provider, once.
+    #[tokio::test]
+    async fn the_first_configured_gateway_wins() {
+        let env = env_with(&["acme-llm", "token-factory"]).await;
+        let providers: Vec<&String> = env
+            .iter()
+            .filter(|v| v.starts_with("STUDIO_OPENCODE_PROVIDER="))
+            .collect();
+        assert_eq!(providers, ["STUDIO_OPENCODE_PROVIDER=token-factory"]);
     }
 
     /// A member who keeps an OpenAI key keeps Codex on OpenAI; Claude Code's

@@ -69,9 +69,13 @@ pub struct ProviderConfig {
     /// connector provider id an AI connection of this provider carries.
     pub name: String,
     pub base_url: String,
-    /// Temporary certificate exception for the configured Token Factory staging provider.
-    #[serde(default)]
-    pub allow_invalid_staging_certificate: bool,
+    /// Accept an invalid certificate at `base_url` -- for a gateway still on
+    /// a staging certificate ([`super::gateways`]). Only that exact address,
+    /// and only its model list and chat completions
+    /// ([`Self::insecure_tls_enabled`]). `allow_invalid_staging_certificate`
+    /// is the old name.
+    #[serde(default, alias = "allow_invalid_staging_certificate")]
+    pub insecure_tls: bool,
     /// The credstore reference of a member's profile key, read as the caller.
     pub secret_ref: String,
     pub key_header: KeyHeader,
@@ -101,14 +105,18 @@ pub struct ProviderConfig {
     /// Whether an AI connection of this provider may name the chat model
     /// itself ([`OPTION_MODEL`]): the chat and Studio's own completions then
     /// go out on this provider even without a `chat_model`, on the model the
-    /// caller's connection names. Token Factory's.
+    /// caller's connection names. An installation's gateway's
+    /// ([`super::gateways`]).
     #[serde(default)]
     pub model_from_connection: bool,
+    /// Whether this is one of the installation's OpenAI-compatible gateways
+    /// ([`super::gateways`]): what an IDE session's OpenCode (and Codex,
+    /// without an OpenAI key) is pointed at ([`super::session_models`]).
+    #[serde(default)]
+    pub gateway: bool,
 }
 
-pub use super::port::{OPTION_MODEL, TOKEN_FACTORY, no_key_message};
-
-const TOKEN_FACTORY_STAGING: &str = "https://23.111.239.47/v1";
+pub use super::port::{OPTION_MODEL, no_key_message};
 
 impl ProviderConfig {
     /// Whether the chat may go out on this provider: it has a chat model, or
@@ -117,44 +125,57 @@ impl ProviderConfig {
         self.model_from_connection || self.chat_model.as_deref().is_some_and(|m| !m.is_empty())
     }
 
-    pub fn staging_tls_enabled(&self) -> bool {
-        self.allow_invalid_staging_certificate
-            && self.name == TOKEN_FACTORY
-            && self.base_url.trim_end_matches('/') == TOKEN_FACTORY_STAGING
+    /// The configured address, as a call's URL starts with it.
+    fn configured_base(&self) -> &str {
+        self.base_url.trim().trim_end_matches('/')
     }
 
-    fn uses_staging_tls(&self, url: &str) -> bool {
-        self.staging_tls_enabled()
-            && url.strip_prefix(TOKEN_FACTORY_STAGING).is_some_and(|rest| {
-                matches!(
-                    rest.split('?').next(),
-                    Some("/models" | "/chat/completions")
-                )
-            })
+    /// Whether this provider takes an invalid certificate anywhere: it says
+    /// so, and has an address to say it for.
+    pub fn insecure_tls_enabled(&self) -> bool {
+        self.insecure_tls && !self.configured_base().is_empty()
+    }
+
+    /// Whether a call to `url` is one the certificate exception covers: this
+    /// provider's own configured address and no other, and only its model
+    /// list and chat completions.
+    fn uses_insecure_tls(&self, url: &str) -> bool {
+        self.insecure_tls_enabled()
+            && url
+                .strip_prefix(self.configured_base())
+                .is_some_and(|rest| {
+                    matches!(
+                        rest.split('?').next(),
+                        Some("/models" | "/chat/completions")
+                    )
+                })
     }
 }
 
-fn default_models_path() -> String {
+pub(super) fn default_models_path() -> String {
     "models".into()
 }
 
-fn default_chat_path() -> String {
+pub(super) fn default_chat_path() -> String {
     "chat/completions".into()
 }
 
-fn default_developer_message_settings() -> String {
+pub(super) fn default_developer_message_settings() -> String {
     "system".into()
 }
 
 /// The Messages API version Studio's own Anthropic calls declare.
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 
+/// The providers every installation has: Anthropic, then OpenAI. An
+/// installation's own gateways come after them, from its configuration
+/// ([`with_gateways`]).
 pub fn default_providers() -> Vec<ProviderConfig> {
-    let mut providers = vec![
+    vec![
         ProviderConfig {
             name: "anthropic".into(),
             base_url: "https://api.anthropic.com".into(),
-            allow_invalid_staging_certificate: false,
+            insecure_tls: false,
             secret_ref: "anthropic-key".into(),
             key_header: KeyHeader::XApiKey,
             models_path: "v1/models".into(),
@@ -166,11 +187,12 @@ pub fn default_providers() -> Vec<ProviderConfig> {
             chat_path: "v1/chat/completions".into(),
             developer_message_settings: default_developer_message_settings(),
             model_from_connection: false,
+            gateway: false,
         },
         ProviderConfig {
             name: "openai".into(),
             base_url: "https://api.openai.com/v1".into(),
-            allow_invalid_staging_certificate: false,
+            insecure_tls: false,
             secret_ref: "openai-key".into(),
             key_header: KeyHeader::Bearer,
             models_path: default_models_path(),
@@ -179,65 +201,29 @@ pub fn default_providers() -> Vec<ProviderConfig> {
             chat_path: default_chat_path(),
             developer_message_settings: default_developer_message_settings(),
             model_from_connection: false,
+            gateway: false,
         },
-    ];
-    providers.extend(token_factory_from_env(|name| std::env::var(name).ok()));
+    ]
+}
+
+/// `providers` and then the installation's gateways ([`super::gateways`]),
+/// in their configured order. A gateway named like a provider already in the
+/// list is left out: a deployment's own `providers` entry for it wins.
+pub fn with_gateways(
+    mut providers: Vec<ProviderConfig>,
+    gateways: &[super::gateways::OpenAiGateway],
+) -> Vec<ProviderConfig> {
+    for gateway in gateways {
+        if providers.iter().any(|p| p.name == gateway.id) {
+            tracing::warn!(
+                gateway = %gateway.id,
+                "studio-llm-proxy: a provider of this name is configured already; the gateway is left out"
+            );
+            continue;
+        }
+        providers.push(gateway.provider_config());
+    }
     providers
-}
-
-/// The installation's Token Factory address, `STUDIO_TOKEN_FACTORY_BASE_URL`,
-/// when it names one: what makes the provider below and its connector driver
-/// (`token-factory-connector-plugin`) exist at all.
-pub fn token_factory_base_url(var: impl Fn(&str) -> Option<String>) -> Option<String> {
-    let base_url = var("STUDIO_TOKEN_FACTORY_BASE_URL")?.trim().to_owned();
-    (!base_url.is_empty()).then_some(base_url)
-}
-
-/// The installation's Token Factory model, `STUDIO_TOKEN_FACTORY_MODEL`, when
-/// it names one.
-pub fn token_factory_model(var: impl Fn(&str) -> Option<String>) -> Option<String> {
-    var("STUDIO_TOKEN_FACTORY_MODEL")
-        .map(|m| m.trim().to_owned())
-        .filter(|m| !m.is_empty())
-}
-
-/// A Token Factory (LiteLLM) provider when the deployment names its address,
-/// `STUDIO_TOKEN_FACTORY_BASE_URL`; its model `STUDIO_TOKEN_FACTORY_MODEL`.
-///
-/// A member keeps their key as the private profile entry `token-factory-key`;
-/// anyone may also reach one through an AI connection of provider
-/// `token-factory` (personal, workspace, organization, or the platform's).
-/// Either way the call goes to this provider's address with this provider's
-/// certificate rule: a connection's address is pinned to the same host, and
-/// its key is sent nowhere else. A connection may name its own model
-/// ([`OPTION_MODEL`]), which wins over `STUDIO_TOKEN_FACTORY_MODEL`.
-///
-/// The staging address has no trusted certificate yet:
-/// `STUDIO_TOKEN_FACTORY_STAGING_TLS=true` accepts it there, and only there
-/// ([`ProviderConfig::staging_tls_enabled`]).
-fn token_factory_from_env(var: impl Fn(&str) -> Option<String>) -> Option<ProviderConfig> {
-    let base_url = token_factory_base_url(&var)?;
-    let on = |name: &str| {
-        var(name).is_some_and(|v| {
-            matches!(
-                v.trim().to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        })
-    };
-    Some(ProviderConfig {
-        name: TOKEN_FACTORY.into(),
-        base_url,
-        allow_invalid_staging_certificate: on("STUDIO_TOKEN_FACTORY_STAGING_TLS"),
-        secret_ref: "token-factory-key".into(),
-        key_header: KeyHeader::Bearer,
-        models_path: default_models_path(),
-        request_headers: BTreeMap::new(),
-        chat_model: token_factory_model(&var),
-        chat_path: default_chat_path(),
-        developer_message_settings: default_developer_message_settings(),
-        model_from_connection: true,
-    })
 }
 
 /// Where a key comes from: a person's profile and connections in production
@@ -311,8 +297,8 @@ pub struct ProviderKey {
     /// Where a key read from a model gateway's connection goes instead of the
     /// provider's own address ([`super::gateway`]); `None` for every other key.
     pub route: Option<Route>,
-    /// The model the key's connection names ([`OPTION_MODEL`], Token
-    /// Factory's): what the chat and Studio's own completions ask for on it
+    /// The model the key's connection names ([`OPTION_MODEL`], a gateway
+    /// connection's): what the chat and Studio's own completions ask for on it
     /// when the provider takes its model from a connection
     /// ([`ProviderConfig::model_from_connection`]). `None` for a profile key
     /// and for a connection that names none.
@@ -368,7 +354,9 @@ impl ProviderKey {
 
 pub struct Providers {
     pub client: reqwest::Client,
-    pub staging_client: Option<reqwest::Client>,
+    /// The client for the calls a provider's certificate exception covers
+    /// ([`ProviderConfig::insecure_tls`]); `None` when no provider has one.
+    pub insecure_client: Option<reqwest::Client>,
     pub list: Vec<ProviderConfig>,
     pub keys: Arc<dyn KeySource>,
     /// Whether a caller reaches the workspace a request names.
@@ -501,9 +489,10 @@ fn chat_model_on(key: &ProviderKey, model: &str) -> String {
 /// ([`ProviderConfig::model_from_connection`]); else the provider's
 /// `chat_model`. Then held to a gateway's allow-list ([`chat_model_on`]).
 ///
-/// So the organization's Token Factory connection runs the background
-/// pipeline on Token Factory's model, never on an Anthropic or OpenAI name,
-/// and an Anthropic or OpenAI key keeps its provider's chat model.
+/// So the organization's connection to an installation's gateway runs the
+/// background pipeline on the gateway's model, never on an Anthropic or
+/// OpenAI name, and an Anthropic or OpenAI key keeps its provider's chat
+/// model.
 pub fn chat_model_for(provider: &ProviderConfig, key: &ProviderKey) -> Option<String> {
     let named = key
         .model
@@ -693,8 +682,8 @@ fn stream_back(provider: &str, answer: reqwest::Response, call: Option<Call>) ->
 
 impl Providers {
     fn client_for(&self, config: &ProviderConfig, url: &str) -> &reqwest::Client {
-        if config.uses_staging_tls(url) {
-            self.staging_client.as_ref().unwrap_or(&self.client)
+        if config.uses_insecure_tls(url) {
+            self.insecure_client.as_ref().unwrap_or(&self.client)
         } else {
             &self.client
         }
@@ -1325,7 +1314,7 @@ mod tests {
     fn providers_with(list: Vec<ProviderConfig>, keys: Arc<Keys>, reach: bool) -> Providers {
         Providers {
             client: reqwest::Client::new(),
-            staging_client: None,
+            insecure_client: None,
             list,
             keys,
             access: Arc::new(Reach(reach)),
@@ -1349,39 +1338,77 @@ mod tests {
         );
     }
 
+    /// The installation's gateways come after Anthropic and OpenAI, in
+    /// their configured order, each a provider of its id with its profile
+    /// entry; a provider configured by name already keeps its entry.
     #[test]
-    fn token_factory_joins_the_defaults_only_when_its_address_is_set() {
-        let none = |_: &str| None;
-        assert!(token_factory_from_env(none).is_none());
-        let env = |name: &str| match name {
-            "STUDIO_TOKEN_FACTORY_BASE_URL" => Some("https://23.111.239.47/v1".to_owned()),
-            "STUDIO_TOKEN_FACTORY_MODEL" => Some("deepseek-v4.1-flash-1017".to_owned()),
-            "STUDIO_TOKEN_FACTORY_STAGING_TLS" => Some("true".to_owned()),
-            _ => None,
-        };
-        let p = token_factory_from_env(env).expect("configured");
-        assert_eq!(p.name, "token-factory");
+    fn gateways_join_the_defaults_in_their_order() {
+        assert_eq!(with_gateways(default_providers(), &[]).len(), 2);
+        let gateways = super::super::gateways::parse(
+            r#"[{"id": "token-factory", "baseUrl": "https://23.111.239.47/v1",
+                 "model": "deepseek-v4.1-flash-1017", "insecureTls": true},
+                {"id": "acme-llm", "baseUrl": "https://llm.acme.example/v1"}]"#,
+        );
+        let list = with_gateways(default_providers(), &gateways);
+        assert_eq!(
+            list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            ["anthropic", "openai", "token-factory", "acme-llm"]
+        );
+        let p = &list[2];
         assert_eq!(p.secret_ref, "token-factory-key");
         assert_eq!(p.chat_model.as_deref(), Some("deepseek-v4.1-flash-1017"));
-        assert!(p.staging_tls_enabled());
+        assert!(p.gateway && p.model_from_connection);
+        assert!(p.insecure_tls_enabled());
+        assert!(!list[3].insecure_tls_enabled());
+
+        let mut own = default_providers();
+        own.push(ProviderConfig {
+            name: "acme-llm".into(),
+            secret_ref: "own-key".into(),
+            ..default_providers()[1].clone()
+        });
+        let list = with_gateways(own, &gateways);
+        assert_eq!(list.len(), 4);
+        assert_eq!(
+            list[2].secret_ref, "own-key",
+            "the configured provider wins"
+        );
+        assert_eq!(list[3].name, "token-factory");
     }
 
+    /// The certificate exception is opt-in, and covers the provider's own
+    /// configured address only, for its model list and chat completions.
     #[test]
-    fn the_tls_exception_is_opt_in_and_limited_to_token_factory_staging() {
+    fn the_tls_exception_is_opt_in_and_limited_to_the_configured_address() {
         let mut provider = default_providers()[1].clone();
         provider.name = "token-factory".into();
         provider.base_url = "https://23.111.239.47/v1/".into();
         let staging = "https://23.111.239.47/v1/chat/completions";
-        assert!(!provider.uses_staging_tls(staging));
+        assert!(!provider.uses_insecure_tls(staging));
 
-        provider.allow_invalid_staging_certificate = true;
-        assert!(provider.uses_staging_tls(staging));
-        assert!(provider.uses_staging_tls("https://23.111.239.47/v1/models"));
-        assert!(!provider.uses_staging_tls("https://23.111.239.47/v1/other"));
-        assert!(!provider.uses_staging_tls("https://23.111.239.48/v1/models"));
+        provider.insecure_tls = true;
+        assert!(provider.uses_insecure_tls(staging));
+        assert!(provider.uses_insecure_tls("https://23.111.239.47/v1/models"));
+        assert!(provider.uses_insecure_tls("https://23.111.239.47/v1/models?x=1"));
+        assert!(!provider.uses_insecure_tls("https://23.111.239.47/v1/other"));
+        assert!(!provider.uses_insecure_tls("https://23.111.239.47/v2/models"));
+        assert!(!provider.uses_insecure_tls("https://23.111.239.48/v1/models"));
+        assert!(!provider.uses_insecure_tls("https://23.111.239.47/v1x/models"));
 
-        provider.name = "openai".into();
-        assert!(!provider.uses_staging_tls(staging));
+        // Another provider's address is not covered by this one's flag.
+        provider.base_url = "https://llm.acme.example/v1".into();
+        assert!(!provider.uses_insecure_tls(staging));
+
+        // The old name of the flag still reads.
+        let old: ProviderConfig = serde_json::from_value(serde_json::json!({
+            "name": "token-factory",
+            "base_url": "https://23.111.239.47/v1",
+            "secret_ref": "token-factory-key",
+            "key_header": "bearer",
+            "allow_invalid_staging_certificate": true
+        }))
+        .expect("config loads");
+        assert!(old.insecure_tls_enabled());
     }
 
     /// Keys by provider, as a caller's connections give them.
@@ -1403,14 +1430,17 @@ mod tests {
         }
     }
 
+    /// A gateway of id `token-factory`, its model `model`.
     fn token_factory(model: Option<&str>) -> ProviderConfig {
-        let model = model.map(str::to_owned);
-        token_factory_from_env(move |name| match name {
-            "STUDIO_TOKEN_FACTORY_BASE_URL" => Some("https://23.111.239.47/v1".to_owned()),
-            "STUDIO_TOKEN_FACTORY_MODEL" => model.clone(),
-            _ => None,
-        })
-        .expect("configured")
+        let entry = serde_json::json!([{
+            "id": "token-factory",
+            "baseUrl": "https://23.111.239.47/v1",
+            "model": model,
+        }]);
+        super::super::gateways::parse(&entry.to_string())
+            .pop()
+            .expect("configured")
+            .provider_config()
     }
 
     fn org_key(model: Option<&str>) -> ProviderKey {
@@ -1420,11 +1450,11 @@ mod tests {
         }
     }
 
-    /// The model a call asks for: the connection's on Token Factory, else
-    /// the installation's; Anthropic and OpenAI keep their own, whatever a
-    /// key carries.
+    /// The model a call asks for: the connection's on a gateway, else the
+    /// gateway's configured one; Anthropic and OpenAI keep their own,
+    /// whatever a key carries.
     #[test]
-    fn the_model_is_the_connections_on_token_factory_only() {
+    fn the_model_is_the_connections_on_a_gateway_only() {
         let configured = token_factory(Some("deepseek-v4.1-flash-1017"));
         assert!(configured.model_from_connection);
         assert_eq!(
@@ -1451,16 +1481,16 @@ mod tests {
     }
 
     /// The organization's background pipeline (Studio's own completion, no
-    /// person's key): with only a Token Factory connection it goes to Token
-    /// Factory, on Token Factory's model and OpenAI's chat completions; with
+    /// person's key): with only a gateway connection it goes to the gateway,
+    /// on the gateway's model and OpenAI's chat completions; with
     /// an Anthropic connection too, Anthropic answers as before.
     #[tokio::test]
-    async fn the_organizations_token_factory_answers_studios_own_calls() {
+    async fn the_organizations_gateway_answers_studios_own_calls() {
         let mut list = default_providers();
         list.push(token_factory(Some("deepseek-v4.1-flash-1017")));
         let providers = |keys: Vec<(&'static str, ProviderKey)>| Providers {
             client: reqwest::Client::new(),
-            staging_client: None,
+            insecure_client: None,
             list: list.clone(),
             keys: Arc::new(ConnectionKeysOf(keys)),
             access: Arc::new(Reach(true)),
@@ -1499,7 +1529,7 @@ mod tests {
         assert_eq!(choice.provider.name, "anthropic");
         assert_eq!(choice.model, "claude-sonnet-5-5");
 
-        // Nothing at all: the refusal names Token Factory among the providers.
+        // Nothing at all: the refusal names the gateway among the providers.
         let none = providers(vec![]);
         let settings = none.client_config(&person(0x7A5), None).await;
         assert_eq!(
@@ -1507,7 +1537,7 @@ mod tests {
             Some(no_key_message("anthropic, openai or token-factory").as_str())
         );
 
-        // Token Factory without a model anywhere is not asked.
+        // A gateway without a model anywhere is not asked.
         let mut bare = list.clone();
         bare.pop();
         bare.push(token_factory(None));

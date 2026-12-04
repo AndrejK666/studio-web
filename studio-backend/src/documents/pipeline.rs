@@ -329,8 +329,8 @@ pub fn due(prior: Option<&Step>, digest: &str) -> bool {
 /// The model layer's "no key for you" speaks to a person (their profile,
 /// their Connections), but the pipeline runs as the organization and reads no
 /// person's key: that one is said again in the organization's terms, naming
-/// the providers this installation offers (Token Factory among them when it
-/// is configured), as the model layer listed them.
+/// the providers this installation offers (its own gateways among them when
+/// it configures any), as the model layer listed them.
 pub fn stopped_reason(error: &str) -> String {
     if let Some(providers) = crate::llm_proxy::port::no_key_providers(error) {
         return format!(

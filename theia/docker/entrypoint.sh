@@ -532,7 +532,7 @@ fi
 # codex-cli's built-in default model (gpt-5-codex) is retired on the API and
 # returns "Model not found". Pin a current codex model, overridable per
 # deployment via STUDIO_CODEX_MODEL -- which studio-session also sets from a
-# model gateway's allow-list (Token Factory) when the session's OpenAI calls go
+# model gateway's allow-list when the session's OpenAI calls go
 # out on one, with or without a key in this container. Only sets it when
 # config.toml doesn't already specify a model, so a user override wins.
 if [ -n "${OPENAI_API_KEY:-}" ] || [ -n "${STUDIO_CODEX_MODEL:-}" ]; then
@@ -541,7 +541,7 @@ if [ -n "${OPENAI_API_KEY:-}" ] || [ -n "${STUDIO_CODEX_MODEL:-}" ]; then
   if ! grep -qE '^[[:space:]]*model[[:space:]]*=' "$CODEX_CFG" 2>/dev/null; then
     # Codex on another provider than OpenAI (studio-session sets
     # STUDIO_CODEX_PROVIDER when the member has no OpenAI key but the
-    # deployment's own provider, Token Factory). The Studio proxy has a route
+    # installation's own gateway). The Studio proxy has a route
     # per provider beside OpenAI's, so the provider's address is OpenAI's with
     # its last segment swapped. Chat completions, not the Responses API: a
     # LiteLLM gateway serves chat completions for every model it lists, and

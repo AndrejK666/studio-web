@@ -1,6 +1,7 @@
 //! A model gateway: an installation's own LLM endpoint in front of the
-//! providers -- Constructor's Token Factory for Glasshouse (OP-2), or any
-//! gateway that speaks Anthropic's or OpenAI's API.
+//! providers (Glasshouse OP-2) -- any gateway that speaks Anthropic's or
+//! OpenAI's API. An OpenAI-compatible gateway with models of its own is a
+//! provider of its own instead ([`super::gateways`]).
 //!
 //! A gateway is an AI connection of provider [`PROVIDER`], not a third kind of
 //! call. The connection says which API it speaks ([`OPTION_FLAVOUR`]), and the

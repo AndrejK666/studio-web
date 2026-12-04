@@ -1811,3 +1811,10 @@ pub struct DriverRegistration {
     pub vendor: String,
     pub priority: i16,
 }
+
+/// Every driver one plugin registered under one instance id, when it
+/// registered several ([`super::plugin::register_drivers`]): one per
+/// provider an installation configures as data (its OpenAI-compatible
+/// gateways), each with its own provider id. Published beside the first of
+/// them, which is what the instance id resolves to alone.
+pub struct DriverSet(pub Vec<std::sync::Arc<dyn ConnectorDriver>>);

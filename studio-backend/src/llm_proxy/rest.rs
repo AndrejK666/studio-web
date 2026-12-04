@@ -101,7 +101,8 @@ pub struct LlmKeyListDto {
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct LlmProviderDto {
-    /// The provider (`anthropic`, `openai`, `token-factory`).
+    /// The provider (`anthropic`, `openai`, or an installation's gateway's
+    /// id).
     pub name: String,
     /// The credstore reference a member's profile key for it is saved under,
     /// as a private secret of their own.

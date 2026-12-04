@@ -1,5 +1,6 @@
-//! A model gateway (Token Factory) end to end against a fake one: its key
-//! test lists the gateway's models, its addresses are the installation's, and
+//! A model gateway (an installation's own LLM endpoint) end to end against
+//! a fake one: its key test lists the gateway's models, its addresses are
+//! the installation's, and
 //! a call on its key goes to the gateway in the flavour it speaks, held to
 //! the allow-list.
 
@@ -92,7 +93,7 @@ impl WorkspaceAccess for Everyone {
 fn providers(keys: HashMap<&'static str, ProviderKey>) -> Arc<Providers> {
     Arc::new(Providers {
         client: reqwest::Client::new(),
-        staging_client: None,
+        insecure_client: None,
         list: default_providers(),
         keys: Arc::new(Keys(keys)),
         access: Arc::new(Everyone),
