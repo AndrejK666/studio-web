@@ -251,14 +251,14 @@ function StatusHead({
   const openIde = (variant?: 'outline') => (
     <span
       className={styles.ideWrap}
-      title={ideRefused ? t('open_ide_construct_browser') : undefined}
+      title={ideRefused ? t('open_ide_browser_required') : undefined}
       data-ide-refused={ideRefused ? 'construct_browser' : undefined}
     >
       <Button
         variant={variant}
         data-open-ide
         disabled={ideRefused}
-        title={ideRefused ? t('open_ide_construct_browser') : undefined}
+        title={ideRefused ? t('open_ide_browser_required') : undefined}
         onClick={() => open(ide)}
       >
         {t('open_ide')}

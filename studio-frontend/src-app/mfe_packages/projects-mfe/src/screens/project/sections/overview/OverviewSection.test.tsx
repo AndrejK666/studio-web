@@ -141,10 +141,10 @@ describe('OverviewSection', () => {
     render(<OverviewSection projectId="p1" />);
     const button = screen.getByRole('button', { name: 'open_ide' }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    expect(button.title).toBe('open_ide_construct_browser');
+    expect(button.title).toBe('open_ide_browser_required');
     // The reason is the button's tooltip (and its wrapper's: a disabled button takes no pointer), not a loose line.
-    expect(document.querySelector('[data-ide-refused]')?.getAttribute('title')).toBe('open_ide_construct_browser');
-    expect(screen.queryByText('open_ide_construct_browser')).toBeNull();
+    expect(document.querySelector('[data-ide-refused]')?.getAttribute('title')).toBe('open_ide_browser_required');
+    expect(screen.queryByText('open_ide_browser_required')).toBeNull();
     fireEvent.click(button);
     expect(openScreen).not.toHaveBeenCalled();
   });

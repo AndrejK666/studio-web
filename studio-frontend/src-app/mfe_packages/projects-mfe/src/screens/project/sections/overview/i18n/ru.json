@@ -1,7 +1,7 @@
 {
   "more_below": "ещё {count} ниже",
   "open_ide": "Открыть IDE",
-  "open_ide_construct_browser": "Откройте это в Construct Browser, чтобы работать в IDE.",
+  "open_ide_browser_required": "IDE открывается только в браузере, который требует эта установка. Откройте проект в нём.",
   "refresh": "Обновить",
   "refresh_title": "Прочитать всё заново",
   "status_failed": "Не удалось прочитать состояние проекта: {error}",

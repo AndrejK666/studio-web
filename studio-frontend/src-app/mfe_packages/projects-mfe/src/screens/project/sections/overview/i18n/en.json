@@ -1,7 +1,7 @@
 {
   "more_below": "+{count} more below",
   "open_ide": "Open IDE",
-  "open_ide_construct_browser": "Open this in Construct Browser to use the IDE.",
+  "open_ide_browser_required": "The IDE opens only in the browser this installation requires. Open the project there.",
   "refresh": "Refresh",
   "refresh_title": "Read everything again",
   "status_failed": "The project's status could not be read: {error}",
