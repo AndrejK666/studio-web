@@ -81,7 +81,7 @@ pub mod drivers {
     /// a model gateway's asks for its API flavour and its model allow-list.
     #[allow(unused_imports)]
     pub use super::super::driver::{FieldKind, FormField, Holder};
-    pub use super::super::plugin::register_driver;
+    pub use super::super::plugin::{register_driver, register_drivers};
     pub(crate) use super::super::url_guard::HostRule;
 
     /// A driver instance id a kit's plugin gear registers its driver under.

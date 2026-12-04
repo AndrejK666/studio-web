@@ -103,7 +103,7 @@ impl StudioSessionDiscoveryClientV1 for StudioSessionDiscoveryLocalClient {
 }
 
 /// The model names a session's agents ask for when their calls go out on a
-/// model gateway with an allow-list (Token Factory): `ANTHROPIC_MODEL=…`,
+/// model gateway with an allow-list: `ANTHROPIC_MODEL=…`,
 /// `STUDIO_CODEX_MODEL=…`. Contributed by the kit that proxies model calls;
 /// absent, a session sets none. Only names, never a key.
 #[async_trait]

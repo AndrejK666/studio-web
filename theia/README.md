@@ -108,31 +108,22 @@ the Studio proxy. Set `STUDIO_OPENCODE_PROVIDER` and `STUDIO_OPENCODE_MODEL` in
 the IDE session environment or pass them as Docker build arguments to select
 an alternate provider and model. The defaults are `openai` and `gpt-4.1-mini`.
 
-For Token Factory staging, configure the provider in the active Studio backend
-profile under `gears.studio-llm-proxy.config.providers`. Compose uses
-`studio-backend/config/docker.yaml`. A Helm deployment can supply its profile
-through `backend.configOverride.existingConfigMap`. An explicit `providers`
-list replaces the built-in defaults, so include any existing providers the
-deployment still uses.
-
-```yaml
-- name: token-factory
-  base_url: "${STUDIO_TOKEN_FACTORY_BASE_URL}"
-  secret_ref: token-factory-key
-  key_header: bearer
-  allow_invalid_staging_certificate: true
-```
-
-Set `STUDIO_TOKEN_FACTORY_BASE_URL` in the backend deployment environment.
-Save the key as a **private** Studio credstore entry named `token-factory-key`,
-owned by the member who will open the IDE. The member can create it through
-Studio's `POST /cf/credstore/v1/secrets` with `reference`, `value`, and
+An installation's own OpenAI-compatible gateway is configured on the backend
+as data: `STUDIO_LLM_GATEWAYS` (Helm `backend.llmGateways`), each entry an
+`id`, `baseUrl`, `model`, and optionally `displayName`, `keyEntry` and
+`insecureTls` (see `studio-backend/src/llm_proxy/README.md`). A member keeps
+their key for it as a **private** Studio credstore entry named `<id>-key`
+(unless `keyEntry` names another), or reaches one through an AI connection of
+provider `<id>`. The member can create the profile entry through Studio's
+`POST /cf/credstore/v1/secrets` with `reference`, `value`, and
 `sharing: "private"`. A tenant-shared secret is not accepted as a profile key.
 
-Run the IDE session with `STUDIO_OPENCODE_PROVIDER=token-factory` and
-`STUDIO_OPENCODE_MODEL=deepseek-v4.1-flash-1017`. The certificate exception
-applies only to model listing and chat completions at the designated staging
-address. Remove the flag when staging has a trusted certificate.
+A session launched by a member with a key for a gateway gets
+`STUDIO_OPENCODE_PROVIDER=<id>` and `STUDIO_OPENCODE_MODEL` from the backend
+(the first configured gateway the member has a key for); a session's extra
+environment cannot set `STUDIO_` names. `insecureTls` accepts an invalid
+certificate only for model listing and chat completions at that exact
+address; remove it when the gateway has a trusted certificate.
 
 ## Native AI providers
 

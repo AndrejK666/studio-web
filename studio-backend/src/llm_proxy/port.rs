@@ -167,14 +167,9 @@ pub trait ModelProviders: Send + Sync {
     }
 }
 
-/// The proxy provider of the installation's Token Factory
-/// (`STUDIO_TOKEN_FACTORY_BASE_URL`), and the connector provider of an AI
-/// connection holding a Token Factory key.
-pub const TOKEN_FACTORY: &str = "token-factory";
-
-/// The option an AI connection names its model with (Token Factory's): what
-/// the chat and Studio's own completions ask for on its key, instead of the
-/// provider's chat model.
+/// The option an AI connection names its model with (an installation's
+/// gateway's, [`super::gateways`]): what the chat and Studio's own
+/// completions ask for on its key, instead of the provider's chat model.
 pub const OPTION_MODEL: &str = "model";
 
 /// What a caller without a key is told: where to put one. `provider` is one
@@ -186,13 +181,13 @@ pub fn no_key_message(provider: &str) -> String {
     )
 }
 
-/// A model provider's name as a person reads it.
+/// A model provider's name as a person reads it: a configured gateway's
+/// display name ([`super::gateways::label_of`]), else the name itself.
 pub fn provider_label(name: &str) -> &str {
     match name {
         "anthropic" => "Anthropic",
         "openai" => "OpenAI",
-        TOKEN_FACTORY => "Token Factory",
-        other => other,
+        other => super::gateways::label_of(other).unwrap_or(other),
     }
 }
 
@@ -302,12 +297,13 @@ mod tests {
     /// them; any other message is not one.
     #[test]
     fn a_no_key_refusal_names_its_providers() {
+        // A provider this process has no gateway of reads as its name.
         assert_eq!(
-            no_key_providers(&no_key_message("anthropic, openai or token-factory")),
+            no_key_providers(&no_key_message("anthropic, openai or acme-llm")),
             Some(vec![
                 "Anthropic".to_owned(),
                 "OpenAI".to_owned(),
-                "Token Factory".to_owned()
+                "acme-llm".to_owned()
             ])
         );
         assert_eq!(
@@ -315,8 +311,8 @@ mod tests {
             Some(vec!["OpenAI".to_owned()])
         );
         assert_eq!(
-            no_key_providers(&format!("docs/prd.md: {}", no_key_message("token-factory"))),
-            Some(vec!["Token Factory".to_owned()])
+            no_key_providers(&format!("docs/prd.md: {}", no_key_message("acme-llm"))),
+            Some(vec!["acme-llm".to_owned()])
         );
         assert_eq!(no_key_providers("openai 401 Unauthorized"), None);
         assert_eq!(no_key_providers(&not_offered("profile:openai")), None);

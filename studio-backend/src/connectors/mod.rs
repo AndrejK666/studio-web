@@ -293,9 +293,18 @@ impl Gear for StudioConnectorGear {
                               "studio-connector: driver of another vendor left out");
                         continue;
                     }
-                    info!(instance_id = %id, provider = %d.provider(),
-                          "studio-connector: driver resolved");
-                    drivers.push((id.to_string(), d));
+                    // A plugin that brought several drivers under its one
+                    // id (`plugin::register_drivers`): every one of them.
+                    let set = ctx
+                        .client_hub()
+                        .get_scoped::<driver::DriverSet>(&ClientScope::gts_id(id))
+                        .map(|set| set.0.clone())
+                        .unwrap_or_else(|_| vec![d]);
+                    for d in set {
+                        info!(instance_id = %id, provider = %d.provider(),
+                              "studio-connector: driver resolved");
+                        drivers.push((id.to_string(), d));
+                    }
                 }
                 Err(_) => info!(
                     instance_id = %id,

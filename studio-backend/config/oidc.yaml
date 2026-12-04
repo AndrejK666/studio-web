@@ -943,8 +943,8 @@ gears:
       vendor: "constructorfabric"
       priority: 100
 
-  # A model gateway (Token Factory): the installation's own LLM endpoint,
-  # speaking Anthropic's or OpenAI's API. Offered only when it has hosts:
+  # A model gateway: the installation's own LLM endpoint, speaking
+  # Anthropic's or OpenAI's API. Offered only when it has hosts:
   # STUDIO_LLM_GATEWAY_HOSTS (Helm backend.llmGateway.hosts) replaces `hosts`.
   # A host on a private network also goes into studio-connector's
   # private_hosts. See src/llm_proxy/README.md.
@@ -953,13 +953,13 @@ gears:
       vendor: "constructorfabric"
       priority: 100
       hosts: []
-      label: "Token Factory"
+      label: "Model gateway"
 
-  # The installation's Token Factory as an AI connection of provider
-  # `token-factory`: offered only when STUDIO_TOKEN_FACTORY_BASE_URL is set
-  # (Helm backend.tokenFactory.baseUrl); pinned to that host, its key used as
-  # a profile key `token-factory-key` is. See src/llm_proxy/README.md.
-  token-factory-connector-plugin:
+  # The installation's own OpenAI-compatible gateways, each an AI connection
+  # of provider <id>: offered only when STUDIO_LLM_GATEWAYS configures any
+  # (Helm backend.llmGateways); each pinned to its host, its key used as a
+  # member's profile key `<id>-key` is. See src/llm_proxy/README.md.
+  openai-gateway-connector-plugin:
     config:
       vendor: "constructorfabric"
       priority: 100

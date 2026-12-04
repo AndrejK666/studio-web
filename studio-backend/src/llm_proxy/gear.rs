@@ -11,9 +11,10 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use super::config::LlmProxyConfig;
-use super::keys::{ConnectorKeys, CredstoreProfile, PeopleKeys, ProfileKeys};
+use super::gateways;
+use super::keys::{ConnectorKeys, CredstoreProfile, PeopleKeys, ProfileKeys, platform_providers};
 use super::port::ModelProviders;
-use super::providers::{ProviderConfig, Providers};
+use super::providers::{ProviderConfig, Providers, with_gateways};
 use super::rest;
 use crate::connectors::sdk::Connectors;
 use crate::studio_session::sdk::{TenantMembership, WorkspaceAccess};
@@ -75,6 +76,10 @@ impl Gear for LlmProxyGear {
             return Ok(());
         }
         let cfg: LlmProxyConfig = ctx.config_or_default()?;
+        // The configured providers, then the installation's gateways
+        // (`STUDIO_LLM_GATEWAYS`), in their order.
+        let gateways = gateways::configured();
+        let list = with_gateways(cfg.providers, gateways);
 
         // Long timeout: chat completions stream for minutes. connect_timeout
         // still keeps dead upstreams from hanging the handler.
@@ -84,10 +89,11 @@ impl Gear for LlmProxyGear {
                 .timeout(Duration::from_secs(600))
         };
         let client = client_builder().build()?;
-        let staging_client = cfg
-            .providers
+        // Used only for the calls a provider's certificate exception covers
+        // (`ProviderConfig::insecure_tls`).
+        let insecure_client = list
             .iter()
-            .any(ProviderConfig::staging_tls_enabled)
+            .any(ProviderConfig::insecure_tls_enabled)
             .then(|| {
                 client_builder()
                     .danger_accept_invalid_certs(true)
@@ -110,28 +116,31 @@ impl Gear for LlmProxyGear {
         };
         let keys = Arc::new(PeopleKeys {
             profile,
-            connections: Arc::new(ConnectorKeys(Connectors::new(ctx.client_hub()))),
+            connections: Arc::new(ConnectorKeys {
+                connectors: Connectors::new(ctx.client_hub()),
+                platform_providers: platform_providers(gateways),
+            }),
         });
-        let chat: Vec<String> = cfg
-            .providers
+        let chat: Vec<String> = list
             .iter()
             .filter_map(|p| p.chat_model.as_ref().map(|m| format!("{}:{m}", p.name)))
             .collect();
         info!(chat = ?chat, "studio-llm-proxy: providers configured; every call goes out on the caller's key");
 
-        // The model names an IDE session's agents ask for (Token Factory's
-        // allow-list): studio-session asks through its port.
+        // The model names an IDE session's agents ask for (a gateway's
+        // allow-list, an installation's gateway): studio-session asks
+        // through its port.
         ctx.client_hub()
             .register::<dyn crate::studio_session::sdk::SessionModelNames>(Arc::new(
                 super::session_models::ProxySessionModels {
                     keys: keys.clone(),
-                    providers: cfg.providers.clone(),
+                    providers: list.clone(),
                 },
             ));
         let providers = Arc::new(Providers {
             client,
-            staging_client,
-            list: cfg.providers.clone(),
+            insecure_client,
+            list,
             keys,
             access: Arc::new(HubMembership(ctx.client_hub())),
             // What every call cost goes to studio-usage, resolved per call:

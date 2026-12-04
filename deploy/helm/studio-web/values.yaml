@@ -295,10 +295,25 @@ backend:
   # `slug`, `name`, `repository_url`, `default_version`. Empty is
   # Constructor's own kits; a value that does not read stops the backend.
   kitCatalogue: ""
-  # A model gateway (Token Factory, src/llm_proxy/README.md): the hosts a
-  # gateway connection may point at, comma separated. Empty offers none.
+  # A model gateway (provider llm-gateway, src/llm_proxy/README.md): the
+  # hosts a gateway connection may point at, comma separated. Empty offers
+  # none.
   llmGateway:
     hosts: ""
+  # The installation's own OpenAI-compatible gateways (src/llm_proxy/README.md,
+  # "STUDIO_LLM_GATEWAYS"), rendered as that JSON list. Each is a provider of
+  # its own after Anthropic and OpenAI, in this order, and an AI connection
+  # pinned to its host. Per entry: id (provider id, [a-z0-9-]), displayName,
+  # baseUrl (OpenAI-compatible root), model (asked for when a connection
+  # names none), keyEntry (profile entry, default <id>-key), insecureTls
+  # (accept an invalid certificate at exactly baseUrl, for /models and
+  # /chat/completions only). Empty: none.
+  #   llmGateways:
+  #     - id: acme-llm
+  #       displayName: ACME LLM
+  #       baseUrl: https://llm.acme.example/v1
+  #       model: acme-chat-1
+  llmGateways: []
   # Repository syncs one backend Pod runs at once (1..=8), as
   # STUDIO_INGEST_PARALLEL. Each sync adds its own memory peak: one since the
   # OOM kills of #561 (#563); raise it only with the memory limit.
@@ -426,13 +441,9 @@ backend:
   # Implies sessions.requireConstructBrowser. Off by default; demo-grade, a
   # User-Agent is spoofable (docs/glasshouse/construct-browser.md).
   requireConstructBrowser: false
-  # A Token Factory (LiteLLM) provider for agents and chat; a member keeps
-  # their key as the profile entry token-factory-key. Empty baseUrl: none.
-  tokenFactory:
-    baseUrl: ""
-    model: ""
-    # Accept the staging address's untrusted certificate (only there).
-    stagingTls: false
+  # DEPRECATED: `tokenFactory: {baseUrl, model, stagingTls}` is still
+  # rendered (STUDIO_TOKEN_FACTORY_*), and read as one llmGateways entry of
+  # id token-factory. Use llmGateways.
   sessions:
     enabled: false
     # Open an IDE only from Construct Browser, which adds `Construct/<version>`
