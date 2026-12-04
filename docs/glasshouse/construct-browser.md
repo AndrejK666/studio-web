@@ -28,15 +28,21 @@ address written out under it, and **Copy this link** to open the same page in
 Construct Browser once it is installed. The portal itself keeps working in any
 browser.
 
+The shell knows nothing of Construct: the screen is the generic "this IDE
+opens only in another browser", and the browser's name and download address
+are the installation's. The Glasshouse edition values
+(`deploy/helm/editions/glasshouse.yaml`) set Construct's:
+
 | Where | Setting |
 |---|---|
-| Helm | `frontend.constructDownloadUrl` (renders `STUDIO_CONSTRUCT_DOWNLOAD_URL` into the frontend Deployment) |
-| Compose | `STUDIO_CONSTRUCT_DOWNLOAD_URL` (frontend service) |
+| Helm | `frontend.requiredBrowser.name`, `frontend.requiredBrowser.downloadUrl` (render `STUDIO_REQUIRED_BROWSER_NAME`, `STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL` into the frontend Deployment); Glasshouse: `Construct Browser`, <https://github.com/constructorfabric/construct/releases> |
+| Compose | `STUDIO_REQUIRED_BROWSER_NAME`, `STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL` (frontend service) |
 
-Empty: Construct's releases page,
-<https://github.com/constructorfabric/construct/releases>, whose newest build
-is on top. It is read at container start (`/env.js`), so changing it needs no
-new image.
+Unset name: a neutral wording, "the browser this installation requires".
+Unset address: no download button and no address, only **Copy this link**.
+`STUDIO_CONSTRUCT_DOWNLOAD_URL` (Helm `frontend.constructDownloadUrl`) is the
+deprecated name of the address, still read when the new one is unset. Both are
+read at container start (`/env.js`), so changing them needs no new image.
 
 ### The whole Studio, not only the IDE
 

@@ -202,11 +202,20 @@ function Launching({ session, t }: { session: EditorSessionState; t: ScreenText 
 }
 
 /**
- * The IDE opens only in Construct Browser here and this is another browser:
- * why, where to get it, and this page's address to open there.
+ * The installation opens an IDE only in one browser and this is another:
+ * why, where to get it, and this page's address to open there. Which browser
+ * and where it is downloaded are the installation's (`env.requiredBrowserName`,
+ * `env.requiredBrowserDownloadUrl`, set by the edition's values): unnamed, the
+ * screen says "the browser this installation requires"; with no address, it
+ * offers no download.
  */
-function ConstructRequired({ t }: { t: ScreenText }) {
+function BrowserRequired({ t }: { t: ScreenText }) {
   const [copied, setCopied] = useState(false);
+  const browser = env.requiredBrowserName;
+  const downloadUrl = env.requiredBrowserDownloadUrl;
+  // A named browser fills `{browser}`; an unnamed one has its own sentences,
+  // since a description does not decline like a name in every language.
+  const said = (key: string) => (browser ? t(key, { browser }) : t(`${key}_unnamed`));
   const copy = () => {
     void navigator.clipboard?.writeText(window.location.href).then(
       () => setCopied(true),
@@ -214,48 +223,52 @@ function ConstructRequired({ t }: { t: ScreenText }) {
     );
   };
   return (
-    <div className="absolute inset-0 flex items-center justify-center overflow-auto bg-card px-4 py-6" role="alert" data-editor-session="construct">
+    <div className="absolute inset-0 flex items-center justify-center overflow-auto bg-card px-4 py-6" role="alert" data-editor-session="browser-required">
       <div className="flex w-full max-w-md flex-col gap-4">
         <div className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
           <ShieldCheck className="size-6" aria-hidden="true" />
         </div>
         <div className="flex flex-col gap-1.5">
-          <div className="text-lg font-semibold text-foreground">{t('editor_construct_title')}</div>
-          <div className="text-body text-muted-foreground">{t('editor_construct_body')}</div>
+          <div className="text-lg font-semibold text-foreground">{said('editor_browser_required_title')}</div>
+          <div className="text-body text-muted-foreground">{said('editor_browser_required_body')}</div>
         </div>
         <div className="flex flex-wrap gap-2">
           {/* A link, not the kit's Button: it is a place to go, and drawn by the
               shell's own classes it shows on every theme. */}
-          <a
-            href={env.constructDownloadUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-body font-medium text-primary-foreground no-underline hover:bg-primary/90"
-            data-construct-download
-          >
-            <Download className="size-4 shrink-0" aria-hidden="true" />
-            {t('editor_construct_download')}
-          </a>
+          {downloadUrl && (
+            <a
+              href={downloadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-body font-medium text-primary-foreground no-underline hover:bg-primary/90"
+              data-browser-download
+            >
+              <Download className="size-4 shrink-0" aria-hidden="true" />
+              {said('editor_browser_required_download')}
+            </a>
+          )}
           <button
             type="button"
             onClick={copy}
             className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-4 py-2 text-body font-medium text-foreground hover:bg-muted"
-            data-construct-copy-link
+            data-browser-copy-link
           >
             {copied ? <Check className="size-4 shrink-0" aria-hidden="true" /> : <Copy className="size-4 shrink-0" aria-hidden="true" />}
-            {copied ? t('editor_construct_copied') : t('editor_construct_copy_link')}
+            {copied ? t('editor_browser_required_copied') : t('editor_browser_required_copy_link')}
           </button>
         </div>
-        <a
-          href={env.constructDownloadUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="break-all text-label text-primary underline-offset-2 hover:underline"
-          data-construct-download-url
-        >
-          {env.constructDownloadUrl}
-        </a>
-        <div className="text-label text-muted-foreground">{t('editor_construct_then')}</div>
+        {downloadUrl && (
+          <a
+            href={downloadUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="break-all text-label text-primary underline-offset-2 hover:underline"
+            data-browser-download-url
+          >
+            {downloadUrl}
+          </a>
+        )}
+        <div className="text-label text-muted-foreground">{said('editor_browser_required_then')}</div>
       </div>
     </div>
   );
@@ -272,7 +285,7 @@ export function EditorSessionStatus() {
   if (session.phase === 'launching') return <Launching session={session} t={t} />;
 
   if (session.phase !== 'failed' || !session.failure) return null;
-  if (session.failure.kind === 'device') return <ConstructRequired t={t} />;
+  if (session.failure.kind === 'device') return <BrowserRequired t={t} />;
   const failed = clones.filter((clone) => clone.state === 'failed');
   return (
     <div className="absolute inset-0 flex items-center justify-center overflow-auto bg-card px-4 py-6" role="alert" data-editor-session="failed">

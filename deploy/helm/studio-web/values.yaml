@@ -556,9 +556,16 @@ frontend:
     minAvailable: 1
   # Optional Discord invite shown on the Home hub (runtime env.js).
   discordUrl: ""
-  # Where the IDE tab sends a browser that is not Construct Browser to get it
-  # (STUDIO_CONSTRUCT_DOWNLOAD_URL). Empty: Construct's releases page.
-  constructDownloadUrl: ""
+  # The browser an IDE opens in where the installation requires one
+  # (backend.sessions.requireConstructBrowser): the IDE tab names it to any
+  # other browser and links its download (STUDIO_REQUIRED_BROWSER_NAME,
+  # STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL). The edition's values set them
+  # (editions/glasshouse.yaml). Empty name: a neutral wording; empty address:
+  # no download button. The deprecated frontend.constructDownloadUrl is still
+  # read for the address.
+  requiredBrowser:
+    name: ""
+    downloadUrl: ""
   # FrontX's developer panel (theme, language, API mocks) in this production
   # build (STUDIO_DEV_OVERLAY). Off: people using the portal never see it.
   devOverlay: false

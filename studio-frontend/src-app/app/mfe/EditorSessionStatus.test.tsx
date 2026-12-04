@@ -13,11 +13,16 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 }));
 
 // The strings are the dictionary's; what is under test is which key is asked for.
-vi.mock('@/app/i18n/shellTranslations', () => ({ useShellText: () => (key: string) => key }));
+// A browser's name shows as `key[name]`, so the tests see it was passed.
+vi.mock('@/app/i18n/shellTranslations', () => ({
+  useShellText: () => (key: string, params?: Record<string, unknown>) =>
+    params?.browser ? `${key}[${String(params.browser)}]` : key,
+}));
 
 import { EDITOR_SESSION_SLICE_KEY, type EditorSessionState } from '@/app/slices/editorSessionSlice';
 import { EditorSessionStatus } from './EditorSessionStatus';
 import DICTIONARY from '@/app/i18n/en.json';
+import RU from '@/app/i18n/ru.json';
 
 function show(state: Partial<EditorSessionState>): void {
   store.state = {
@@ -191,21 +196,56 @@ describe('EditorSessionStatus', () => {
     if (reason.startsWith('editor_session_')) expect(DICTIONARY).toHaveProperty(reason);
   });
 
-  it('sends a browser that is not Construct Browser to download it, with this page to open there', () => {
-    show({ phase: 'failed', failure: { kind: 'device' } });
-    render(<EditorSessionStatus />);
+  describe('where the installation opens an IDE only in another browser', () => {
+    afterEach(() => {
+      delete window.__STUDIO_ENV__;
+    });
 
-    const alert = screen.getByRole('alert');
-    expect(alert.getAttribute('data-editor-session')).toBe('construct');
-    expect(alert.textContent).toContain('editor_construct_title');
-    expect(alert.textContent).not.toContain('editor_session_failed');
-    const download = screen.getByRole('link', { name: 'editor_construct_download' });
-    expect(download.getAttribute('href')).toBe('https://github.com/constructorfabric/construct/releases');
-    expect(download.getAttribute('target')).toBe('_blank');
-    expect(screen.getByRole('button', { name: 'editor_construct_copy_link' })).toBeTruthy();
-    for (const key of ['editor_construct_title', 'editor_construct_body', 'editor_construct_download', 'editor_construct_copy_link', 'editor_construct_copied', 'editor_construct_then']) {
-      expect(DICTIONARY).toHaveProperty(key);
-    }
+    it('names the browser the installation names, sends this one to download it, with this page to open there', () => {
+      window.__STUDIO_ENV__ = {
+        REQUIRED_BROWSER_NAME: 'Construct Browser',
+        REQUIRED_BROWSER_DOWNLOAD_URL: 'https://example.test/browser/releases',
+      };
+      show({ phase: 'failed', failure: { kind: 'device' } });
+      render(<EditorSessionStatus />);
+
+      const alert = screen.getByRole('alert');
+      expect(alert.getAttribute('data-editor-session')).toBe('browser-required');
+      expect(alert.textContent).toContain('editor_browser_required_title[Construct Browser]');
+      expect(alert.textContent).not.toContain('editor_session_failed');
+      expect(alert.textContent).not.toContain('_unnamed');
+      const download = screen.getByRole('link', { name: 'editor_browser_required_download[Construct Browser]' });
+      expect(download.getAttribute('href')).toBe('https://example.test/browser/releases');
+      expect(download.getAttribute('target')).toBe('_blank');
+      // The address itself is shown under the button, a link too.
+      expect(document.querySelector('[data-browser-download-url]')?.textContent).toBe('https://example.test/browser/releases');
+      expect(screen.getByRole('button', { name: 'editor_browser_required_copy_link' })).toBeTruthy();
+    });
+
+    it('words it neutrally and offers no download where the installation names no browser and no address', () => {
+      show({ phase: 'failed', failure: { kind: 'device' } });
+      render(<EditorSessionStatus />);
+
+      const alert = screen.getByRole('alert');
+      expect(alert.textContent).toContain('editor_browser_required_title_unnamed');
+      expect(alert.textContent).toContain('editor_browser_required_then_unnamed');
+      expect(alert.textContent).not.toMatch(/construct/i);
+      expect(screen.queryByRole('link')).toBeNull();
+      expect(document.querySelector('[data-browser-download-url]')).toBeNull();
+      expect(screen.getByRole('button', { name: 'editor_browser_required_copy_link' })).toBeTruthy();
+    });
+
+    it('has every sentence it asks for in both dictionaries, the named ones taking the name', () => {
+      for (const dictionary of [DICTIONARY, RU] as Record<string, string>[]) {
+        for (const key of ['title', 'body', 'download', 'then']) {
+          expect(dictionary[`editor_browser_required_${key}`]).toContain('{browser}');
+          expect(dictionary).toHaveProperty(`editor_browser_required_${key}_unnamed`);
+          expect(dictionary[`editor_browser_required_${key}_unnamed`]).not.toContain('{browser}');
+        }
+        expect(dictionary).toHaveProperty('editor_browser_required_copy_link');
+        expect(dictionary).toHaveProperty('editor_browser_required_copied');
+      }
+    });
   });
 
   it('asks the shell to try again', () => {

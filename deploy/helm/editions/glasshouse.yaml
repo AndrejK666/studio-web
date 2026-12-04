@@ -21,3 +21,9 @@ backend:
     requireConstructBrowser: true
     image:
       repository: ghcr.io/constructorfabric/studio-web/cf-studio-theia-glasshouse
+frontend:
+  # What the IDE tab tells a browser that is not Construct Browser: its name
+  # and its releases (the newest build on top, every platform's installer).
+  requiredBrowser:
+    name: Construct Browser
+    downloadUrl: https://github.com/constructorfabric/construct/releases
