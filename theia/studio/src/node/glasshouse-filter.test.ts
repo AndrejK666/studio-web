@@ -47,9 +47,3 @@ it('removes secrets and filters tool results and earlier tool calls of a chat re
     expect(filtered.secrets).toBe(1);
     expect(filtered.spans).toHaveLength(2);
 });
-
-it('shows only plain documents under "text files only"', () => {
-    const { boundaryShowsFile } = require('../common/glasshouse-boundary');
-    expect(['notes.txt', 'README.md', 'data.CSV'].every(boundaryShowsFile)).toBe(true);
-    expect(['index.ts', 'package.json', 'LICENSE', 'a.md.ts', '.env'].some(boundaryShowsFile)).toBe(false);
-});

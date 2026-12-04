@@ -1063,6 +1063,10 @@ gears:
       docker_extra_env: "${STUDIO_SESSION_EXTRA_ENV:-}"
       docker_extra_groups: "${STUDIO_SESSION_DOCKER_GROUPS:-}"
       docker_extra_networks: "${STUDIO_SESSION_EXTRA_NETWORKS:-}"
+      # The IDE's boundary policy (#1146), JSON, handed to every session as
+      # STUDIO_IDE_BOUNDARY; docker-compose.glasshouse.yml sets the Glasshouse
+      # one. Single-quoted: the JSON holds `"` and no `'`. Empty: none.
+      ide_boundary: '${STUDIO_IDE_BOUNDARY:-}'
 
   # ── studio-llm-proxy: the agents' and the IDE chat's way to their providers ──
   # Every call goes out on the CALLER's key: their profile key, else an AI

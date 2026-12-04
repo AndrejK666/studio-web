@@ -159,6 +159,16 @@ pub struct StudioSessionConfig {
     /// to be listed.
     #[serde(default)]
     pub allowed_origins: String,
+    /// The IDE's boundary policy (#1146), handed to every session as
+    /// `STUDIO_IDE_BOUNDARY`: a JSON object (`enabled`, `locked`,
+    /// `shellAllow`, `protectedPaths`, `textFiles`, `terminal`; see
+    /// theia/README.md, "Glasshouse boundary"). Empty = this installation has
+    /// no boundary, and the session gets `off`. The IDE only applies what it
+    /// gets, so a product on Go or .NET lists its own commands here instead of
+    /// rebuilding the IDE image. Helm `backend.sessions.boundary`; the
+    /// Glasshouse edition's values carry its lists.
+    #[serde(default)]
+    pub ide_boundary: String,
     /// What a shared session acts as (`STUDIO_ACTOR_ID`): Studio's service
     /// identity, not the person who happened to launch it (ADR-0030). The same
     /// subject `studio-user` seeds as "Constructor Studio (service)".
@@ -303,6 +313,7 @@ impl Default for StudioSessionConfig {
             public_host: default_public_host(),
             gateway_url: default_gateway_url(),
             allowed_origins: String::new(),
+            ide_boundary: String::new(),
             service_actor: default_service_actor(),
             port_range_start: default_port_start(),
             port_range_end: default_port_end(),

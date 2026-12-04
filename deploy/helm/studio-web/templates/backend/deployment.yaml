@@ -448,6 +448,16 @@ spec:
             - name: STUDIO_SESSION_EXTRA_ENV
               value: {{ join ";" $entries | quote }}
             {{- end }}
+            {{- with .Values.backend.sessions.boundary }}
+            {{- $policy := toJson . }}
+            {{- if contains "'" $policy }}
+            {{- fail "backend.sessions.boundary: no value may hold a ' (the JSON is expanded into config/k8s.yaml inside single quotes)" }}
+            {{- end }}
+            # The IDE's boundary policy (#1146): studio-session hands it to every
+            # session as STUDIO_IDE_BOUNDARY. Unset: the sessions have none.
+            - name: STUDIO_IDE_BOUNDARY
+              value: {{ $policy | quote }}
+            {{- end }}
             - name: STUDIO_PG_HOST
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.database.existingSecret }}, key: {{ .Values.backend.database.keys.host }} } }
             - name: STUDIO_PG_PORT

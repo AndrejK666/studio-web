@@ -3,6 +3,8 @@
 // in code, after OpenCode's own rules, and says why a call was refused.
 //
 // Options (from the backend): workspace, audit, shellAllow, protectedPaths.
+// The two lists are the installation's boundary policy (STUDIO_IDE_BOUNDARY,
+// #1146), so nothing here names a language or a build tool.
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
@@ -29,7 +31,11 @@ export default {
   async setup(ctx) {
     const options = ctx.options ?? {};
     const workspace = realpathSync(options.workspace || process.cwd());
-    const shellAllow = (options.shellAllow ?? []).map(glob);
+    const allowed = (options.shellAllow ?? []).filter((pattern) => typeof pattern === "string");
+    const shellAllow = allowed.map(glob);
+    const allowedText = allowed.length === 0
+      ? "no shell commands are allowed in this workspace"
+      : `allowed: ${allowed.slice(0, 40).join(", ")}${allowed.length > 40 ? ", ..." : ""} ("*" stands for anything)`;
     const protectedPaths = (options.protectedPaths ?? []).map(glob);
     const audit = (event) => {
       if (!options.audit) return;
@@ -77,8 +83,8 @@ export default {
       if (action === "shell") {
         for (const command of resources) {
           if (SHELL_META.test(command) || !shellAllow.some((pattern) => pattern.test(command.trim()))) {
-            return deny(event, `the command "${command}" is not on the allowed list. ` +
-              "Allowed: reading Git state (status, diff, log, blame, show), cd, and the scripts the project defines (npm run <script>, npm test).");
+            return deny(event, `the command "${command}" is not on the allowed list; ${allowedText}. ` +
+              "Chained, piped or redirected commands are refused.");
           }
         }
         return;
@@ -121,7 +127,7 @@ export default {
       event.system.push({
         type: "text",
         text: "The Glasshouse boundary is on in this workspace. You have no internet access, no access outside the workspace, " +
-          "and a shell limited to reading Git state, cd, and running the scripts the project defines (npm run <script>, npm test). " +
+          `and a shell limited to the commands this installation allows (${allowedText}). ` +
           "Some files that define what those commands run are read-only for you. Text shown as [vendor code: file#lines] or " +
           "[secret removed] was withheld on purpose. When a call is denied, do not try another route: tell the user what was " +
           "blocked, why, and what they can do instead (edit the file by hand, or ask for an exception).",

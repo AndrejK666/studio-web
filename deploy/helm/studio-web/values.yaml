@@ -529,6 +529,19 @@ backend:
     # a value holds no `;`, `"`, `\` or newline.
     #   extraEnv: { CARGO_HOME: /workspace/.cargo, CARGO_BUILD_JOBS: "6" }
     extraEnv: {}
+    # The web IDE's boundary policy (#1146), handed to every session as
+    # STUDIO_IDE_BOUNDARY; the IDE applies it and keeps no policy of its own.
+    # Empty: the IDE has no boundary (the `studio` edition). The Glasshouse
+    # edition sets its lists in editions/glasshouse.yaml. Keys (theia/README.md,
+    # "Glasshouse boundary"), each left out = the strict choice:
+    #   enabled         a member who never chose starts with it on (default true)
+    #   locked          the member cannot turn it off (default false)
+    #   shellAllow      commands the agent may run, `*` globs (default none)
+    #   protectedPaths  workspace files the agent cannot change, `*` globs
+    #   textFiles       extensions "text files only" shows, e.g. [md, txt]
+    #   terminal        the terminal stays while it is on (default false)
+    # No value may hold a `'`.
+    boundary: {}
 
 # The one frontend (studio-frontend/: the FrontX shell and its kits, ADR-0069),
 # served at the root of `global.hostname` and of every `global.customDomains`

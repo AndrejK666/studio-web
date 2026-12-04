@@ -63,15 +63,37 @@ browser remembers these choices.
 
 ### Glasshouse boundary
 
-The web IDE has a boundary around the workspace's code, on by default. Change
-it in Settings under `glasshouse.boundary`, or click **Boundary on** in the
-status bar.
+The web IDE can keep a boundary around the workspace's code. Whether it has
+one, and what it allows, is the installation's policy, which the session
+receives at launch in `STUDIO_IDE_BOUNDARY` (#1146); the IDE only applies it.
+studio-backend sets the variable on every launch from
+`studio-session.config.ide_boundary`: Helm `backend.sessions.boundary`, compose
+`STUDIO_IDE_BOUNDARY` on the backend. The `studio` edition has none (`off`);
+the Glasshouse edition's values (`deploy/helm/editions/glasshouse.yaml`) carry
+its lists.
+
+| Policy key | Left out | Effect |
+| --- | --- | --- |
+| `enabled` | `true` | The boundary is on for a member who never chose. |
+| `locked` | `false` | The member cannot turn it off. |
+| `shellAllow` | none | Shell commands the agent may run, `*` globs over the whole command line. |
+| `protectedPaths` | none | Workspace files the agent cannot change, `*` globs. |
+| `textFiles` | none | Extensions "text files only" shows, such as `["txt", "md", "csv"]`. |
+| `terminal` | `false` | The terminal stays available while the boundary is on. |
+
+A session launched without the variable, by a backend from before #1146, gets
+the old built-in Glasshouse lists when the IDE is opened with
+`studioLayout=glasshouse`, and no boundary otherwise. A value that is not a
+JSON object gets the built-in lists too, so a typo never opens the boundary.
+
+Where the installation has a boundary, a member changes it in Settings under
+`glasshouse.boundary`, or by clicking **Boundary on** in the status bar.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `glasshouse.boundary.enabled` | `true` | Text copied in the IDE pastes only inside the IDE, file downloads and the terminal are off, and the OpenCode agent runs under the rules below. The IDE part applies at once; the agent's part applies after a reload. |
+| `glasshouse.boundary.enabled` | the policy's `enabled` | Text copied in the IDE pastes only inside the IDE, file downloads are off, the terminal is off unless the policy keeps it, and the OpenCode agent runs under the rules below. The IDE part applies at once; the agent's part applies after a reload. No effect when the policy is `locked`. |
 | `glasshouse.boundary.modelFilter` | `log` | What the Studio model relay does with a request: `log` records which workspace files it carries, `replace` sends `[vendor code: file#lines]` and `[secret removed]` in their place, `off` does neither. Applies at once. |
-| `glasshouse.boundary.textFilesOnly` | `false` | Shows and opens only `.txt`, `.md` and `.csv` files. The agent still reads and edits the rest. |
+| `glasshouse.boundary.textFilesOnly` | `false` | Shows and opens only the policy's `textFiles` (Glasshouse: `.txt`, `.md` and `.csv`). The agent still reads and edits the rest. |
 
 The backend writes the agent's rules into `OPENCODE_CONFIG_CONTENT` and sets
 `OPENCODE_DISABLE_PROJECT_CONFIG`, so a repository's own OpenCode files cannot
@@ -79,15 +101,18 @@ lift them. The rules are OpenCode permissions and policies plus the guard
 plugin in `studio/opencode/glasshouse-guard`, which checks each tool call:
 
 - The agent reads and edits files inside the workspace, except `.env` files,
-  `.git`, its own configuration, CI and build runner files, and the `scripts`
-  section of `package.json`.
-- Its shell runs read-only Git commands, `cd`, and the scripts the project
-  defines, such as `npm run <script>` and `npm test`. Chained, piped or
-  redirected commands are refused.
+  `.git`, the `scripts` section of `package.json` (all three always), and the
+  policy's `protectedPaths` (Glasshouse: its own configuration, CI and build
+  runner files).
+- Its shell runs only the policy's `shellAllow` (Glasshouse: read-only Git
+  commands, `cd`, and the scripts the project defines, such as
+  `npm run <script>` and `npm test`). Chained, piped or redirected commands
+  are refused.
 - It has no web access, no MCP servers and no session sharing.
 
 Set `STUDIO_GLASSHOUSE_BOUNDARY` to `on` or `off` in the session environment to
-pin the boundary whatever the member chose. Boundary switches, model requests
+pin the boundary whatever the member chose (a policy's `locked` and `off` win
+over it). Boundary switches, model requests
 and the guard's decisions are appended to `glasshouse-audit.jsonl` in
 `THEIA_CONFIG_DIR`.
 

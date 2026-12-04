@@ -5,9 +5,11 @@ import { ConnectionContainerModule } from '@theia/core/lib/node/messaging/connec
 import { PluginHostEnvironmentVariable } from '@theia/plugin-ext/lib/common/plugin-protocol';
 import * as fs from 'fs';
 import * as path from 'path';
-import { BoundaryModelFilter, GlasshouseBoundary, boundaryOpenCodeConfig, glasshouseBoundaryPath } from '../common/glasshouse-boundary';
+import {
+    BoundaryModelFilter, BoundaryPolicyReading, GlasshouseBoundary, boundaryOpenCodeConfig, glasshouseBoundaryPath,
+} from '../common/glasshouse-boundary';
 import { OpenCodeCredentials, openCodeCredentialsPath } from '../common/open-code-credentials';
-import { audit, auditFile, readBoundary, readModelFilter, writeBoundary } from './glasshouse-boundary';
+import { agentBoundaryPolicy, audit, auditFile, readBoundary, readBoundaryPolicy, readModelFilter, writeBoundary } from './glasshouse-boundary';
 import { VendorCodeIndex, filterChatRequest } from './glasshouse-filter';
 
 /** A loopback provider that trades a connection's private handle for its current Studio bearer. */
@@ -193,6 +195,10 @@ export class OpenCodeConnection implements PluginHostEnvironmentVariable, OpenCo
         return { applied: this.boundary ?? readBoundary(this.hostEnv) };
     }
 
+    async policy(): Promise<BoundaryPolicyReading> {
+        return readBoundaryPolicy(this.hostEnv);
+    }
+
     async setToken(token: string): Promise<void> {
         this.token = typeof token === 'string' && /^[\x21-\x7e]{1,16384}$/.test(token) ? token : '';
     }
@@ -206,7 +212,7 @@ export class OpenCodeConnection implements PluginHostEnvironmentVariable, OpenCo
         if (config || this.boundary) {
             env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
                 ...(config ? JSON.parse(config) : {}),
-                ...(this.boundary ? boundaryOpenCodeConfig({
+                ...(this.boundary ? boundaryOpenCodeConfig(agentBoundaryPolicy(this.hostEnv), {
                     guard: guardDirectory(this.hostEnv),
                     workspace: this.hostEnv.STUDIO_WORKSPACE_ROOT || this.hostEnv.STUDIO_REPOSITORY_ROOT || process.cwd(),
                     audit: auditFile(this.hostEnv),
@@ -234,5 +240,6 @@ export const openCodeConnectionModule = ConnectionContainerModule.create(({ bind
     }));
     bindBackendService<GlasshouseBoundary>(glasshouseBoundaryPath, OpenCodeConnection, connection => ({
         setEnabled: (enabled, modelFilter) => connection.setEnabled(enabled, modelFilter),
+        policy: () => connection.policy(),
     }));
 });

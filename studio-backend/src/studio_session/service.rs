@@ -1133,6 +1133,10 @@ impl SessionService {
         if !allowed_origins.is_empty() {
             env.push(format!("STUDIO_ALLOWED_ORIGINS={allowed_origins}"));
         }
+        // The IDE's boundary policy (#1146), always set: `off` tells the IDE
+        // this installation has none, where an unset variable would mean a
+        // backend from before the policy was data.
+        env.push(boundary_env(&self.cfg.ide_boundary));
         // Hand the container its S2S control token so the IDE can
         // authenticate studio-backend's control calls (ADR-0022), in the env
         // its runtime reads it from (ADR-0080).
@@ -1846,11 +1850,49 @@ fn git_author_name(
     }
 }
 
+/// `STUDIO_IDE_BOUNDARY=…` for a session (#1146): the configured policy as
+/// compact JSON, or `off` when none is configured.
+///
+/// A value that is not a JSON object is passed on as it is, and logged: the
+/// IDE reads an unreadable policy as its strict built-in one, so a typo in the
+/// values never opens the boundary.
+fn boundary_env(configured: &str) -> String {
+    let raw = configured.trim();
+    if raw.is_empty() {
+        return "STUDIO_IDE_BOUNDARY=off".to_owned();
+    }
+    match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(policy @ serde_json::Value::Object(_)) => format!("STUDIO_IDE_BOUNDARY={policy}"),
+        _ => {
+            tracing::error!(
+                "studio-session: ide_boundary is not a JSON object; sessions get it as it is \
+                 and the IDE falls back to its strict built-in boundary"
+            );
+            format!("STUDIO_IDE_BOUNDARY={raw}")
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use uuid::Uuid;
 
-    use super::{git_author_name, session_id_for};
+    use super::{boundary_env, git_author_name, session_id_for};
+
+    /// THE IDE BOUNDARY IS DATA (#1146). An installation without one says so
+    /// (`off`), because an unset variable means a backend from before the
+    /// policy, and the IDE keeps its old Glasshouse lists for that case.
+    #[test]
+    fn the_boundary_policy_reaches_the_session_as_compact_json_or_off() {
+        assert_eq!(boundary_env(""), "STUDIO_IDE_BOUNDARY=off");
+        assert_eq!(boundary_env("  \n"), "STUDIO_IDE_BOUNDARY=off");
+        assert_eq!(
+            boundary_env("{ \"shellAllow\": [\"go test*\"],\n \"terminal\": false }"),
+            r#"STUDIO_IDE_BOUNDARY={"shellAllow":["go test*"],"terminal":false}"#
+        );
+        // Passed on unread: the IDE treats it as its strict built-in boundary.
+        assert_eq!(boundary_env("[1]"), "STUDIO_IDE_BOUNDARY=[1]");
+    }
 
     /// The property the whole change rests on: two processes — a restart, or a
     /// second replica — reach the same id for the same workspace without ever
@@ -2510,6 +2552,11 @@ mod tests {
             !unset
                 .iter()
                 .any(|v| v.starts_with("STUDIO_ALLOWED_ORIGINS="))
+        );
+        // No boundary configured: the session is told there is none (#1146).
+        assert!(
+            unset.iter().any(|v| v == "STUDIO_IDE_BOUNDARY=off"),
+            "{unset:?}"
         );
     }
 

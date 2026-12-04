@@ -13,9 +13,10 @@ import { DiffUris } from '@theia/core/lib/browser/diff-uris';
 import { OpenHandler } from '@theia/core/lib/browser/opener-service';
 import URI from '@theia/core/lib/common/uri';
 import { FileNavigatorFilter } from '@theia/navigator/lib/browser/navigator-filter';
-import { glasshouseTextOnly } from './glasshouse-flags';
-import { BoundaryModelFilter, GLASSHOUSE_BOUNDARY_PREFERENCE, GLASSHOUSE_MODEL_FILTER_PREFERENCE, GLASSHOUSE_TEXT_ONLY_PREFERENCE,
-    GlasshouseBoundary, boundaryShowsFile, glasshouseBoundaryPath } from '../common/glasshouse-boundary';
+import { glasshouseShowsFile, glasshouseTextFiles, glasshouseTextOnly, setGlasshouseTextFiles } from './glasshouse-flags';
+import { BoundaryModelFilter, BoundaryPolicy, BoundaryPolicyReading, GLASSHOUSE_BOUNDARY_PREFERENCE, GLASSHOUSE_MODEL_FILTER_PREFERENCE,
+    GLASSHOUSE_TEXT_ONLY_PREFERENCE, GlasshouseBoundary, describeTextFiles, effectiveBoundaryPolicy, glasshouseBoundaryPath } from '../common/glasshouse-boundary';
+import { isGlasshouseLaunch } from '../common/studio-modes';
 
 export const GLASSHOUSE_BOUNDARY_PREFERENCE_SCHEMA: PreferenceSchema = {
     properties: {
@@ -23,9 +24,10 @@ export const GLASSHOUSE_BOUNDARY_PREFERENCE_SCHEMA: PreferenceSchema = {
             type: 'boolean',
             default: true,
             description:
-                'Glasshouse boundary. Text copied in the IDE can be pasted only inside the IDE; downloads and the ' +
-                'terminal are off; the OpenCode agent loses web access, session sharing and the shell, except for ' +
-                'reading Git state and running the project\'s tests and linters. Agent rules apply after a reload.',
+                'Glasshouse boundary, where this installation provides one. Text copied in the IDE can be pasted only ' +
+                'inside the IDE; downloads are off, and the terminal unless the installation keeps it; the OpenCode agent ' +
+                'loses web access, session sharing and the shell, except for the commands the installation allows. ' +
+                'The installation decides the default and can lock it on. Agent rules apply after a reload.',
         },
         [GLASSHOUSE_MODEL_FILTER_PREFERENCE]: {
             type: 'string',
@@ -45,7 +47,8 @@ export const GLASSHOUSE_BOUNDARY_PREFERENCE_SCHEMA: PreferenceSchema = {
             type: 'boolean',
             default: false,
             description:
-                'Glasshouse boundary: show and open only .txt, .md and .csv files. Every other file is hidden in the ' +
+                'Glasshouse boundary: show and open only the file kinds the installation lists (Glasshouse: .txt, .md ' +
+                'and .csv). Every other file is hidden in the ' +
                 'Explorer and does not open, also when the agent names it; the agent still reads and edits them. ' +
                 'Has an effect only while the boundary is on.',
         },
@@ -58,7 +61,7 @@ const BLOCKED_COMMANDS = ['file.download', 'file.copyDownloadLink'];
 /** A file "text files only" keeps out of sight; never a folder, and only files on disk. */
 function hiddenFile(uri: URI): boolean {
     const parts = DiffUris.isDiffUri(uri) ? DiffUris.decode(uri) : [uri];
-    return parts.some(part => part.scheme === 'file' && !boundaryShowsFile(part.path.base));
+    return parts.some(part => part.scheme === 'file' && !glasshouseShowsFile(part.path.base));
 }
 
 /** Outranks every editor for a hidden file, and opens nothing. */
@@ -72,7 +75,7 @@ export class GlasshouseOpenGuard implements OpenHandler {
     }
 
     async open(uri: URI): Promise<undefined> {
-        void this.messages.warn(`Glasshouse boundary: ${uri.path.base} is not shown. Only .txt, .md and .csv files open; ` +
+        void this.messages.warn(`Glasshouse boundary: ${uri.path.base} is not shown. Only ${describeTextFiles(glasshouseTextFiles())} files open; ` +
             'ask the agent about the code.', { timeout: 6000 });
         return undefined;
     }
@@ -95,6 +98,12 @@ export class GlasshouseBoundaryContribution implements FrontendApplicationContri
     @inject(FileNavigatorFilter) protected readonly explorerFilter!: FileNavigatorFilter & { refreshFilter?(): void };
 
     protected enabled = false;
+    /**
+     * What this window applies (#1146): the session's policy, or the built-in
+     * fallback for a launch without one in the Glasshouse layout. `undefined`:
+     * no boundary in this IDE, whatever the setting says.
+     */
+    protected policy: BoundaryPolicy | undefined;
     /** The real text of the last copy. The system clipboard only ever gets `marker`. */
     protected held = '';
     protected readonly marker =
@@ -106,7 +115,7 @@ export class GlasshouseBoundaryContribution implements FrontendApplicationContri
 
     onStart(): void {
         const style = document.createElement('style');
-        style.textContent = 'body[data-glasshouse-boundary="on"] #theia-statusBar .studio-status-terminal { display: none; }';
+        style.textContent = 'body[data-glasshouse-terminal="off"] #theia-statusBar .studio-status-terminal { display: none; }';
         document.head.appendChild(style);
         for (const id of BLOCKED_COMMANDS) {
             for (const handler of this.commands.getAllHandlers(id)) {
@@ -115,18 +124,44 @@ export class GlasshouseBoundaryContribution implements FrontendApplicationContri
                 handler.isVisible = (...args) => !this.enabled && (isVisible?.apply(handler, args) ?? true);
             }
         }
-        void this.preferences.ready.then(() => {
-            this.apply(this.preferences.get<boolean>(GLASSHOUSE_BOUNDARY_PREFERENCE, true));
+        this.service ??= this.remote.createProxy<GlasshouseBoundary>(glasshouseBoundaryPath);
+        const reading = this.service.policy().catch((error): BoundaryPolicyReading => {
+            console.warn('[studio] Could not read the session\'s boundary policy', error);
+            return { kind: 'absent' };
+        });
+        void Promise.all([reading, this.preferences.ready]).then(([launched]) => {
+            this.policy = effectiveBoundaryPolicy(launched, isGlasshouseLaunch(window.location.search));
+            setGlasshouseTextFiles(this.policy?.textFiles ?? []);
+            this.apply(this.wanted());
             this.preferences.onPreferenceChanged(change => {
                 if (change.preferenceName.startsWith('glasshouse.boundary.')) {
-                    this.apply(this.preferences.get<boolean>(GLASSHOUSE_BOUNDARY_PREFERENCE, true));
+                    this.apply(this.wanted());
                 }
             });
         });
     }
 
+    /** The policy decides whether there is a boundary, its default and its lock; the member's setting the rest. */
+    protected wanted(): boolean {
+        const policy = this.policy;
+        if (!policy) {
+            return false;
+        }
+        if (policy.locked) {
+            return true;
+        }
+        const chosen = this.preferences.inspect<boolean>(GLASSHOUSE_BOUNDARY_PREFERENCE);
+        return chosen?.workspaceFolderValue ?? chosen?.workspaceValue ?? chosen?.globalValue ?? policy.enabled;
+    }
+
     protected apply(enabled: boolean): void {
         this.enabled = enabled === true;
+        const terminal = this.policy?.terminal === true;
+        if (this.enabled && !terminal) {
+            document.body.dataset.glasshouseTerminal = 'off';
+        } else {
+            delete document.body.dataset.glasshouseTerminal;
+        }
         if (this.enabled) {
             document.body.dataset.glasshouseBoundary = 'on';
             this.guardFrames(window);
@@ -137,8 +172,9 @@ export class GlasshouseBoundaryContribution implements FrontendApplicationContri
                 priority: 40,
                 name: 'Glasshouse boundary',
                 className: 'studio-status-boundary',
-                tooltip: 'Glasshouse boundary is on: no copy out of the IDE, no download, no terminal; ' +
-                    'the agent has no web access and a limited shell. Click to open the setting.',
+                tooltip: `Glasshouse boundary is on: no copy out of the IDE, no download${terminal ? '' : ', no terminal'}; ` +
+                    'the agent has no web access and a limited shell. ' +
+                    (this.policy?.locked ? 'This installation keeps it on.' : 'Click to open the setting.'),
                 command: CommonCommands.OPEN_PREFERENCES.id,
                 arguments: [GLASSHOUSE_BOUNDARY_PREFERENCE],
             });
@@ -150,7 +186,8 @@ export class GlasshouseBoundaryContribution implements FrontendApplicationContri
         this.service ??= this.remote.createProxy<GlasshouseBoundary>(glasshouseBoundaryPath);
         void this.service.setEnabled(this.enabled,
             this.preferences.get<BoundaryModelFilter>(GLASSHOUSE_MODEL_FILTER_PREFERENCE, 'log')).then(({ applied }) => {
-            if (applied !== this.enabled && !this.reloadOffered) {
+            // Without a boundary in this IDE there is nothing to offer: the agent follows at its next start.
+            if (this.policy && applied !== this.enabled && !this.reloadOffered) {
                 this.reloadOffered = true;
                 void this.messages.info(
                     `Glasshouse boundary is ${this.enabled ? 'on' : 'off'} for the IDE. Reload to apply it to the agent.`,

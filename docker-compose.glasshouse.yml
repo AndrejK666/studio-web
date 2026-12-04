@@ -57,6 +57,20 @@ services:
       # Desktop's socket is root:root (0); on a Linux host it is the docker
       # group: GLASSHOUSE_DOCKER_GID=$(stat -c %g /var/run/docker.sock).
       STUDIO_SESSION_DOCKER_GROUPS: ${GLASSHOUSE_DOCKER_GID:-0}
+      # The IDE's boundary policy (#1146, config/docker.yaml ide_boundary):
+      # the Glasshouse edition's lists, as deploy/helm/editions/glasshouse.yaml
+      # sets them on a cluster. Unset, the IDE has no boundary.
+      STUDIO_IDE_BOUNDARY: >-
+        {"enabled": true, "locked": false, "terminal": false, "textFiles": ["txt", "md", "csv"],
+        "shellAllow": ["git status*", "git diff*", "git log*", "git blame*", "git show*",
+        "cd *", "npm test*", "npm run *", "npm --prefix * run *", "pnpm run *", "pnpm test*", "yarn run *", "yarn test*",
+        "npx tsc*", "npx jest*", "npx eslint*", "npx prettier*",
+        "cargo check*", "cargo test*", "cargo fmt*", "cargo clippy*", "make test*", "make lint*", "make fmt*"],
+        "protectedPaths": ["opencode.json", "opencode.jsonc", "*/opencode.json", "*/opencode.jsonc",
+        ".opencode/*", "*/.opencode/*", ".claude/*", "*/.claude/*", ".github/workflows/*", ".gitlab-ci.yml",
+        "Makefile", "*/Makefile", "build.rs", "*/build.rs", "jest.config.*", "*/jest.config.*",
+        "vitest.config.*", "*/vitest.config.*", "eslint.config.*", "*/eslint.config.*",
+        ".eslintrc*", "*/.eslintrc*", ".prettierrc*", "*/.prettierrc*"]}
       # The spec-graph service below (studio-spec-graph). The key is the
       # demo's own, the same on both sides; the subject is the realm file's
       # service account of the client `spec-graph`.

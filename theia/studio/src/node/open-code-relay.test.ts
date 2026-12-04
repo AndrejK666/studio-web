@@ -93,6 +93,44 @@ it('adds the boundary rules to the agent only while the boundary is stored as on
     expect(require('fs').readFileSync(require('path').join(dir, 'glasshouse-audit.jsonl'), 'utf8').trim().split('\n')).toHaveLength(3);
 });
 
+it('applies the boundary policy the session was launched with (STUDIO_IDE_BOUNDARY)', async () => {
+    const fs = require('fs'), os = require('os'), path = require('path');
+    const relay = new OpenCodeRelay({});
+    const fresh = () => ({ STUDIO_DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'policy-')) });
+    const start = (hostEnv: NodeJS.ProcessEnv) => {
+        const agent: NodeJS.ProcessEnv = {};
+        new OpenCodeConnection(relay, hostEnv).process(agent);
+        return agent;
+    };
+
+    // An installation without a boundary: nothing, whatever was stored or pinned.
+    const none = { ...fresh(), STUDIO_IDE_BOUNDARY: 'off', STUDIO_GLASSHOUSE_BOUNDARY: 'on' };
+    await new OpenCodeConnection(relay, none).setEnabled(true);
+    expect(start(none).OPENCODE_CONFIG_CONTENT).toBeUndefined();
+    expect(await new OpenCodeConnection(relay, none).policy()).toEqual({ kind: 'none' });
+
+    // A Go product's own commands, and nothing of the built-in npm/cargo list.
+    const go = { ...fresh(), STUDIO_IDE_BOUNDARY: JSON.stringify({ shellAllow: ['go test*', 'git status*'], protectedPaths: ['go.mod'] }) };
+    const config = JSON.parse(start(go).OPENCODE_CONFIG_CONTENT!);
+    const rules = config.permissions.map((rule: { effect: string; action: string; resource: string }) => `${rule.effect} ${rule.action} ${rule.resource}`);
+    expect(rules).toEqual(expect.arrayContaining(['deny shell *', 'allow shell go test*', 'deny edit go.mod']));
+    expect(rules.some((rule: string) => rule.includes('npm') || rule.includes('cargo'))).toBe(false);
+
+    // Off by default: the member turns it on. Locked: the member cannot turn it off.
+    const optional = { ...fresh(), STUDIO_IDE_BOUNDARY: '{"enabled":false}' };
+    expect(start(optional).OPENCODE_CONFIG_CONTENT).toBeUndefined();
+    await new OpenCodeConnection(relay, optional).setEnabled(true);
+    expect(start(optional).OPENCODE_CONFIG_CONTENT).toBeDefined();
+    const locked = { ...fresh(), STUDIO_IDE_BOUNDARY: '{"locked":true}' };
+    await new OpenCodeConnection(relay, locked).setEnabled(false);
+    expect(start(locked).OPENCODE_DISABLE_PROJECT_CONFIG).toBe('1');
+
+    // An unreadable policy never opens the boundary: the built-in lists apply.
+    const broken = { ...fresh(), STUDIO_IDE_BOUNDARY: '{oops' };
+    const fallback = JSON.parse(start(broken).OPENCODE_CONFIG_CONTENT!);
+    expect(fallback.permissions).toContainEqual({ action: 'shell', resource: 'npm test*', effect: 'allow' });
+});
+
 it('replaces workspace code in a request before it reaches the model, and records it', async () => {
     const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'vendor-'));

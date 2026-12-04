@@ -4,7 +4,7 @@ import { PerspectiveService } from '@theia/core/lib/browser/perspective-service'
 import { CommandRegistry } from '@theia/core/lib/common/command';
 import { TerminalWidget, TerminalWidgetOptions } from '@theia/terminal/lib/browser/base/terminal-widget';
 import { TerminalCommands, TerminalFrontendContribution } from '@theia/terminal/lib/browser/terminal-frontend-contribution';
-import { glasshouseBoundaryOn } from './glasshouse-flags';
+import { glasshouseTerminalOff } from './glasshouse-flags';
 import { GLASSHOUSE_PERSPECTIVE_ID, isGlasshouseLaunch } from '../common/studio-modes';
 
 @injectable()
@@ -13,7 +13,7 @@ export class GlasshouseTerminalContribution extends TerminalFrontendContribution
     protected readonly perspectives!: PerspectiveService;
 
     protected get terminalAllowed(): boolean {
-        return !glasshouseBoundaryOn() && this.perspectives.getActivePerspectiveId() !== GLASSHOUSE_PERSPECTIVE_ID;
+        return !glasshouseTerminalOff() && this.perspectives.getActivePerspectiveId() !== GLASSHOUSE_PERSPECTIVE_ID;
     }
 
     override async initializeLayout(): Promise<void> {
@@ -40,7 +40,7 @@ export class GlasshouseTerminalContribution extends TerminalFrontendContribution
 
     override async newTerminal(options: TerminalWidgetOptions): Promise<TerminalWidget> {
         if (!this.terminalAllowed) {
-            throw new Error(glasshouseBoundaryOn()
+            throw new Error(glasshouseTerminalOff()
                 ? 'Glasshouse boundary: the terminal is off.'
                 : 'Switch to another layout to open a terminal.');
         }
