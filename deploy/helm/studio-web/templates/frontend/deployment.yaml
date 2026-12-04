@@ -59,9 +59,18 @@ spec:
             # "Open Studio in Construct Browser" (docker/16-construct-gate.envsh).
             - name: STUDIO_REQUIRES_CONSTRUCT
               value: {{ .Values.backend.requireConstructBrowser | default false | quote }}
-            {{- if .Values.frontend.constructDownloadUrl }}
-            - name: STUDIO_CONSTRUCT_DOWNLOAD_URL
-              value: {{ .Values.frontend.constructDownloadUrl | quote }}
+            # The browser the IDE tab names to any other one, and where to get
+            # it (frontend.requiredBrowser; the edition's values set them).
+            # frontend.constructDownloadUrl is the deprecated name of the address.
+            {{- $requiredBrowser := .Values.frontend.requiredBrowser | default dict }}
+            {{- if $requiredBrowser.name }}
+            - name: STUDIO_REQUIRED_BROWSER_NAME
+              value: {{ $requiredBrowser.name | quote }}
+            {{- end }}
+            {{- $requiredBrowserUrl := $requiredBrowser.downloadUrl | default .Values.frontend.constructDownloadUrl }}
+            {{- if $requiredBrowserUrl }}
+            - name: STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL
+              value: {{ $requiredBrowserUrl | quote }}
             {{- end }}
             {{- if .Values.frontend.devOverlay }}
             - name: STUDIO_DEV_OVERLAY

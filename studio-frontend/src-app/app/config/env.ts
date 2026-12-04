@@ -35,12 +35,18 @@ export interface StudioRuntimeEnv {
   IDE_REQUIRES_CONSTRUCT?: string;
   /** `"true"` shows FrontX's developer panel in a production build (`STUDIO_DEV_OVERLAY`). */
   DEV_OVERLAY?: string;
-  /** Where Construct Browser is downloaded from (`STUDIO_CONSTRUCT_DOWNLOAD_URL`); its releases page unless said. */
-  CONSTRUCT_DOWNLOAD_URL?: string;
+  /**
+   * The browser the installation opens an IDE in, by name
+   * (`STUDIO_REQUIRED_BROWSER_NAME`, set by the edition's values): the IDE tab
+   * names it to a browser that is not it. Unset: a neutral wording.
+   */
+  REQUIRED_BROWSER_NAME?: string;
+  /**
+   * Where that browser is downloaded from (`STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL`,
+   * or the deprecated `STUDIO_CONSTRUCT_DOWNLOAD_URL`). Unset: no download button.
+   */
+  REQUIRED_BROWSER_DOWNLOAD_URL?: string;
 }
-
-/** Construct Browser's releases: the newest build on top, every platform's installer. */
-export const CONSTRUCT_RELEASES_URL = 'https://github.com/constructorfabric/construct/releases';
 
 /** The product's name per edition; an edition with none is Constructor Studio. */
 const PRODUCT_NAMES: Readonly<Record<string, string>> = {
@@ -88,19 +94,25 @@ export const env = {
   get productName(): string {
     return productNameOf(this.edition);
   },
-  /** Whether the backend opens an IDE only in Construct Browser. Off unless said. */
   /** Whether a production build shows FrontX's developer panel. Off unless said. */
   get devOverlay(): boolean {
     return (runtime().DEV_OVERLAY ?? '').trim().toLowerCase() === 'true';
   },
-  /** Where the portal sends a person to get Construct Browser. */
-  get constructDownloadUrl(): string {
-    return (
-      runtime().CONSTRUCT_DOWNLOAD_URL ||
-      (import.meta.env.VITE_CONSTRUCT_DOWNLOAD_URL as string | undefined) ||
-      CONSTRUCT_RELEASES_URL
-    );
+  /** The name of the browser the installation opens an IDE in; `undefined` unless the installation says. */
+  get requiredBrowserName(): string | undefined {
+    const raw =
+      runtime().REQUIRED_BROWSER_NAME ||
+      (import.meta.env.VITE_REQUIRED_BROWSER_NAME as string | undefined);
+    return raw?.trim() || undefined;
   },
+  /** Where that browser is downloaded from; `undefined` unless the installation says. */
+  get requiredBrowserDownloadUrl(): string | undefined {
+    const raw =
+      runtime().REQUIRED_BROWSER_DOWNLOAD_URL ||
+      (import.meta.env.VITE_REQUIRED_BROWSER_DOWNLOAD_URL as string | undefined);
+    return raw?.trim() || undefined;
+  },
+  /** Whether the backend opens an IDE only in Construct Browser. Off unless said. */
   get ideRequiresConstruct(): boolean {
     const raw =
       runtime().IDE_REQUIRES_CONSTRUCT ??
