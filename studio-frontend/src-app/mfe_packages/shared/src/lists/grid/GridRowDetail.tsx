@@ -11,8 +11,11 @@
  * the tree's -- and draws the detail after it when its record is the open one.
  * The row it wraps is read from the grid's internal table service: the public
  * plugin context can register a row component but not read the one in place.
- * That read is the one reach past the kit's public surface;
- * `GridRowDetail.test` pins it to the kit's version.
+ * That read is the one reach past the kit's public surface (the
+ * `data-grid-internal` symbol on `useDataGrid()`, #1148);
+ * `GridRowDetail.test` renders the real DataGrid and fails when a ui-kit
+ * upgrade moves the service. Until the kit grows a public detail row or row
+ * read, a ui-kit bump must keep that test green.
  *
  * What the screen keeps: which row is open (`openId`) and what opens
  * (`render`). What this keeps: the row's `aria-expanded` and `aria-controls`,
@@ -55,8 +58,11 @@ interface InternalTable {
 
 const INTERNAL_KEY_DESCRIPTION = 'data-grid-internal';
 
-/** The grid's table service, or `null` when the kit no longer keeps it where 0.4.10 did. */
-function internalTable(grid: object): InternalTable | null {
+/**
+ * The grid's table service, or `null` when the kit no longer keeps it where 0.4.10 did (#1148). Exported for
+ * `GridRowDetail.test` only.
+ */
+export function internalTable(grid: object): InternalTable | null {
   const key = Object.getOwnPropertySymbols(grid).find((s) => s.description === INTERNAL_KEY_DESCRIPTION);
   const internal = key ? (grid as Record<symbol, { table?: Partial<InternalTable> } | undefined>)[key] : undefined;
   const table = internal?.table;
@@ -106,7 +112,7 @@ export function GridRowDetail<T extends DataGridItem>({
 }): React.ReactElement | null {
   const table = internalTable(useDataGrid());
   useEffect(() => {
-    if (!table) console.error('[GridRowDetail] the DataGrid keeps no table service where ui-kit 0.4.10 did');
+    if (!table) console.error('[GridRowDetail] the DataGrid keeps no table service where ui-kit 0.4.10 did (#1148)');
   }, [table]);
   // The rows' ids are the records', whatever the list's own type: the wrapper reads the detail untyped.
   const untyped = detail as unknown as GridRowDetailOptions<DataGridItem>;

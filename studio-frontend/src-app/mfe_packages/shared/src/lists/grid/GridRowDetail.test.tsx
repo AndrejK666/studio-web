@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { DataGridRowActionsPlugin, DataGridRowClickPlugin, type DataGridTableColumn } from '@gears-frontx/ui-kit';
+import { DataGridRowActionsPlugin, DataGridRowClickPlugin, useDataGrid, type DataGridTableColumn } from '@gears-frontx/ui-kit';
+import { internalTable } from './GridRowDetail';
 import { GridEmpty } from './GridStates';
 import { ListGrid } from './ListGrid';
 import { useLocalGridLoad } from './localGridLoad';
@@ -62,6 +63,43 @@ const List: React.FC<{ actions?: boolean }> = ({ actions }) => {
 const rowOf = (text: string) => screen.getByText(text).closest('tr') as HTMLTableRowElement;
 
 afterEach(cleanup);
+
+/** What a failure here means: the one reach past the kit's public surface broke. */
+const KIT_MOVED =
+  "ui-kit's DataGrid no longer keeps its table service under the `data-grid-internal` symbol, " +
+  'where GridRowDetail reads it: every list that opens a row in place lost its detail. See #1148.';
+
+describe('GridRowDetail against the real ui-kit DataGrid (#1148)', () => {
+  it('finds the grid\'s internal table service and draws the detail row through it', async () => {
+    const report = vi.fn<(table: ReturnType<typeof internalTable>) => void>();
+    // A plugin like any other, inside the kit's own DataGrid (ListGrid draws it; nothing here is mocked).
+    const Probe: React.FC = () => {
+      report(internalTable(useDataGrid()));
+      return null;
+    };
+    const ProbedList: React.FC = () => {
+      const { load, reloadBridge } = useLocalGridLoad(ROWS, {});
+      return (
+        <ListGrid<Row>
+          name="probed_list"
+          columns={COLUMNS}
+          load={load}
+          empty={Empty}
+          detail={{ openId: '1', render: (row) => <p>Details of {row.name}</p>, onClose: () => undefined }}
+        >
+          <Probe />
+          {reloadBridge}
+        </ListGrid>
+      );
+    };
+    render(<ProbedList />);
+    await screen.findByText('Alpha');
+
+    expect(report, 'the probe never ran inside the DataGrid').toHaveBeenCalled();
+    expect(report.mock.lastCall?.[0], KIT_MOVED).not.toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-grid-row-detail="1"]'), KIT_MOVED).not.toBeNull());
+  });
+});
 
 describe('GridRowDetail', () => {
   it('opens a full-width row right under the clicked one, and closes it on a second click', async () => {
