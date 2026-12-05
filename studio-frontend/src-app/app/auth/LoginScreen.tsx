@@ -64,6 +64,13 @@ const GoogleGlyph: React.FC = () => (
   </svg>
 );
 
+/** Apple's mark, in the button's text colour like the GitHub mark. */
+const AppleGlyph: React.FC = () => (
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+    <path d="M16.37 12.63c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.47.83-.72 0-1.82-.81-3-.79-1.54.02-2.96.9-3.75 2.27-1.6 2.78-.41 6.9 1.15 9.15.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.76-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.39-.92-2.41-3.67zM14.1 5.88c.63-.77 1.06-1.83.94-2.88-.91.04-2.01.6-2.66 1.37-.58.67-1.09 1.75-.96 2.78 1.02.08 2.05-.52 2.68-1.27z" />
+  </svg>
+);
+
 /** Microsoft's four squares. */
 const MicrosoftGlyph: React.FC = () => (
   <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
@@ -86,6 +93,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
   const gitlabOffered = env.gitlabSignIn;
   const googleOffered = env.googleSignIn;
   const microsoftOffered = env.microsoftSignIn;
+  const appleSignIn = env.appleSignIn;
   const [error, setError] = useState<string | undefined>(
     initialError ?? (sessionExpired ? 'Session expired — please sign in again.' : undefined)
   );
@@ -118,6 +126,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
   const signInWithGitLab = () => void run({ type: 'oauth', payload: { idpHint: 'gitlab' } });
   const signInWithGoogle = () => void run({ type: 'oauth', payload: { idpHint: 'google' } });
   const signInWithMicrosoft = () => void run({ type: 'oauth', payload: { idpHint: 'microsoft' } });
+  const signInWithApple = () => void run({ type: 'oauth', payload: { idpHint: 'apple' } });
 
   const signIn = (event: React.FormEvent) => {
     event.preventDefault();
@@ -203,6 +212,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
       {t('login_microsoft')}
     </button>
   ) : null;
+
+  // `soon`: the button is shown, switched off, until the installation has an
+  // Apple Developer membership (Services ID + key) to broker `apple` with.
+  const appleButton =
+    appleSignIn === 'off' ? null : (
+      <button
+        type="button"
+        className="auth-provider"
+        title={appleSignIn === 'soon' ? t('login_apple_soon_title') : t('login_apple_title')}
+        disabled={busy || appleSignIn === 'soon'}
+        onClick={signInWithApple}
+      >
+        <AppleGlyph />
+        {t('login_apple')}
+        {appleSignIn === 'soon' && <span className="auth-soon">{t('login_soon')}</span>}
+      </button>
+    );
 
   const gitlabButton = gitlabOffered ? (
     <button
@@ -321,6 +347,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
                 {githubButton}
                 {googleButton}
                 {microsoftButton}
+                {appleButton}
                 {gitlabButton}
                 {constructorButton}
               </div>
@@ -354,6 +381,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
             {githubButton}
             {googleButton}
             {microsoftButton}
+            {appleButton}
             {gitlabButton}
             {constructorButton}
           </div>

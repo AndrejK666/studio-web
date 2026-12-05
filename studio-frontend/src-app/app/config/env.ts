@@ -26,6 +26,11 @@ export interface StudioRuntimeEnv {
   /** `"true"` where the realm brokers Microsoft (alias `microsoft`), for the same reason. */
   MICROSOFT_SIGN_IN?: string;
   /**
+   * Apple: `"true"` where the realm brokers `apple`; `"soon"` shows the
+   * button switched off with a Coming soon mark; anything else hides it.
+   */
+  APPLE_SIGN_IN?: string;
+  /**
    * The installation's edition, as the backend's `STUDIO_EDITION`
    * (`studio`, `glasshouse`): it names the product in the top bar, the
    * sign-in screen and the browser tab.
@@ -141,5 +146,14 @@ export const env = {
       runtime().MICROSOFT_SIGN_IN ??
       (import.meta.env.VITE_MICROSOFT_SIGN_IN as string | undefined);
     return raw?.trim().toLowerCase() === 'true';
+  },
+  /** Apple on the sign-in screen: offered, shown as coming soon, or absent. */
+  get appleSignIn(): 'on' | 'soon' | 'off' {
+    const raw = (
+      runtime().APPLE_SIGN_IN ?? (import.meta.env.VITE_APPLE_SIGN_IN as string | undefined)
+    )
+      ?.trim()
+      .toLowerCase();
+    return raw === 'true' ? 'on' : raw === 'soon' ? 'soon' : 'off';
   },
 };

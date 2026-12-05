@@ -599,6 +599,9 @@ frontend:
   googleSignIn: false
   # Microsoft likewise (STUDIO_MICROSOFT_SIGN_IN), where the realm brokers `microsoft`.
   microsoftSignIn: false
+  # Apple (STUDIO_APPLE_SIGN_IN): "" hides it, "soon" shows it switched off
+  # (no Apple Developer membership yet), "true" where the realm brokers `apple`.
+  appleSignIn: ""
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     # 100m, measured: nginx serving a static bundle peaks at 0.000 CPU over
