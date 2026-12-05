@@ -54,6 +54,26 @@ const GitLabGlyph: React.FC = () => (
   </svg>
 );
 
+/** Google's four-colour G: the mark Google asks a sign-in button to carry. */
+const GoogleGlyph: React.FC = () => (
+  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+    <path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.67-.22-2.45H12v4.63h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.56-5.17 3.56-8.8z" />
+    <path fill="#34A853" d="M12 24c3.24 0 5.96-1.07 7.94-2.91l-3.88-3.01c-1.07.72-2.45 1.15-4.06 1.15-3.13 0-5.78-2.11-6.72-4.95H1.27v3.11A12 12 0 0 0 12 24z" />
+    <path fill="#FBBC05" d="M5.28 14.28a7.2 7.2 0 0 1 0-4.56V6.61H1.27a12 12 0 0 0 0 10.78l4.01-3.11z" />
+    <path fill="#EA4335" d="M12 4.77c1.76 0 3.34.61 4.59 1.8l3.44-3.44A11.5 11.5 0 0 0 12 0 12 12 0 0 0 1.27 6.61l4.01 3.11C6.22 6.88 8.87 4.77 12 4.77z" />
+  </svg>
+);
+
+/** Microsoft's four squares. */
+const MicrosoftGlyph: React.FC = () => (
+  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+    <path fill="#F25022" d="M1 1h10.5v10.5H1z" />
+    <path fill="#7FBA00" d="M12.5 1H23v10.5H12.5z" />
+    <path fill="#00A4EF" d="M1 12.5h10.5V23H1z" />
+    <path fill="#FFB900" d="M12.5 12.5H23V23H12.5z" />
+  </svg>
+);
+
 /** The Constructor mark: the symbol the screen's brand line shows. */
 const ConstructorGlyph: React.FC = () => (
   <img src={PRODUCT_MARK} alt="" width={16} height={16} aria-hidden="true" />
@@ -64,6 +84,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
   const t = useShellText();
   const constructorOffered = env.constructorSignIn;
   const gitlabOffered = env.gitlabSignIn;
+  const googleOffered = env.googleSignIn;
+  const microsoftOffered = env.microsoftSignIn;
   const [error, setError] = useState<string | undefined>(
     initialError ?? (sessionExpired ? 'Session expired — please sign in again.' : undefined)
   );
@@ -94,6 +116,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
   const github = () => void run({ type: 'oauth', payload: { idpHint: 'github' } });
   const signInWithConstructor = () => void run({ type: 'oauth', payload: { idpHint: 'constructor' } });
   const signInWithGitLab = () => void run({ type: 'oauth', payload: { idpHint: 'gitlab' } });
+  const signInWithGoogle = () => void run({ type: 'oauth', payload: { idpHint: 'google' } });
+  const signInWithMicrosoft = () => void run({ type: 'oauth', payload: { idpHint: 'microsoft' } });
 
   const signIn = (event: React.FormEvent) => {
     event.preventDefault();
@@ -154,6 +178,32 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
     </button>
   ) : null;
 
+  const googleButton = googleOffered ? (
+    <button
+      type="button"
+      className="auth-provider"
+      title={t('login_google_title')}
+      disabled={busy}
+      onClick={signInWithGoogle}
+    >
+      <GoogleGlyph />
+      {t('login_google')}
+    </button>
+  ) : null;
+
+  const microsoftButton = microsoftOffered ? (
+    <button
+      type="button"
+      className="auth-provider"
+      title={t('login_microsoft_title')}
+      disabled={busy}
+      onClick={signInWithMicrosoft}
+    >
+      <MicrosoftGlyph />
+      {t('login_microsoft')}
+    </button>
+  ) : null;
+
   const gitlabButton = gitlabOffered ? (
     <button
       type="button"
@@ -171,7 +221,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
     <div className="auth-shell">
       <div className="auth-column">
         <p className="auth-brand">
-          <img src={PRODUCT_MARK} alt="" width={24} height={24} />
+          <img src={PRODUCT_MARK} alt="" width={40} height={40} />
           {env.productName}
         </p>
         <h1 className="auth-title">
@@ -269,6 +319,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
                   organization owner then invites you to its workspaces.
                 </p>
                 {githubButton}
+                {googleButton}
+                {microsoftButton}
                 {gitlabButton}
                 {constructorButton}
               </div>
@@ -300,6 +352,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
           <div className="auth-federated">
             <p className="auth-kicker">Or continue with</p>
             {githubButton}
+            {googleButton}
+            {microsoftButton}
             {gitlabButton}
             {constructorButton}
           </div>
