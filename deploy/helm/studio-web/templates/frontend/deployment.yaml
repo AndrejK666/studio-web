@@ -63,6 +63,10 @@ spec:
             - name: STUDIO_CONSTRUCT_DOWNLOAD_URL
               value: {{ .Values.frontend.constructDownloadUrl | quote }}
             {{- end }}
+            {{- if .Values.frontend.googleSignIn }}
+            - name: STUDIO_GOOGLE_SIGN_IN
+              value: "true"
+            {{- end }}
             {{- if .Values.frontend.devOverlay }}
             - name: STUDIO_DEV_OVERLAY
               value: "true"

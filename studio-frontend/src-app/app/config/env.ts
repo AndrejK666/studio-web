@@ -21,6 +21,8 @@ export interface StudioRuntimeEnv {
   CONSTRUCTOR_SIGN_IN?: string;
   /** `"true"` where the realm brokers GitLab (alias `gitlab`), for the same reason. */
   GITLAB_SIGN_IN?: string;
+  /** `"true"` where the realm brokers Google (alias `google`), for the same reason. */
+  GOOGLE_SIGN_IN?: string;
   /**
    * The installation's edition, as the backend's `STUDIO_EDITION`
    * (`studio`, `glasshouse`): it names the product in the top bar, the
@@ -111,6 +113,12 @@ export const env = {
   get gitlabSignIn(): boolean {
     const raw =
       runtime().GITLAB_SIGN_IN ?? (import.meta.env.VITE_GITLAB_SIGN_IN as string | undefined);
+    return raw?.trim().toLowerCase() === 'true';
+  },
+  /** Whether the sign-in screen offers Google. Off unless said, never guessed. */
+  get googleSignIn(): boolean {
+    const raw =
+      runtime().GOOGLE_SIGN_IN ?? (import.meta.env.VITE_GOOGLE_SIGN_IN as string | undefined);
     return raw?.trim().toLowerCase() === 'true';
   },
 };
