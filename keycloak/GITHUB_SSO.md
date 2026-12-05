@@ -137,9 +137,9 @@ realm, which is the environment-local `studio-web-keycloak-realm` Secret.
    vault.google-client-id` (seen on TEST, Keycloak 26.7, 2026-12-05). A
    client id is not a secret. The vault key `studio_<alias>-client-id` is
    then unused.
-5. Turn the portal's button on: Helm `frontend.googleSignIn: true`
-   (`STUDIO_GOOGLE_SIGN_IN`) or `frontend.microsoftSignIn: true`
-   (`STUDIO_MICROSOFT_SIGN_IN`). Nothing the browser can ask before sign-in
+5. Turn the portal's button on: add the alias to Helm
+   `frontend.signInProviders` (`STUDIO_SIGN_IN_PROVIDERS`), e.g.
+   `["google", "microsoft"]`. Nothing the browser can ask before sign-in
    lists a realm's brokers, so the deployment says it.
 
 A brokered user gets the sandbox tenant through the broker's `*-tenant-id`

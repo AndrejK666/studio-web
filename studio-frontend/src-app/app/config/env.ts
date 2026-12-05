@@ -21,15 +21,12 @@ export interface StudioRuntimeEnv {
   CONSTRUCTOR_SIGN_IN?: string;
   /** `"true"` where the realm brokers GitLab (alias `gitlab`), for the same reason. */
   GITLAB_SIGN_IN?: string;
-  /** `"true"` where the realm brokers Google (alias `google`), for the same reason. */
-  GOOGLE_SIGN_IN?: string;
-  /** `"true"` where the realm brokers Microsoft (alias `microsoft`), for the same reason. */
-  MICROSOFT_SIGN_IN?: string;
   /**
-   * Apple: `"true"` where the realm brokers `apple`; `"soon"` shows the
-   * button switched off with a Coming soon mark; anything else hides it.
+   * The social brokers the sign-in screen offers, comma-separated realm
+   * aliases (`google,microsoft,linkedin`); `alias:soon` shows one switched off
+   * as coming soon. Unknown aliases are ignored (auth/socialProviders.tsx).
    */
-  APPLE_SIGN_IN?: string;
+  SIGN_IN_PROVIDERS?: string;
   /**
    * The installation's edition, as the backend's `STUDIO_EDITION`
    * (`studio`, `glasshouse`): it names the product in the top bar, the
@@ -122,26 +119,17 @@ export const env = {
       runtime().GITLAB_SIGN_IN ?? (import.meta.env.VITE_GITLAB_SIGN_IN as string | undefined);
     return raw?.trim().toLowerCase() === 'true';
   },
-  /** Whether the sign-in screen offers Google. Off unless said, never guessed. */
-  get googleSignIn(): boolean {
+  /** The social brokers to offer: alias → `on`, or `soon` (shown, switched off). None unless said. */
+  get signInProviders(): Map<string, 'on' | 'soon'> {
     const raw =
-      runtime().GOOGLE_SIGN_IN ?? (import.meta.env.VITE_GOOGLE_SIGN_IN as string | undefined);
-    return raw?.trim().toLowerCase() === 'true';
-  },
-  /** Whether the sign-in screen offers Microsoft. Off unless said, never guessed. */
-  get microsoftSignIn(): boolean {
-    const raw =
-      runtime().MICROSOFT_SIGN_IN ??
-      (import.meta.env.VITE_MICROSOFT_SIGN_IN as string | undefined);
-    return raw?.trim().toLowerCase() === 'true';
-  },
-  /** Apple on the sign-in screen: offered, shown as coming soon, or absent. */
-  get appleSignIn(): 'on' | 'soon' | 'off' {
-    const raw = (
-      runtime().APPLE_SIGN_IN ?? (import.meta.env.VITE_APPLE_SIGN_IN as string | undefined)
-    )
-      ?.trim()
-      .toLowerCase();
-    return raw === 'true' ? 'on' : raw === 'soon' ? 'soon' : 'off';
+      runtime().SIGN_IN_PROVIDERS ??
+      (import.meta.env.VITE_SIGN_IN_PROVIDERS as string | undefined) ??
+      '';
+    const offered = new Map<string, 'on' | 'soon'>();
+    for (const item of raw.split(',')) {
+      const [alias, state] = item.trim().toLowerCase().split(':');
+      if (alias) offered.set(alias, state === 'soon' ? 'soon' : 'on');
+    }
+    return offered;
   },
 };

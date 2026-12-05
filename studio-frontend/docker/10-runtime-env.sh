@@ -51,20 +51,9 @@ js_escape() {
     ''|false|0) ;;
     *) echo "  GITLAB_SIGN_IN: \"true\"," ;;
   esac
-  # Google likewise: the deployment says the realm brokers `google`.
-  case "$(printf '%s' "${STUDIO_GOOGLE_SIGN_IN:-}" | tr 'A-Z' 'a-z')" in
-    ''|false|0) ;;
-    *) echo "  GOOGLE_SIGN_IN: \"true\"," ;;
-  esac
-  case "$(printf '%s' "${STUDIO_MICROSOFT_SIGN_IN:-}" | tr 'A-Z' 'a-z')" in
-    ''|false|0) ;;
-    *) echo "  MICROSOFT_SIGN_IN: \"true\"," ;;
-  esac
-  # Apple: "true" (the realm brokers `apple`) or "soon" (shown, switched off).
-  case "$(printf '%s' "${STUDIO_APPLE_SIGN_IN:-}" | tr 'A-Z' 'a-z')" in
-    true) echo "  APPLE_SIGN_IN: \"true\"," ;;
-    soon) echo "  APPLE_SIGN_IN: \"soon\"," ;;
-  esac
+  # The social brokers the realm has (auth/socialProviders.tsx): a
+  # comma-separated list of aliases, `alias:soon` for one shown switched off.
+  [ -n "${STUDIO_SIGN_IN_PROVIDERS:-}" ] && echo "  SIGN_IN_PROVIDERS: \"$(js_escape "$STUDIO_SIGN_IN_PROVIDERS")\","
   echo "};"
 } > "$HTML_DIR/env.js"
 
