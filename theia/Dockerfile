@@ -335,6 +335,11 @@ RUN --mount=type=bind,source=docker/trim-vendor-binaries.sh,target=/tmp/trim-ven
 
 # OpenChamber requires OpenCode 2. Orca resolves its existing CLI through PATH.
 ENV OPENCHAMBER_OPENCODE_PATH=/opt/openchamber/bin/opencode
+# The OpenCode under OpenChamber is pinned above: its own update check would
+# offer an Update button in the chat ("OpenCode update · Version x available")
+# that the session must not act on. OPENCODE_DISABLE_AUTOUPDATE switches the
+# check off.
+ENV OPENCODE_DISABLE_AUTOUPDATE=1
 ARG STUDIO_OPENCODE_PROVIDER
 ARG STUDIO_OPENCODE_MODEL
 ENV STUDIO_OPENCODE_PROVIDER=${STUDIO_OPENCODE_PROVIDER} \
