@@ -53,7 +53,7 @@ import { DisposableCollection } from '@theia/core/lib/common/disposable';
 import { FrontendApplicationContribution } from '@theia/core/lib/browser/frontend-application-contribution';
 import { PreferenceScope, PreferenceService } from '@theia/core/lib/common';
 import { PerspectiveService } from '@theia/core/lib/browser/perspective-service';
-import { DOCUMENTS_PERSPECTIVE_ID, GLASSHOUSE_PERSPECTIVE_ID } from '../common/studio-modes';
+import { DOCUMENTS_PERSPECTIVE_ID, GLASSHOUSE_PERSPECTIVE_ID, SPECIFICATION_PERSPECTIVE_ID } from '../common/studio-modes';
 import { EXPLORER, OFF_RAIL, RAIL, SEARCH, SOURCE_CONTROL, STUDIO_VIEW } from './studio-mode-layout';
 
 const STYLE_ID = 'studio-chrome-mode';
@@ -64,6 +64,10 @@ const STYLE_ID = 'studio-chrome-mode';
  * does not decide who is right.
  */
 const CHROME_CSS = `
+body[data-studio-perspective="studio.specification"] .studio-doc-topbar,
+body[data-studio-perspective="studio.specification"] .studio-doc-banner.format,
+body[data-studio-perspective="studio.specification"] .studio-doc .studio-rail,
+body[data-studio-perspective="studio.specification"] .studio-doc-gutter { display: none !important; }
 body[data-studio-mode="documents"] #theia-top-panel,
 body[data-studio-mode="workbench"] #theia-top-panel { display: flex !important; }
 body[data-glasshouse-menu-bar="hidden"] #theia-top-panel { display: none !important; }
@@ -179,7 +183,8 @@ export class StudioChromeMode implements FrontendApplicationContribution {
         }
         const style = document.createElement('style');
         style.id = STYLE_ID;
-        style.textContent = CHROME_CSS + railTabsCss() + GLASSHOUSE_RAIL_CSS;
+        style.textContent = CHROME_CSS + railTabsCss() + GLASSHOUSE_RAIL_CSS
+            + GLASSHOUSE_RAIL_CSS.split(GLASSHOUSE_PERSPECTIVE_ID).join(SPECIFICATION_PERSPECTIVE_ID);
         document.head.appendChild(style);
         this.toDispose.push({ dispose: () => style.remove() });
 
@@ -202,8 +207,8 @@ export class StudioChromeMode implements FrontendApplicationContribution {
         }
         // Glasshouse applies its menu bar setting through the shell's top panel.
         // The other perspectives keep the menu and collaboration row.
-        document.body.dataset.studioMode = documents ? 'documents' : active === GLASSHOUSE_PERSPECTIVE_ID ? 'glasshouse' : 'workbench';
-        if (active === GLASSHOUSE_PERSPECTIVE_ID) {
+        document.body.dataset.studioMode = documents ? 'documents' : (active === GLASSHOUSE_PERSPECTIVE_ID || active === SPECIFICATION_PERSPECTIVE_ID) ? 'glasshouse' : 'workbench';
+        if (active === GLASSHOUSE_PERSPECTIVE_ID || active === SPECIFICATION_PERSPECTIVE_ID) {
             return;
         }
         try {
