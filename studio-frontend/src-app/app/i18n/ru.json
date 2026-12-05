@@ -168,6 +168,8 @@
   "login_gitlab": "GitLab",
   "login_google": "Google",
   "login_google_title": "Аккаунт Google (через федерацию удостоверений Keycloak)",
+  "login_microsoft": "Microsoft",
+  "login_microsoft_title": "Аккаунт Microsoft, рабочий или личный (через федерацию удостоверений Keycloak)",
   "login_gitlab_title": "Аккаунт GitLab (через федерацию удостоверений Keycloak)",
   "editor_construct_title": "IDE открывается в Construct Browser",
   "editor_construct_body": "На этой установке исходный код остаётся внутри Construct Browser — управляемого браузера для работы с защищённым кодом. Портал работает в любом браузере, IDE — только в нём.",

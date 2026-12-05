@@ -56,6 +56,10 @@ js_escape() {
     ''|false|0) ;;
     *) echo "  GOOGLE_SIGN_IN: \"true\"," ;;
   esac
+  case "$(printf '%s' "${STUDIO_MICROSOFT_SIGN_IN:-}" | tr 'A-Z' 'a-z')" in
+    ''|false|0) ;;
+    *) echo "  MICROSOFT_SIGN_IN: \"true\"," ;;
+  esac
   echo "};"
 } > "$HTML_DIR/env.js"
 

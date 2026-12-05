@@ -67,6 +67,10 @@ spec:
             - name: STUDIO_GOOGLE_SIGN_IN
               value: "true"
             {{- end }}
+            {{- if .Values.frontend.microsoftSignIn }}
+            - name: STUDIO_MICROSOFT_SIGN_IN
+              value: "true"
+            {{- end }}
             {{- if .Values.frontend.devOverlay }}
             - name: STUDIO_DEV_OVERLAY
               value: "true"

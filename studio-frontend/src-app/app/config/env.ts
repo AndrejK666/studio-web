@@ -23,6 +23,8 @@ export interface StudioRuntimeEnv {
   GITLAB_SIGN_IN?: string;
   /** `"true"` where the realm brokers Google (alias `google`), for the same reason. */
   GOOGLE_SIGN_IN?: string;
+  /** `"true"` where the realm brokers Microsoft (alias `microsoft`), for the same reason. */
+  MICROSOFT_SIGN_IN?: string;
   /**
    * The installation's edition, as the backend's `STUDIO_EDITION`
    * (`studio`, `glasshouse`): it names the product in the top bar, the
@@ -119,6 +121,13 @@ export const env = {
   get googleSignIn(): boolean {
     const raw =
       runtime().GOOGLE_SIGN_IN ?? (import.meta.env.VITE_GOOGLE_SIGN_IN as string | undefined);
+    return raw?.trim().toLowerCase() === 'true';
+  },
+  /** Whether the sign-in screen offers Microsoft. Off unless said, never guessed. */
+  get microsoftSignIn(): boolean {
+    const raw =
+      runtime().MICROSOFT_SIGN_IN ??
+      (import.meta.env.VITE_MICROSOFT_SIGN_IN as string | undefined);
     return raw?.trim().toLowerCase() === 'true';
   },
 };
