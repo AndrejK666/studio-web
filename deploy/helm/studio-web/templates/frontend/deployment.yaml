@@ -71,6 +71,10 @@ spec:
             - name: STUDIO_MICROSOFT_SIGN_IN
               value: "true"
             {{- end }}
+            {{- if .Values.frontend.appleSignIn }}
+            - name: STUDIO_APPLE_SIGN_IN
+              value: {{ .Values.frontend.appleSignIn | quote }}
+            {{- end }}
             {{- if .Values.frontend.devOverlay }}
             - name: STUDIO_DEV_OVERLAY
               value: "true"

@@ -60,6 +60,11 @@ js_escape() {
     ''|false|0) ;;
     *) echo "  MICROSOFT_SIGN_IN: \"true\"," ;;
   esac
+  # Apple: "true" (the realm brokers `apple`) or "soon" (shown, switched off).
+  case "$(printf '%s' "${STUDIO_APPLE_SIGN_IN:-}" | tr 'A-Z' 'a-z')" in
+    true) echo "  APPLE_SIGN_IN: \"true\"," ;;
+    soon) echo "  APPLE_SIGN_IN: \"soon\"," ;;
+  esac
   echo "};"
 } > "$HTML_DIR/env.js"
 
