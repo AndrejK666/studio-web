@@ -72,17 +72,9 @@ spec:
             - name: STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL
               value: {{ $requiredBrowserUrl | quote }}
             {{- end }}
-            {{- if .Values.frontend.googleSignIn }}
-            - name: STUDIO_GOOGLE_SIGN_IN
-              value: "true"
-            {{- end }}
-            {{- if .Values.frontend.microsoftSignIn }}
-            - name: STUDIO_MICROSOFT_SIGN_IN
-              value: "true"
-            {{- end }}
-            {{- if .Values.frontend.appleSignIn }}
-            - name: STUDIO_APPLE_SIGN_IN
-              value: {{ .Values.frontend.appleSignIn | quote }}
+            {{- with .Values.frontend.signInProviders }}
+            - name: STUDIO_SIGN_IN_PROVIDERS
+              value: {{ join "," . | quote }}
             {{- end }}
             {{- if .Values.frontend.devOverlay }}
             - name: STUDIO_DEV_OVERLAY

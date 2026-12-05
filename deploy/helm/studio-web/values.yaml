@@ -593,15 +593,13 @@ frontend:
   # FrontX's developer panel (theme, language, API mocks) in this production
   # build (STUDIO_DEV_OVERLAY). Off: people using the portal never see it.
   devOverlay: false
-  # The sign-in screen offers Google (STUDIO_GOOGLE_SIGN_IN). Turn on where
-  # the realm brokers `google` (realm-studio.json; client secret in the vault
-  # as studio_google-client-secret, client id in the broker's config).
-  googleSignIn: false
-  # Microsoft likewise (STUDIO_MICROSOFT_SIGN_IN), where the realm brokers `microsoft`.
-  microsoftSignIn: false
-  # Apple (STUDIO_APPLE_SIGN_IN): "" hides it, "soon" shows it switched off
-  # (no Apple Developer membership yet), "true" where the realm brokers `apple`.
-  appleSignIn: ""
+  # The social brokers the sign-in screen offers beside GitHub
+  # (STUDIO_SIGN_IN_PROVIDERS): realm aliases from
+  # studio-frontend/src-app/app/auth/socialProviders.tsx (google, microsoft,
+  # linkedin, facebook, twitter, bitbucket, apple). List only brokers the
+  # realm has (keycloak/GITHUB_SSO.md); `alias:soon` shows one switched off,
+  # e.g. ["google", "microsoft", "apple:soon"].
+  signInProviders: []
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     # 100m, measured: nginx serving a static bundle peaks at 0.000 CPU over
