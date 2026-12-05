@@ -77,6 +77,13 @@
   grid-column: 3;
   grid-row: 1;
   padding-top: 52px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* The kicker keeps its own spacing above the first provider. */
+.auth-federated .auth-kicker {
+  margin-bottom: 2px;
 }
 
 .auth-tabs {
