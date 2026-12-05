@@ -8,7 +8,9 @@
 //! (`POST /studio-session/v1/sessions`) and every request through the IDE
 //! proxy (`/studio-session/v1/ide/{id}/…`) without that token is refused with
 //! 403 `DEVICE_NOT_TRUSTED`, so a session link copied into Chrome does not
-//! open the IDE.
+//! open the IDE. The one exception is the script of Theia's webview service
+//! worker, which Android WebView fetches without the app's User-Agent (see
+//! `proxy.rs`).
 //!
 //! **This is a demo-grade device check, not a security boundary.** A
 //! User-Agent is whatever the client says it is: any browser extension, curl
