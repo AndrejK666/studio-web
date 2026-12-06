@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import { Badge, useDataGrid, type DataGridLoadContext, type DataGridTableColumn } from '@gears-frontx/ui-kit';
-import { agoText, usePollWhileVisible } from '@constructor-studio/mfe-shared';
+import { agoText, usePollWhileVisible, useScreenLanguage } from '@constructor-studio/mfe-shared';
 import {
   GridClearFilters,
   GridEmpty,
@@ -40,9 +40,10 @@ const [CellsProvider, useCells] = createGridCells<SnapshotCells>('VendorSnapshot
 
 const WhenCell: React.FC<{ item: SnapshotRow }> = ({ item }) => {
   const { t } = useCells();
+  const language = useScreenLanguage();
   return (
-    <span title={new Date(item.created_at).toLocaleString()} data-snapshot={item.run_id}>
-      {t('ago', { ago: agoText(item.created_at) ?? item.created_at })}
+    <span title={new Date(item.created_at).toLocaleString(language)} data-snapshot={item.run_id}>
+      {t('ago', { ago: agoText(item.created_at, undefined, language) ?? item.created_at })}
     </span>
   );
 };

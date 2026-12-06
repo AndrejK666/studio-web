@@ -33,6 +33,9 @@ import './LoginScreen.css';
 
 const PRODUCT_MARK = '/constructor-symbol.svg';
 
+/** Stands for the accented words while the headline's first line is split around them. */
+const HEADLINE_ACCENT = '\u0000';
+
 export interface LoginScreenProps {
   sessionExpired?: boolean;
   initialError?: string;
@@ -67,7 +70,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
   const gitlabOffered = env.gitlabSignIn;
   const offered = env.signInProviders;
   const [error, setError] = useState<string | undefined>(
-    initialError ?? (sessionExpired ? 'Session expired — please sign in again.' : undefined)
+    initialError ?? (sessionExpired ? t('login_session_expired') : undefined)
   );
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<'sign-in' | 'create'>('sign-in');
@@ -119,7 +122,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
-        setError(res.status === 401 ? 'Invalid token' : `Sign-in failed: HTTP ${res.status}`);
+        setError(
+          res.status === 401 ? t('login_invalid_token') : t('login_failed_http', { status: res.status })
+        );
         return;
       }
       await auth?.login?.({ type: 'static-token', payload: { token } });
@@ -134,7 +139,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
     <button
       type="button"
       className="auth-provider"
-      title="GitHub (via Keycloak identity federation)"
+      title={t('login_github_title')}
       disabled={busy}
       onClick={github}
     >
@@ -192,6 +197,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
     </button>
   ) : null;
 
+  // The accent sits wherever the language puts it in the first line.
+  const [headlineBefore, headlineAfter = ''] = t('login_headline_line1', {
+    accent: HEADLINE_ACCENT,
+  }).split(HEADLINE_ACCENT);
+
   return (
     <div className="auth-shell">
       <div className="auth-column">
@@ -200,8 +210,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
           {env.productName}
         </p>
         <h1 className="auth-title">
-          Open-source <span className="auth-accent">AI fabric</span> <br />
-          for Software as a Service.
+          {headlineBefore}
+          <span className="auth-accent">{t('login_headline_accent')}</span>
+          {headlineAfter} <br />
+          {t('login_headline_line2')}
         </h1>
 
         <div className="auth-panel">
@@ -214,7 +226,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
                 className={tab === 'sign-in' ? 'active' : ''}
                 onClick={() => setTab('sign-in')}
               >
-                Sign in
+                {t('login_tab_sign_in')}
               </button>
               <button
                 type="button"
@@ -223,14 +235,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
                 className={tab === 'create' ? 'active' : ''}
                 onClick={() => setTab('create')}
               >
-                Create account
+                {t('login_tab_create')}
               </button>
             </div>
 
             {tab === 'sign-in' ? (
               <form className="auth-form" onSubmit={signIn}>
                 <label className="auth-field">
-                  <span>Work email</span>
+                  <span>{t('login_work_email')}</span>
                   <input
                     type="text"
                     autoComplete="username"
@@ -242,16 +254,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
                 </label>
                 <label className="auth-field">
                   <span className="auth-field-head">
-                    Password
+                    {t('login_password')}
                     <button type="button" className="auth-link" onClick={forgotPassword}>
-                      Forgot password?
+                      {t('login_forgot_password')}
                     </button>
                   </span>
                   <span className="auth-password">
                     <input
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
-                      placeholder="Enter your password"
+                      placeholder={t('login_password_placeholder')}
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -259,7 +271,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
                     <button
                       type="button"
                       className="auth-eye"
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-label={showPassword ? t('login_hide_password') : t('login_show_password')}
                       onClick={() => setShowPassword((v) => !v)}
                     >
                       <svg
@@ -281,7 +293,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
                   </span>
                 </label>
                 <button type="submit" className="auth-submit" disabled={busy}>
-                  {busy ? 'Signing in…' : 'Sign in'}
+                  {busy ? t('login_signing_in') : t('login_sign_in')}
                 </button>
               </form>
             ) : (
@@ -290,8 +302,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
               // lets it in. Saying so beats a form that ends in a refusal.
               <div className="auth-form">
                 <p className="auth-copy">
-                  Your Studio account is created the first time you sign in with GitHub. An
-                  organization owner then invites you to its workspaces.
+                  {t('login_create_copy')}
                 </p>
                 {githubButton}
                 {socialButtons}
@@ -308,15 +319,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
 
             {import.meta.env.DEV && (
               <details className="auth-dev">
-                <summary>Developer sign-in (static token)</summary>
+                <summary>{t('login_dev_summary')}</summary>
                 <form onSubmit={(e) => void devSignIn(e)}>
                   <input
                     value={devToken}
                     onChange={(e) => setDevToken(e.target.value)}
-                    placeholder="static token"
+                    placeholder={t('login_dev_placeholder')}
                   />
                   <button type="submit" className="auth-provider" disabled={busy} style={{ width: 'auto' }}>
-                    Sign in
+                    {t('login_sign_in')}
                   </button>
                 </form>
               </details>
@@ -324,7 +335,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
           </div>
 
           <div className="auth-federated">
-            <p className="auth-kicker">Or continue with</p>
+            <p className="auth-kicker">{t('login_or_continue')}</p>
             {githubButton}
             {socialButtons}
             {gitlabButton}
