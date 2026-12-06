@@ -23,6 +23,7 @@ vi.mock('@/app/layout/KitSlot', () => ({ KitSlot: () => null }));
 vi.mock('@/app/layout/UnresolvedScreen', () => ({ UnresolvedScreen: () => null }));
 vi.mock('@/app/layout/KitAbsentScreen', () => ({ KitAbsentScreen: () => null }));
 
+vi.mock('@/app/i18n/shellTranslations', () => import('@frontx-test-utils/shellText'));
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<Record<string, never>>()),
   useFrontX: () => mockUseFrontX(),

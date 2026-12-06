@@ -15,6 +15,7 @@ import {
   overviewSideClasses as side,
   useOrganization,
   type ProjectSource,
+  useScreenLanguage,
 } from '@constructor-studio/mfe-shared';
 import { ArtifactIngestApiService } from '../../../../api/ArtifactIngestApiService';
 import type { ProjectTypeKit } from '../../../../api/ProjectStatusApiService';
@@ -99,6 +100,7 @@ export function ProjectRepositories({
   /** Null where this portal has no Sources tab for the project. */
   onOpenSources: (() => void) | null;
 }) {
+  const language = useScreenLanguage();
   const nodesParams = useMemo(() => repositoryNodesParams(projectId, orgId), [projectId, orgId]);
   const nodes = useApiQuery(apiRegistry.getService(ArtifactIngestApiService).nodes(nodesParams));
   const read = nodes.data?.nodes ?? [];
@@ -114,7 +116,7 @@ export function ProjectRepositories({
         <ul className={side.list}>
           {sources.map((source) => {
             const node = repoNodeOf(read, source, null);
-            const ago = agoText(node?.value.synced_at);
+            const ago = agoText(node?.value.synced_at, undefined, language);
             return (
               <li key={`${source.connection_id}/${source.full_path}`} className={side.row} data-repo={source.full_path}>
                 <span className={side.name} title={source.full_path}>

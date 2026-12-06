@@ -158,8 +158,13 @@ describe('UserMenu', () => {
     window.localStorage.removeItem('studio.ui-preferences.v1');
     render(<UserMenu />);
     openMenu();
-    const english = await screen.findByText('English');
-    expect(english.closest('[role="menuitemradio"]')?.getAttribute('aria-checked')).toBe('true');
+    const languages = document.querySelector('[data-language-menu]') as HTMLElement;
+    expect(languages.textContent).toContain('English');
+    fireEvent.click(languages);
+    await screen.findByText('العربية');
+    const english = document.querySelector('[data-language-choice="en"]');
+    expect(english?.getAttribute('aria-checked')).toBe('true');
+    expect(document.querySelector('[data-language-choice="ar"] [dir]')?.getAttribute('dir')).toBe('rtl');
     fireEvent.click(await screen.findByText('Русский'));
     expect(mockSetLanguage).toHaveBeenCalledWith('ru');
     expect(JSON.parse(window.localStorage.getItem('studio.ui-preferences.v1') ?? '{}')).toMatchObject({ 'app.language': 'ru' });

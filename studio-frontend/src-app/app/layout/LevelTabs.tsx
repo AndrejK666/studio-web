@@ -14,6 +14,7 @@ import { RotateCcw, Star } from 'lucide-react';
 import { placementOf } from '@/app/mfe/screenLevels';
 import { EditorActions, useEditorShown } from '@/app/mfe/EditorActions';
 import { useShellText } from '@/app/i18n/shellTranslations';
+import { useScreenLabel } from '@/app/i18n/screenLabel';
 import { moveTo } from '@/app/preferences/tab-order';
 import { cn } from '@/app/lib/utils';
 import { SHELL_SLOTS } from '@/app/mfe/slots';
@@ -40,6 +41,7 @@ export const LevelTabActions: React.FC<{
   compact?: boolean;
 }> = ({ model, Item, reorder = true, compact = false }) => {
   const t = useShellText();
+  const screenLabel = useScreenLabel();
   const { pin, pinned, togglePin, saveHidden, all, hidden, setPreview } = model;
   const named = (label: string) => (compact ? <span className="sr-only">{label}</span> : label);
   return (
@@ -79,7 +81,7 @@ export const LevelTabActions: React.FC<{
       {saveHidden && (
         <Item>
           <LevelTabsEditor
-            tabs={all.map((ext) => ({ id: modelNameOf(ext), label: ext.presentation?.label ?? modelNameOf(ext) }))}
+            tabs={all.map((ext) => ({ id: modelNameOf(ext), label: screenLabel(ext.presentation?.label) || modelNameOf(ext) }))}
             hidden={hidden}
             onSave={saveHidden}
             onPreview={setPreview}
@@ -99,6 +101,7 @@ LevelTabActions.displayName = 'LevelTabActions';
 
 export const LevelTabs: React.FC = () => {
   const t = useShellText();
+  const screenLabel = useScreenLabel();
   const level = useScreenLevel();
   const model = useLevelTabs(level);
   const editor = useEditorShown();
@@ -201,7 +204,7 @@ export const LevelTabs: React.FC = () => {
                 )}
               >
                 <ManifestIcon {...screenIcon(ext, kitIcons)} className={styles.glyph} />
-                {ext.presentation?.label}
+                {screenLabel(ext.presentation?.label)}
                 {ext.presentation?.experimental && (
                   <span className={styles.exp} title={t('level_tab_experimental')}>
                     EXP

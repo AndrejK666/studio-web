@@ -18,6 +18,7 @@ import {
 import { Check, ChevronDown, LayoutGrid, Server, Shield } from 'lucide-react';
 import { env } from '@/app/config/env';
 import { useShellText } from '@/app/i18n/shellTranslations';
+import { useScreenLabel } from '@/app/i18n/screenLabel';
 import { useMountedExtensions } from '@/app/mfe/domainOccupancy';
 import { placementOf, resolveLevelMenu, type StudioScreenExtension } from '@/app/mfe/screenLevels';
 import { ManifestIcon } from './ManifestIcon';
@@ -44,6 +45,7 @@ export interface ProductMenuProps {
 
 export const ProductMenu: React.FC<ProductMenuProps> = ({ trigger = 'wordmark' }) => {
   const t = useShellText();
+  const screenLabel = useScreenLabel();
   const screens = useDomainExtensions(FRONTX_SCREEN_DOMAIN) as StudioScreenExtension[];
   const installed = useInstalledKits();
   const mounted = useMountedExtensions(FRONTX_SCREEN_DOMAIN)[0] as StudioScreenExtension | undefined;
@@ -94,7 +96,7 @@ export const ProductMenu: React.FC<ProductMenuProps> = ({ trigger = 'wordmark' }
               onClick={() => eventBus.emit('app/context/screen/requested', { extensionId: screen.id })}
             >
               <ManifestIcon declared={screen.presentation.icon} />
-              {screen.presentation.label}
+              {screenLabel(screen.presentation.label)}
               {mounted?.id === screen.id && <Check className="ml-auto" aria-hidden="true" />}
             </DropdownMenuItem>
           );

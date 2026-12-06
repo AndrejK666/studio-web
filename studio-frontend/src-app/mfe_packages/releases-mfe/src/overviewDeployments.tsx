@@ -22,6 +22,7 @@ import {
   STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
   StudioMfeLifecycle,
   useStudioEventRefresh,
+  useScreenLanguage,
 } from '@constructor-studio/mfe-shared';
 import kitTheme from '@gears-frontx/ui-kit/theme.css?inline';
 import { ReleasesApiService } from './api/ReleasesApiService';
@@ -38,6 +39,7 @@ const TONE_BADGE = { ok: 'success', warn: 'warning', bad: 'danger', idle: 'secon
 export function OverviewDeployments({ projectId }: { projectId: string }) {
   const bridge = useMfeBridge();
   const { t, loading } = useReleasesTranslations();
+  const language = useScreenLanguage();
   const read = useApiQuery(
     apiRegistry.getService(ReleasesApiService).projectPath({ projectId, include: 'targets,deployments' }),
     { staleTime: DEPLOYS_FRESH_MS }
@@ -56,7 +58,7 @@ export function OverviewDeployments({ projectId }: { projectId: string }) {
       ) : (
         <ul className={side.list}>
           {rows.map((row) => {
-            const ago = agoText(row.at);
+            const ago = agoText(row.at, undefined, language);
             const state = row.uninstalled && row.state === 'succeeded' ? 'uninstalled' : row.state;
             return (
               <li key={row.environmentId} className={side.row} data-environment={row.name}>
