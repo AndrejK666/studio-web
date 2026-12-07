@@ -139,43 +139,33 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-4);
 }
 
+/* The preview: one line of chips, each with the id an object carries. */
 .preview {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
   border: var(--border-width) dashed var(--border-strong);
   border-radius: var(--radius-lg);
   background-color: var(--muted);
 }
 
-.previewTitle,
-.sectionTitle {
-  margin: 0;
+.previewTitle {
   color: var(--muted-foreground);
   font-size: var(--text-meta-size);
   line-height: var(--text-meta-line-height);
   font-weight: var(--text-label-weight);
-  letter-spacing: var(--text-label-tracking);
 }
 
-.previewList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.previewRow {
-  display: flex;
-  flex-wrap: wrap;
+.previewItem {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .previewId,
@@ -188,30 +178,51 @@
   font-size: var(--text-mono-size);
 }
 
-.section {
+/* Numbered steps: 1 Meaning, 2 Values (a choice), then Appearance and Rules. */
+.step {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  padding-block-start: var(--space-5);
+  gap: var(--space-3);
+  padding-block-start: var(--space-4);
   border-block-start: var(--border-width) solid var(--border);
+}
+
+.stepTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+  font-weight: var(--text-label-weight);
+}
+
+.stepNumber {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  border-radius: var(--radius-full);
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  font-size: var(--text-micro-size);
+  line-height: 1;
 }
 
 .twoColumns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: var(--space-4);
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
   min-width: 0;
-}
-
-.locked {
-  background-color: var(--muted);
-  color: var(--muted-foreground);
 }
 
 .keyRow {
@@ -220,10 +231,19 @@
   gap: var(--space-1);
 }
 
-.hintRow {
+.locked {
+  background-color: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.hint {
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line-height);
 }
 
 .fieldError {
@@ -233,30 +253,23 @@
   line-height: var(--text-label-line-height);
 }
 
-/* Radio cards: the kind, and who sets it. */
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: var(--space-3);
+.description {
+  min-height: 0;
+  resize: vertical;
 }
 
-.card {
+/* A row of radios: the kind, and who sets it. */
+.choiceRow {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-lg);
+  flex-flow: row wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   cursor: pointer;
-}
-
-.card:hover {
-  border-color: var(--border-strong);
-}
-
-.card[data-checked] {
-  border-color: var(--primary);
-  box-shadow: inset 0 0 0 var(--border-width) var(--primary);
 }
 
 .cardText {
@@ -265,14 +278,30 @@
   gap: var(--space-1);
 }
 
-.cardTitle {
-  font-weight: var(--text-label-weight);
-}
-
 .cardAbout {
   color: var(--muted-foreground);
   font-size: var(--text-label-size);
   line-height: var(--text-label-line-height);
+}
+
+/* Appearance: colour and icon on one row. */
+.lookRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3) var(--space-6);
+}
+
+.chevron {
+  color: var(--muted-foreground);
+}
+
+.pickPopover {
+  max-width: min(22rem, calc(100vw - var(--space-8)));
+}
+
+.iconButtonText {
+  color: var(--muted-foreground);
 }
 
 /* Colour swatches, one per token. */
@@ -295,6 +324,13 @@
 .swatchSmall {
   width: var(--space-5);
   height: var(--space-5);
+}
+
+/* A value's colour as its picker button shows it. */
+.swatchDot {
+  display: inline-block;
+  width: var(--space-4);
+  height: var(--space-4);
 }
 
 .swatch[aria-checked='true'] {
@@ -397,8 +433,8 @@
 .typeChips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-  max-height: 10rem;
+  gap: var(--space-1);
+  max-height: 8rem;
   overflow-y: auto;
   padding: var(--space-1);
 }
@@ -443,16 +479,16 @@
 
 .valueRow {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-lg);
 }
 
-.valueRow > :last-child {
-  grid-column: 1 / -1;
+.valuesFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3) var(--space-6);
 }
 
 .valueActions {

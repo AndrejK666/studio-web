@@ -5,7 +5,7 @@
  */
 
 import React, { useId, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Lock, Plus, RotateCcw, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, Lock, Plus, RotateCcw, X } from 'lucide-react';
 import {
   Button,
   Dialog,
@@ -16,6 +16,9 @@ import {
   FieldDescription,
   FieldLabel,
   Input,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   RadioGroup,
   RadioGroupItem,
   Switch,
@@ -94,10 +97,7 @@ export function LabelEditorDialog({
         >
           <Preview t={t} draft={draft} namespace={namespace} />
 
-          <section className={styles.section} aria-labelledby={`${ids.name}-meaning`}>
-            <h3 id={`${ids.name}-meaning`} className={styles.sectionTitle}>
-              {t('section_meaning')}
-            </h3>
+          <Step n={1} title={t('section_meaning')}>
             <div className={styles.twoColumns}>
               <div className={styles.field}>
                 <FieldLabel htmlFor={ids.name}>{t('field_name')}</FieldLabel>
@@ -140,10 +140,10 @@ export function LabelEditorDialog({
                     {keyIssues.map((p) => t(p.key, p.params)).join(' ')}
                   </p>
                 ) : (
-                  <FieldDescription id={`${ids.key}-hint`} className={styles.hintRow}>
+                  <p id={`${ids.key}-hint`} className={styles.hint}>
                     {!isNew && <Lock aria-hidden="true" size={12} />}
                     {isNew ? (keyTyped ? t('field_key_hint') : t('field_key_auto')) : t('field_key_locked')}
-                  </FieldDescription>
+                  </p>
                 )}
               </div>
             </div>
@@ -152,88 +152,75 @@ export function LabelEditorDialog({
               <Textarea
                 id={ids.description}
                 value={draft.description}
-                rows={2}
+                rows={1}
+                className={styles.description}
                 onChange={(e) => set({ description: e.target.value })}
               />
             </div>
-            <div className={styles.field}>
-              <FieldLabel>{t('field_kind')}</FieldLabel>
-              <ChoiceCards
-                label={t('field_kind')}
-                value={draft.kind}
-                onChange={(kind) => set({ kind: kind === 'enum' ? 'enum' : 'flag' })}
-                options={[
-                  { value: 'flag', title: t('kind_flag'), about: t('kind_flag_about') },
-                  { value: 'enum', title: t('kind_enum_option'), about: t('kind_enum_about') },
-                ]}
-                data-label-kind
-              />
-            </div>
-          </section>
+            <ChoiceRow
+              label={t('field_kind')}
+              value={draft.kind}
+              onChange={(kind) => set({ kind: kind === 'enum' ? 'enum' : 'flag' })}
+              options={[
+                { value: 'flag', title: t('kind_flag'), about: t('kind_flag_about') },
+                { value: 'enum', title: t('kind_enum_option'), about: t('kind_enum_about') },
+              ]}
+              data-label-kind
+            />
+          </Step>
 
           {draft.kind === 'enum' && (
-            <ValuesSection
-              t={t}
-              draft={draft}
-              setDraft={setDraft}
-              problems={valueIssues}
-            />
+            <ValuesSection t={t} container={container} draft={draft} setDraft={setDraft} problems={valueIssues} />
           )}
 
-          <section className={styles.section} aria-labelledby={`${ids.name}-look`}>
-            <h3 id={`${ids.name}-look`} className={styles.sectionTitle}>
-              {t('section_appearance')}
-            </h3>
-            <div className={styles.field}>
-              <FieldLabel>{t('field_color')}</FieldLabel>
-              <Swatches
-                t={t}
-                label={t('field_color')}
-                value={draft.color}
-                noneText={t('color_none')}
-                onChange={(color) => set({ color })}
-                data-label-color
-              />
+          <Step n={draft.kind === 'enum' ? 3 : 2} title={t('section_appearance')}>
+            <div className={styles.lookRow}>
+              <div className={styles.field}>
+                <FieldLabel id={`${ids.name}-colour`}>{t('field_color')}</FieldLabel>
+                <Swatches
+                  t={t}
+                  label={t('field_color')}
+                  value={draft.color}
+                  noneText={t('color_none')}
+                  onChange={(color) => set({ color })}
+                  data-label-color
+                />
+              </div>
+              <div className={styles.field}>
+                <FieldLabel>{t('field_icon')}</FieldLabel>
+                <IconPicker t={t} container={container} value={draft.icon} onChange={(icon) => set({ icon })} />
+              </div>
             </div>
-            <div className={styles.field}>
-              <FieldLabel>{t('field_icon')}</FieldLabel>
-              <IconGrid t={t} value={draft.icon} onChange={(icon) => set({ icon })} />
-            </div>
-          </section>
+          </Step>
 
-          <section className={styles.section} aria-labelledby={`${ids.name}-rules`}>
-            <h3 id={`${ids.name}-rules`} className={styles.sectionTitle}>
-              {t('section_rules')}
-            </h3>
-            <AppliesTo t={t} orgId={orgId} value={draft.appliesTo} onChange={(appliesTo) => set({ appliesTo })} />
-            <div className={styles.field}>
-              <FieldLabel>{t('field_assign')}</FieldLabel>
-              <ChoiceCards
-                label={t('field_assign')}
-                value={draft.assign}
-                onChange={(assign) => set({ assign: assign === 'privilege' ? 'privilege' : 'members' })}
-                options={[
-                  { value: 'members', title: t('assign_option_members'), about: t('assign_members_about') },
-                  { value: 'privilege', title: t('assign_option_privilege'), about: t('assign_privilege_about') },
-                ]}
-                data-label-assign
-              />
-              {draft.assign === 'privilege' && (
-                <div className={styles.field}>
-                  <FieldLabel htmlFor={ids.privilege}>{t('field_privilege')}</FieldLabel>
+          <Step n={draft.kind === 'enum' ? 4 : 3} title={t('section_rules')}>
+            <div className={styles.twoColumns}>
+              <AppliesTo t={t} orgId={orgId} value={draft.appliesTo} onChange={(appliesTo) => set({ appliesTo })} />
+              <div className={styles.field}>
+                <ChoiceRow
+                  label={t('field_assign')}
+                  value={draft.assign}
+                  onChange={(assign) => set({ assign: assign === 'privilege' ? 'privilege' : 'members' })}
+                  options={[
+                    { value: 'members', title: t('assign_option_members_short'), about: t('assign_members_about') },
+                    { value: 'privilege', title: t('assign_option_privilege_short'), about: t('assign_privilege_about') },
+                  ]}
+                  data-label-assign
+                />
+                {draft.assign === 'privilege' && (
                   <Input
                     id={ids.privilege}
                     className={styles.mono}
                     value={draft.privilege}
+                    aria-label={t('field_privilege')}
                     placeholder="compliance.label"
                     onChange={(e) => set({ privilege: e.target.value })}
                     data-label-privilege
                   />
-                  <FieldDescription>{t('field_privilege_hint')}</FieldDescription>
-                </div>
-              )}
+                )}
+              </div>
             </div>
-          </section>
+          </Step>
 
           {error && (
             <p role="alert" className={styles.error}>
@@ -266,7 +253,23 @@ export function LabelEditorDialog({
   );
 }
 
-/** The chips the draft will draw, as LabelChips draws them, each with the id objects will carry. */
+/** One numbered step of the form: a circled number and a heading, then its fields. */
+function Step({ n, title, children, ...rest }: { n: number; title: string; children: React.ReactNode } & Record<`data-${string}`, unknown>) {
+  const id = useId();
+  return (
+    <section className={styles.step} aria-labelledby={id} {...rest}>
+      <h3 id={id} className={styles.stepTitle}>
+        <span className={styles.stepNumber} aria-hidden="true">
+          {n}
+        </span>
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+/** The chips the draft will draw, as LabelChips draws them, each with the id objects will carry: one line. */
 function Preview({ t, draft, namespace }: { t: Text; draft: LabelDraft; namespace: LabelNamespace }) {
   const key = draftKey(draft) || '…';
   const name = draft.name.trim() || t('preview_name');
@@ -284,25 +287,23 @@ function Preview({ t, draft, namespace }: { t: Text; draft: LabelDraft; namespac
     <div className={styles.preview} aria-label={t('section_preview')} role="group" data-label-preview>
       <span className={styles.previewTitle}>{t('section_preview')}</span>
       {rows.length === 0 ? (
-        <p className={styles.muted}>{t('preview_no_values')}</p>
+        <span className={styles.muted}>{t('preview_no_values')}</span>
       ) : (
-        <ul className={styles.previewList}>
-          {rows.map((row, i) => (
-            <li key={`${row.id}:${i}`} className={styles.previewRow}>
-              <LabelBadge chip={{ ...row, description, icon }} />
-              <code className={styles.previewId} dir="ltr" data-label-preview-id>
-                {row.id}
-              </code>
-            </li>
-          ))}
-        </ul>
+        rows.map((row, i) => (
+          <span key={`${row.id}:${i}`} className={styles.previewItem}>
+            <LabelBadge chip={{ ...row, description, icon }} />
+            <code className={styles.previewId} dir="ltr" data-label-preview-id>
+              {row.id}
+            </code>
+          </span>
+        ))
       )}
     </div>
   );
 }
 
-/** Two or more options as cards with a title and a line of explanation; one is chosen. */
-function ChoiceCards<V extends string>({
+/** A labelled row of radios, the chosen one's explanation in one muted line under it. */
+function ChoiceRow<V extends string>({
   label,
   value,
   onChange,
@@ -315,28 +316,31 @@ function ChoiceCards<V extends string>({
   options: { value: V; title: string; about: string }[];
 } & Record<`data-${string}`, unknown>) {
   const base = useId();
+  const about = options.find((o) => o.value === value)?.about;
   return (
-    <RadioGroup
-      aria-label={label}
-      value={value}
-      onValueChange={(v) => onChange(v as V)}
-      className={styles.cards}
-      {...rest}
-    >
-      {options.map((o) => (
-        <label key={o.value} className={styles.card} data-checked={o.value === value || undefined}>
-          <RadioGroupItem value={o.value} aria-labelledby={`${base}-${o.value}`} aria-describedby={`${base}-${o.value}-about`} />
-          <span className={styles.cardText}>
-            <span id={`${base}-${o.value}`} className={styles.cardTitle}>
-              {o.title}
-            </span>
-            <span id={`${base}-${o.value}-about`} className={styles.cardAbout}>
-              {o.about}
-            </span>
-          </span>
-        </label>
-      ))}
-    </RadioGroup>
+    <div className={styles.field}>
+      <FieldLabel id={`${base}-label`}>{label}</FieldLabel>
+      <RadioGroup
+        aria-labelledby={`${base}-label`}
+        aria-describedby={`${base}-about`}
+        value={value}
+        onValueChange={(v) => onChange(v as V)}
+        className={styles.choiceRow}
+        {...rest}
+      >
+        {options.map((o) => (
+          <label key={o.value} className={styles.choice}>
+            <RadioGroupItem value={o.value} aria-labelledby={`${base}-${o.value}`} />
+            <span id={`${base}-${o.value}`}>{o.title}</span>
+          </label>
+        ))}
+      </RadioGroup>
+      {about && (
+        <p id={`${base}-about`} className={styles.hint}>
+          {about}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -399,43 +403,102 @@ function Swatches({
   );
 }
 
-/** The drawable icons as a grid, and none. */
-function IconGrid({ t, value, onChange }: { t: Text; value: string; onChange: (icon: string) => void }) {
+/** A small button that opens a popover to choose in; the choice closes it. */
+function PopoverPick({
+  label,
+  container,
+  trigger,
+  children,
+  ...rest
+}: {
+  label: string;
+  container?: PopoverContentProps['container'];
+  trigger: React.ReactNode;
+  children: (close: () => void) => React.ReactNode;
+} & Record<`data-${string}`, unknown>) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={(props) => (
+          <Button {...props} type="button" size="sm" variant="outline" aria-label={label} title={label} {...rest} />
+        )}
+      >
+        {trigger}
+        <ChevronDown aria-hidden="true" size={14} className={styles.chevron} />
+      </PopoverTrigger>
+      <PopoverContent container={container} align="start" className={styles.pickPopover}>
+        {open && children(() => setOpen(false))}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** The drawable icons in a popover grid, and none; the button shows the chosen one. */
+function IconPicker({
+  t,
+  container,
+  value,
+  onChange,
+}: {
+  t: Text;
+  container?: PopoverContentProps['container'];
+  value: string;
+  onChange: (icon: string) => void;
+}) {
   const current = value.trim();
   const foreign = current && !isDrawnLabelIcon(current) ? current : null;
   const options = ['', ...LABEL_ICONS, ...(foreign ? [foreign] : [])];
+  const nameOf = (icon: string) => (icon === '' ? t('field_icon_none') : icon.slice('lucide:'.length));
   return (
-    <>
-      <div role="radiogroup" aria-label={t('field_icon')} className={styles.iconGrid} onKeyDown={onRadioKeys} data-label-icons>
-        {options.map((icon) => {
-          const checked = icon === current;
-          const name = icon === '' ? t('field_icon_none') : icon.slice('lucide:'.length);
-          return (
-            <button
-              key={icon || 'none'}
-              type="button"
-              role="radio"
-              aria-checked={checked}
-              aria-label={name}
-              title={name}
-              tabIndex={checked ? 0 : -1}
-              className={styles.iconCell}
-              data-label-icon-option={icon || 'none'}
-              onClick={() => onChange(icon)}
-            >
-              {icon === '' ? (
-                <X aria-hidden="true" size={14} className={styles.iconNone} />
-              ) : isDrawnLabelIcon(icon) ? (
-                <LabelIcon icon={icon} size={16} />
-              ) : (
-                <span className={styles.iconForeign}>?</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-      {foreign && <FieldDescription>{t('field_icon_foreign', { icon: foreign })}</FieldDescription>}
-    </>
+    <PopoverPick
+      label={t('icon_open', { icon: nameOf(current) })}
+      container={container}
+      trigger={
+        isDrawnLabelIcon(current) ? (
+          <LabelIcon icon={current} size={16} />
+        ) : (
+          <span className={styles.iconButtonText}>{current ? foreign : t('field_icon_none')}</span>
+        )
+      }
+      data-label-icon-open
+    >
+      {(close) => (
+        <>
+          <div role="radiogroup" aria-label={t('field_icon')} className={styles.iconGrid} onKeyDown={onRadioKeys} data-label-icons>
+            {options.map((icon) => {
+              const checked = icon === current;
+              return (
+                <button
+                  key={icon || 'none'}
+                  type="button"
+                  role="radio"
+                  aria-checked={checked}
+                  aria-label={nameOf(icon)}
+                  title={nameOf(icon)}
+                  tabIndex={checked ? 0 : -1}
+                  className={styles.iconCell}
+                  data-label-icon-option={icon || 'none'}
+                  onClick={() => {
+                    onChange(icon);
+                    close();
+                  }}
+                >
+                  {icon === '' ? (
+                    <X aria-hidden="true" size={14} className={styles.iconNone} />
+                  ) : isDrawnLabelIcon(icon) ? (
+                    <LabelIcon icon={icon} size={16} />
+                  ) : (
+                    <span className={styles.iconForeign}>?</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          {foreign && <p className={styles.hint}>{t('field_icon_foreign', { icon: foreign })}</p>}
+        </>
+      )}
+    </PopoverPick>
   );
 }
 
@@ -516,16 +579,17 @@ function AppliesTo({
 /** A choice's values: each its name, key and colour, in order; and whether an object holds one or many. */
 function ValuesSection({
   t,
+  container,
   draft,
   setDraft,
   problems,
 }: {
   t: Text;
+  container?: PopoverContentProps['container'];
   draft: LabelDraft;
   setDraft: React.Dispatch<React.SetStateAction<LabelDraft>>;
   problems: { key: string; params?: Record<string, string> }[];
 }) {
-  const headingId = useId();
   const exclusiveId = useId();
   const setValue = (i: number, patch: Partial<LabelDraftValue>) =>
     setDraft((d) => ({ ...d, values: d.values.map((v, j) => (j === i ? { ...v, ...patch } : v)) }));
@@ -538,10 +602,7 @@ function ValuesSection({
       return { ...d, values };
     });
   return (
-    <section className={styles.section} aria-labelledby={headingId} data-label-values>
-      <h3 id={headingId} className={styles.sectionTitle}>
-        {t('section_values')}
-      </h3>
+    <Step n={2} title={t('section_values')} data-label-values>
       {draft.values.length > 0 && (
         <ol className={styles.values}>
           {draft.values.map((v, i) => {
@@ -569,6 +630,26 @@ function ValuesSection({
                   onChange={(e) => setValue(i, { value: e.target.value })}
                   data-label-value-key
                 />
+                <PopoverPick
+                  label={t('value_color', { value: shown })}
+                  container={container}
+                  trigger={<span className={`${styles.swatch} ${styles.swatchDot}`} data-tone={v.color || 'none'} />}
+                  data-label-value-color
+                >
+                  {(close) => (
+                    <Swatches
+                      t={t}
+                      small
+                      label={t('value_color', { value: shown })}
+                      value={v.color}
+                      noneText={t('color_inherit')}
+                      onChange={(color) => {
+                        setValue(i, { color });
+                        close();
+                      }}
+                    />
+                  )}
+                </PopoverPick>
                 <span className={styles.valueActions}>
                   <Button
                     type="button"
@@ -600,14 +681,6 @@ function ValuesSection({
                     icon={<X aria-hidden="true" />}
                   />
                 </span>
-                <Swatches
-                  t={t}
-                  small
-                  label={t('value_color', { value: shown })}
-                  value={v.color}
-                  noneText={t('color_inherit')}
-                  onChange={(color) => setValue(i, { color })}
-                />
               </li>
             );
           })}
@@ -616,7 +689,7 @@ function ValuesSection({
       {problems.length > 0 && (
         <p className={styles.fieldError}>{problems.map((p) => t(p.key, p.params)).join(' ')}</p>
       )}
-      <div>
+      <div className={styles.valuesFoot}>
         <Button
           type="button"
           size="sm"
@@ -627,8 +700,7 @@ function ValuesSection({
         >
           {t('value_add')}
         </Button>
-      </div>
-      <label className={styles.switchRow}>
+        <label className={styles.switchRow}>
         <Switch
           checked={draft.exclusive}
           aria-labelledby={exclusiveId}
@@ -642,7 +714,8 @@ function ValuesSection({
             {t('field_exclusive_about')}
           </span>
         </span>
-      </label>
-    </section>
+        </label>
+      </div>
+    </Step>
   );
 }
