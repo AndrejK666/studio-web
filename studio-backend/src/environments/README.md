@@ -79,6 +79,15 @@ of studio-user through `OrgAuthority`.
   `insecure-skip-tls-verify`, and a kubeconfig for another server than the
   connection's address. An environment refuses a personal connection: the run
   acts as the service, which cannot read one.
+- A `virtuozzo` environment (ADR-0083) runs products in Virtuozzo Application
+  Management through a `virtuozzo` connection, whose driver and plugin gear
+  (`virtuozzo-connector-plugin`) are the `virtuozzo-am` kit's, in
+  `virtuozzo/` (the API client, the JPS manifest from a rendered chart, the
+  driver). Its target names a V/AM region, environment group and name
+  prefix; it needs the organization's registry and takes no shared database.
+  Adding or changing one asks for the kit. Phase 1: a deploy, build, preview,
+  status or log of one is refused (`ENVIRONMENT_VIRTUOZZO_NOT_YET`), never
+  run as if it were a cluster.
 - A project's namespace (`<slug>-<environment>` by default, the slug made
   once from its name and kept) is recorded at the first build or deploy that
   made or found it, and read from the record by every later one

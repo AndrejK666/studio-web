@@ -398,6 +398,7 @@ fail to compile: `github-connector-plugin`, `gitlab-connector-plugin`,
 `slack-webhook-connector-plugin`, `zulip-connector-plugin`,
 `zulip-webhook-connector-plugin`, `discord-connector-plugin`,
 `discord-webhook-connector-plugin`, `kubernetes-connector-plugin`,
+`virtuozzo-connector-plugin` (ADR-0083, the `virtuozzo-am` kit's),
 `gear-repository-connector-plugin`, `registry-connector-plugin`,
 `research-connector-plugin`, `assembly-service-connector-plugin` (the service
 an organization kit's assembly strategy runs on: its address and secret, one

@@ -32,6 +32,7 @@ const KIT_GEARS: &[(&str, &str)] = &[
     ("studio-vendor-code", "vendor-code"),
     ("studio-environments", "delivery"),
     ("kubernetes-connector-plugin", "delivery"),
+    ("virtuozzo-connector-plugin", "virtuozzo-am"),
     ("studio-product", "project-product"),
     ("studio-components-catalog", "components"),
     ("studio-reports", "org-reports"),

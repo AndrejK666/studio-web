@@ -324,6 +324,33 @@ pub struct EnvironmentService {
     records: std::sync::OnceLock<Arc<Records>>,
 }
 
+/// Why `what` cannot happen in a Virtuozzo Application Management
+/// environment yet: ADR-0083 phase 1 adds the environment and its
+/// connection, phase 2 the deploy.
+fn virtuozzo_not_yet(env: &Environment, what: &str) -> Refusal {
+    Refusal::Precondition(
+        "ENVIRONMENT_VIRTUOZZO_NOT_YET",
+        format!(
+            "'{}' is a Virtuozzo Application Management environment: {what} there is not built \
+             yet (ADR-0083 phase 2)",
+            env.name
+        ),
+    )
+}
+
+/// Refused unless `env` is a Kubernetes cluster: what reads a cluster's
+/// namespaces, pods or rights never reads another kind's connection as one.
+fn not_a_cluster(env: &Environment) -> Result<()> {
+    match env.kind {
+        EnvironmentKind::Kubernetes => Ok(()),
+        EnvironmentKind::Virtuozzo => Err(virtuozzo_not_yet(env, "reading what runs")),
+        EnvironmentKind::Research => Err(Refusal::Precondition(
+            "ENVIRONMENT_NOT_A_CLUSTER",
+            format!("'{}' is not a Kubernetes environment", env.name),
+        )),
+    }
+}
+
 /// A build or deploy that names no description, of a project whose product
 /// was never saved: there is nothing to say which `product.gdl` it means.
 /// The saved product description could not be read: the store's answer, not
@@ -679,6 +706,40 @@ impl EnvironmentService {
         Ok(())
     }
 
+    /// A `virtuozzo` environment runs through a `virtuozzo` connection the
+    /// organization (or, for a project's own environment, the project)
+    /// holds, never a personal one: a deploy runs as the service (ADR-0083
+    /// §1), as a cluster's does.
+    async fn check_virtuozzo_connection(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        from: Uuid,
+        id: Uuid,
+    ) -> Result<()> {
+        let am = self.store.am().as_ref();
+        let (at, c) = connectors::connection_by_id(am, ctx, from, id)
+            .await
+            .ok_or_else(|| Refusal::Invalid(format!("there is no connection {id} here")))?;
+        if c.provider != super::virtuozzo::PROVIDER {
+            return Err(Refusal::Invalid(format!(
+                "connection '{}' is {}, not Virtuozzo Application Management",
+                c.label, c.provider
+            )));
+        }
+        if c.scope == "personal" {
+            return Err(Refusal::Invalid(format!(
+                "connection '{}' is personal: a deploy runs as the service, so connect Virtuozzo \
+                 Application Management for the organization",
+                c.label
+            )));
+        }
+        let holder = connectors::holder_of_row(&c, at);
+        connectors::check_owned(am, ctx, org, org, Some(holder))
+            .await
+            .map_err(|e| Refusal::Invalid(format!("{e}")))
+    }
+
     /// The cluster a project's own environment runs on (ADR-0054 §2): one the
     /// project holds and shares with it, or one of the organization's that
     /// the organization opened to its projects. Never a personal one.
@@ -977,6 +1038,7 @@ impl EnvironmentService {
     /// A client of the environment's cluster, its connection read as a run
     /// reads it.
     async fn cluster_client(&self, org: Uuid, env: &Environment) -> Result<kube::Client> {
+        not_a_cluster(env)?;
         let from = env.connections_from(org);
         let reader = self.service(from)?;
         let (seen, auth) = self.read_connection(&reader, from, env.connection_id).await;
@@ -1161,6 +1223,11 @@ impl EnvironmentService {
                 // The project's own environment: the kit may be the project's.
                 self.require_research_kit(ctx, project).await?;
                 self.check_research_connection(ctx, project, input.connection_id)
+                    .await?
+            }
+            EnvironmentKind::Virtuozzo => {
+                self.require_virtuozzo_kit(ctx, project).await?;
+                self.check_virtuozzo_connection(ctx, org, project, input.connection_id)
                     .await?
             }
         }
@@ -1650,6 +1717,11 @@ impl EnvironmentService {
                 self.check_research_connection(ctx, org, input.connection_id)
                     .await?
             }
+            EnvironmentKind::Virtuozzo => {
+                self.require_virtuozzo_kit(ctx, org).await?;
+                self.check_virtuozzo_connection(ctx, org, org, input.connection_id)
+                    .await?
+            }
         }
         if let Some(registry) = input.registry_connection_id {
             self.check_registry_connection(ctx, org, org, registry, &input.registry)
@@ -1760,6 +1832,9 @@ impl EnvironmentService {
                     ),
                 )),
             };
+        }
+        if env.kind == EnvironmentKind::Virtuozzo {
+            return self.test_virtuozzo(&svc, from, &env).await;
         }
         let access = deploy::cluster_access(&self.hub, &svc, from, env.connection_id)
             .await
@@ -2523,6 +2598,16 @@ impl EnvironmentService {
         let env = self
             .project_environment(ctx, org, project, req.environment_id)
             .await?;
+        if env.kind == EnvironmentKind::Virtuozzo {
+            return Err(virtuozzo_not_yet(
+                &env,
+                if req.preview.is_some() {
+                    "previewing a build"
+                } else {
+                    "deploying"
+                },
+            ));
+        }
         if env.kind == EnvironmentKind::Research {
             if req.preview.is_some() {
                 return Err(Refusal::Precondition(
@@ -3234,6 +3319,9 @@ impl EnvironmentService {
         let env = self
             .project_environment(ctx, org, project, environment)
             .await?;
+        if env.kind == EnvironmentKind::Virtuozzo {
+            return Err(virtuozzo_not_yet(&env, "building for and deploying"));
+        }
         let research = env.kind == EnvironmentKind::Research;
         if then_deploy && !research {
             return Err(Refusal::Invalid(format!(
@@ -3756,6 +3844,66 @@ impl EnvironmentService {
     /// readable and removable without it -- status, logs, an uninstall,
     /// removing the environment. The refusal is studio-kits' one shared
     /// `KIT_NOT_INSTALLED` (ADR-0071 §4).
+    /// A `virtuozzo` environment's test: its connection read as the service,
+    /// and V/AM asked who the token is and how many environments it sees
+    /// (ADR-0083 §5) -- the one V/AM call made on a request's path.
+    async fn test_virtuozzo(
+        &self,
+        svc: &SecurityContext,
+        from: Uuid,
+        env: &Environment,
+    ) -> Result<String> {
+        let unusable = |e: String| Refusal::Precondition("ENVIRONMENT_VIRTUOZZO_UNUSABLE", e);
+        let connectors = connectors::Connectors::new(Arc::clone(&self.hub))
+            .get()
+            .ok_or_else(|| unusable("connections are not available in this deployment".into()))?;
+        let (_, auth, c) = connectors
+            .driver_and_auth(svc, from, env.connection_id)
+            .await
+            .map_err(|e| {
+                unusable(format!(
+                    "the environment's connection cannot be used: {e:#}"
+                ))
+            })?;
+        if c.provider != super::virtuozzo::PROVIDER {
+            return Err(unusable(format!(
+                "connection '{}' is {}, not Virtuozzo Application Management",
+                c.label, c.provider
+            )));
+        }
+        let api = super::virtuozzo::api::VirtuozzoApi::new(
+            self.http.clone(),
+            &auth.base_url,
+            auth.token.clone(),
+        )
+        .map_err(|e| unusable(format!("{e:#}")))?;
+        let unreachable = |e: anyhow::Error| {
+            Refusal::Precondition("ENVIRONMENT_VIRTUOZZO_UNREACHABLE", format!("{e:#}"))
+        };
+        let account = api.user_info().await.map_err(unreachable)?;
+        let envs = api.environments().await.map_err(unreachable)?;
+        Ok(format!(
+            "Virtuozzo Application Management answers: account {}, {} environment(s) visible; \
+             deploying there is not built yet (ADR-0083 phase 2)",
+            account.who(),
+            envs.len()
+        ))
+    }
+
+    /// The Virtuozzo Application Management kit (ADR-0083) applies where
+    /// `tenant` is and runs in this deployment: a `virtuozzo` environment is
+    /// added or changed only then.
+    async fn require_virtuozzo_kit(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<()> {
+        crate::kit_registry::port::require_kit(
+            &self.hub,
+            ctx,
+            tenant,
+            super::virtuozzo::VIRTUOZZO_KIT,
+        )
+        .await
+        .map_err(Refusal::Kit)
+    }
+
     async fn require_research_kit(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<()> {
         use crate::kit_registry::port::{CONSTRUCTOR_RESEARCH_KIT, require_kit};
         require_kit(&self.hub, ctx, tenant, CONSTRUCTOR_RESEARCH_KIT)
@@ -4652,6 +4800,7 @@ impl EnvironmentService {
         // The member asked through a deployment they can see; the cluster is
         // read as the service, which can read the connection: the
         // organization's, or the project's for its own environment.
+        not_a_cluster(&env)?;
         let from = env.connections_from(org);
         let svc = self.service(from)?;
         let access = deploy::cluster_access(&self.hub, &svc, from, env.connection_id)
@@ -4693,6 +4842,7 @@ impl EnvironmentService {
                     Refusal::Precondition("ENVIRONMENT_RESEARCH_UNREACHABLE", format!("{e:#}"))
                 });
         }
+        not_a_cluster(&env)?;
         let from = env.connections_from(org);
         let svc = self.service(from)?;
         let access = deploy::cluster_access(&self.hub, &svc, from, env.connection_id)
@@ -4745,6 +4895,10 @@ impl EnvironmentService {
         let ran_in = record.place.environment_id.clone();
         for env in admitted.into_iter().chain(own) {
             if ran_in.as_deref().is_some_and(|id| id != env.id.to_string()) {
+                continue;
+            }
+            // Only a cluster runs a build's pods.
+            if env.kind != EnvironmentKind::Kubernetes {
                 continue;
             }
             let from = env.connections_from(org);

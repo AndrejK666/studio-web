@@ -818,6 +818,9 @@ request	POST /studio-environments/v1/environments	registry_pull_connection_id	Uu
 request	POST /studio-environments/v1/environments	research_hardware	String	optional
 request	POST /studio-environments/v1/environments	research_project	String	optional
 request	POST /studio-environments/v1/environments	strictness	String	optional
+request	POST /studio-environments/v1/environments	virtuozzo_env_group	String	optional
+request	POST /studio-environments/v1/environments	virtuozzo_name_prefix	String	optional
+request	POST /studio-environments/v1/environments	virtuozzo_region	String	optional
 request	POST /studio-environments/v1/environments/{}/push-tokens	repositories	Vec<String>	required
 request	POST /studio-environments/v1/images/imports	environment_id	Uuid	required
 request	POST /studio-environments/v1/images/imports	kind	String	optional
@@ -860,6 +863,9 @@ request	POST /studio-environments/v1/project-environments	registry_pull_connecti
 request	POST /studio-environments/v1/project-environments	research_hardware	String	optional
 request	POST /studio-environments/v1/project-environments	research_project	String	optional
 request	POST /studio-environments/v1/project-environments	strictness	String	optional
+request	POST /studio-environments/v1/project-environments	virtuozzo_env_group	String	optional
+request	POST /studio-environments/v1/project-environments	virtuozzo_name_prefix	String	optional
+request	POST /studio-environments/v1/project-environments	virtuozzo_region	String	optional
 request	POST /studio-identity/v1/users/{}/assignment	role	String	required
 request	POST /studio-identity/v1/users/{}/assignment	tenant_id	Uuid	required
 request	POST /studio-insight/v1/components/metrics	bucket	String	optional
@@ -1280,6 +1286,9 @@ request	PUT /studio-environments/v1/environments/{}	registry_pull_connection_id	
 request	PUT /studio-environments/v1/environments/{}	research_hardware	String	optional
 request	PUT /studio-environments/v1/environments/{}	research_project	String	optional
 request	PUT /studio-environments/v1/environments/{}	strictness	String	optional
+request	PUT /studio-environments/v1/environments/{}	virtuozzo_env_group	String	optional
+request	PUT /studio-environments/v1/environments/{}	virtuozzo_name_prefix	String	optional
+request	PUT /studio-environments/v1/environments/{}	virtuozzo_region	String	optional
 request	PUT /studio-environments/v1/image-retention	inherited	bool	optional
 request	PUT /studio-environments/v1/image-retention	keep_days	u32	optional
 request	PUT /studio-environments/v1/image-retention	keep_last	u32	optional
@@ -1409,6 +1418,9 @@ request	PUT /studio-environments/v1/project-environments/{}	registry_pull_connec
 request	PUT /studio-environments/v1/project-environments/{}	research_hardware	String	optional
 request	PUT /studio-environments/v1/project-environments/{}	research_project	String	optional
 request	PUT /studio-environments/v1/project-environments/{}	strictness	String	optional
+request	PUT /studio-environments/v1/project-environments/{}	virtuozzo_env_group	String	optional
+request	PUT /studio-environments/v1/project-environments/{}	virtuozzo_name_prefix	String	optional
+request	PUT /studio-environments/v1/project-environments/{}	virtuozzo_region	String	optional
 request	PUT /studio-kits/v1/base-kits/{}	version	String	optional
 request	PUT /studio-kits/v1/mna/findings/{}	evidence	String	optional
 request	PUT /studio-kits/v1/mna/findings/{}	origin	String	optional
@@ -4100,6 +4112,9 @@ response	GET /studio-environments/v1/environments	items.research_project	String	
 response	GET /studio-environments/v1/environments	items.strictness	String	always
 response	GET /studio-environments/v1/environments	items.updated_at	String	always
 response	GET /studio-environments/v1/environments	items.updated_by	String	always
+response	GET /studio-environments/v1/environments	items.virtuozzo_env_group	String	optional
+response	GET /studio-environments/v1/environments	items.virtuozzo_name_prefix	String	optional
+response	GET /studio-environments/v1/environments	items.virtuozzo_region	String	optional
 response	GET /studio-environments/v1/environments	items.warning_codes	Vec<String>	always
 response	GET /studio-environments/v1/environments	items.warnings	Vec<String>	always
 response	GET /studio-environments/v1/environments	may_manage	bool	always
@@ -4558,6 +4573,9 @@ response	GET /studio-environments/v1/project-environments	items.research_project
 response	GET /studio-environments/v1/project-environments	items.strictness	String	always
 response	GET /studio-environments/v1/project-environments	items.updated_at	String	always
 response	GET /studio-environments/v1/project-environments	items.updated_by	String	always
+response	GET /studio-environments/v1/project-environments	items.virtuozzo_env_group	String	optional
+response	GET /studio-environments/v1/project-environments	items.virtuozzo_name_prefix	String	optional
+response	GET /studio-environments/v1/project-environments	items.virtuozzo_region	String	optional
 response	GET /studio-environments/v1/project-environments	items.warning_codes	Vec<String>	always
 response	GET /studio-environments/v1/project-environments	items.warnings	Vec<String>	always
 response	GET /studio-environments/v1/project-environments	open_clusters	{}	always
@@ -4736,6 +4754,9 @@ response	GET /studio-environments/v1/project-path	targets.environments.environme
 response	GET /studio-environments/v1/project-path	targets.environments.environment.strictness	String	optional
 response	GET /studio-environments/v1/project-path	targets.environments.environment.updated_at	String	optional
 response	GET /studio-environments/v1/project-path	targets.environments.environment.updated_by	String	optional
+response	GET /studio-environments/v1/project-path	targets.environments.environment.virtuozzo_env_group	String	optional
+response	GET /studio-environments/v1/project-path	targets.environments.environment.virtuozzo_name_prefix	String	optional
+response	GET /studio-environments/v1/project-path	targets.environments.environment.virtuozzo_region	String	optional
 response	GET /studio-environments/v1/project-path	targets.environments.environment.warning_codes	Vec<String>	optional
 response	GET /studio-environments/v1/project-path	targets.environments.environment.warnings	Vec<String>	optional
 response	GET /studio-environments/v1/project-path	targets.environments.namespace	String	optional
@@ -4898,6 +4919,9 @@ response	GET /studio-environments/v1/targets	environments.environment.research_p
 response	GET /studio-environments/v1/targets	environments.environment.strictness	String	always
 response	GET /studio-environments/v1/targets	environments.environment.updated_at	String	always
 response	GET /studio-environments/v1/targets	environments.environment.updated_by	String	always
+response	GET /studio-environments/v1/targets	environments.environment.virtuozzo_env_group	String	optional
+response	GET /studio-environments/v1/targets	environments.environment.virtuozzo_name_prefix	String	optional
+response	GET /studio-environments/v1/targets	environments.environment.virtuozzo_region	String	optional
 response	GET /studio-environments/v1/targets	environments.environment.warning_codes	Vec<String>	always
 response	GET /studio-environments/v1/targets	environments.environment.warnings	Vec<String>	always
 response	GET /studio-environments/v1/targets	environments.namespace	String	always
@@ -8410,6 +8434,9 @@ response	POST /studio-environments/v1/environments	research_project	String	optio
 response	POST /studio-environments/v1/environments	strictness	String	always
 response	POST /studio-environments/v1/environments	updated_at	String	always
 response	POST /studio-environments/v1/environments	updated_by	String	always
+response	POST /studio-environments/v1/environments	virtuozzo_env_group	String	optional
+response	POST /studio-environments/v1/environments	virtuozzo_name_prefix	String	optional
+response	POST /studio-environments/v1/environments	virtuozzo_region	String	optional
 response	POST /studio-environments/v1/environments	warning_codes	Vec<String>	always
 response	POST /studio-environments/v1/environments	warnings	Vec<String>	always
 response	POST /studio-environments/v1/environments/{}/push-tokens	expires_in	u64	optional
@@ -8461,6 +8488,9 @@ response	POST /studio-environments/v1/project-environments	research_project	Stri
 response	POST /studio-environments/v1/project-environments	strictness	String	always
 response	POST /studio-environments/v1/project-environments	updated_at	String	always
 response	POST /studio-environments/v1/project-environments	updated_by	String	always
+response	POST /studio-environments/v1/project-environments	virtuozzo_env_group	String	optional
+response	POST /studio-environments/v1/project-environments	virtuozzo_name_prefix	String	optional
+response	POST /studio-environments/v1/project-environments	virtuozzo_region	String	optional
 response	POST /studio-environments/v1/project-environments	warning_codes	Vec<String>	always
 response	POST /studio-environments/v1/project-environments	warnings	Vec<String>	always
 response	POST /studio-environments/v1/project-environments/{}/test	message	String	always
@@ -9674,6 +9704,9 @@ response	PUT /studio-environments/v1/environments/{}	research_project	String	opt
 response	PUT /studio-environments/v1/environments/{}	strictness	String	always
 response	PUT /studio-environments/v1/environments/{}	updated_at	String	always
 response	PUT /studio-environments/v1/environments/{}	updated_by	String	always
+response	PUT /studio-environments/v1/environments/{}	virtuozzo_env_group	String	optional
+response	PUT /studio-environments/v1/environments/{}	virtuozzo_name_prefix	String	optional
+response	PUT /studio-environments/v1/environments/{}	virtuozzo_region	String	optional
 response	PUT /studio-environments/v1/environments/{}	warning_codes	Vec<String>	always
 response	PUT /studio-environments/v1/environments/{}	warnings	Vec<String>	always
 response	PUT /studio-environments/v1/image-retention	inherited	bool	optional
@@ -9839,6 +9872,9 @@ response	PUT /studio-environments/v1/project-environments/{}	research_project	St
 response	PUT /studio-environments/v1/project-environments/{}	strictness	String	always
 response	PUT /studio-environments/v1/project-environments/{}	updated_at	String	always
 response	PUT /studio-environments/v1/project-environments/{}	updated_by	String	always
+response	PUT /studio-environments/v1/project-environments/{}	virtuozzo_env_group	String	optional
+response	PUT /studio-environments/v1/project-environments/{}	virtuozzo_name_prefix	String	optional
+response	PUT /studio-environments/v1/project-environments/{}	virtuozzo_region	String	optional
 response	PUT /studio-environments/v1/project-environments/{}	warning_codes	Vec<String>	always
 response	PUT /studio-environments/v1/project-environments/{}	warnings	Vec<String>	always
 response	PUT /studio-kits/v1/base-kits/{}	available_in_deployment	bool	always

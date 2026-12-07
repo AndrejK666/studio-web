@@ -169,6 +169,7 @@ mod tests {
                 project: project.into(),
                 hardware: Some("71c6fd".into()),
             }),
+            virtuozzo: None,
             registry: String::new(),
             registry_connection_id: None,
             namespace_pattern: None,

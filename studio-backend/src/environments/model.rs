@@ -57,6 +57,10 @@ pub enum EnvironmentKind {
     /// (ADR-0049): a Research project, where each Studio project runs as one
     /// application per environment.
     Research,
+    /// A Virtuozzo Application Management account (ADR-0083): each project's
+    /// product runs as one V/AM environment of Docker containers, made from
+    /// its chart. The `virtuozzo-am` kit's; deploying there is phase 2.
+    Virtuozzo,
 }
 
 /// Where in Constructor Research a Research environment runs its products.
@@ -70,6 +74,28 @@ pub struct ResearchTarget {
     pub hardware: Option<String>,
 }
 
+/// Where in Virtuozzo Application Management a `virtuozzo` environment runs
+/// its products (ADR-0083 §2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VirtuozzoTarget {
+    /// The V/AM region (hardware node group) new V/AM environments go to;
+    /// empty for the platform's default.
+    #[serde(default)]
+    pub region: String,
+    /// The V/AM environment group the product's environments are filed
+    /// under, so the provider's dashboard shows them together.
+    #[serde(default)]
+    pub env_group: String,
+    /// What each V/AM environment's name starts with; the rest is the
+    /// project's slug and the product.
+    #[serde(default)]
+    pub name_prefix: String,
+}
+
+/// The V/AM environment group a `virtuozzo` environment files its products
+/// under when it names none.
+pub const DEFAULT_VIRTUOZZO_ENV_GROUP: &str = "Studio";
+
 /// One place an organization's products run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Environment {
@@ -82,11 +108,15 @@ pub struct Environment {
     #[serde(default)]
     pub kind: EnvironmentKind,
     /// The cluster: a connection of the `kubernetes` kind the organization
-    /// holds; or, for `research`, the `research` connection it signs in with.
+    /// holds; or, for `research`, the `research` connection it signs in with;
+    /// or, for `virtuozzo`, the organization's `virtuozzo` connection.
     pub connection_id: Uuid,
     /// The Research project and hardware; only for `research`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub research: Option<ResearchTarget>,
+    /// The V/AM region, group and name prefix; only for `virtuozzo`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub virtuozzo: Option<VirtuozzoTarget>,
     /// The prefix images are pushed to and the chart pulls from
     /// (`ghcr.io/acme`). Empty: the images are used as generated.
     #[serde(default)]
@@ -319,6 +349,7 @@ pub struct EnvironmentInput {
     pub kind: EnvironmentKind,
     pub connection_id: Uuid,
     pub research: Option<ResearchTarget>,
+    pub virtuozzo: Option<VirtuozzoTarget>,
     pub registry: String,
     pub registry_connection_id: Option<Uuid>,
     pub namespace_pattern: Option<String>,
@@ -431,6 +462,7 @@ pub fn checked(
     at: String,
 ) -> Result<Environment, Invalid> {
     let research = check_research(&input, input.registry.trim())?;
+    let virtuozzo = check_virtuozzo(&input, input.registry.trim())?;
     let previews = check_previews(&input)?;
     let name = input.name.trim().to_owned();
     if !is_dns_label(&name) {
@@ -507,6 +539,7 @@ pub fn checked(
         kind: input.kind,
         connection_id: input.connection_id,
         research,
+        virtuozzo,
         registry,
         registry_connection_id: input.registry_connection_id,
         namespace_pattern: pattern,
@@ -588,7 +621,7 @@ fn check_research(
     input: &EnvironmentInput,
     registry: &str,
 ) -> Result<Option<ResearchTarget>, Invalid> {
-    if input.kind == EnvironmentKind::Kubernetes {
+    if input.kind != EnvironmentKind::Research {
         if input.research.is_some() {
             return Err(invalid(
                 "research",
@@ -638,6 +671,93 @@ fn check_research(
             .map(str::to_owned),
     }))
 }
+
+/// A `virtuozzo` environment's target, checked; `None` for any other kind
+/// (ADR-0083 §2). V/AM pulls the product's images from the organization's
+/// registry, so the environment names one; it has no shared database server,
+/// so the database is the product's own or none. An empty group or prefix
+/// takes the default: the group [`DEFAULT_VIRTUOZZO_ENV_GROUP`], the prefix
+/// the environment's name.
+fn check_virtuozzo(
+    input: &EnvironmentInput,
+    registry: &str,
+) -> Result<Option<VirtuozzoTarget>, Invalid> {
+    if input.kind != EnvironmentKind::Virtuozzo {
+        if input.virtuozzo.is_some() {
+            return Err(invalid(
+                "virtuozzo",
+                "only a virtuozzo environment names a Virtuozzo region, group and prefix",
+            ));
+        }
+        return Ok(None);
+    }
+    let Some(target) = &input.virtuozzo else {
+        return Err(invalid(
+            "virtuozzo",
+            "a virtuozzo environment names where in Virtuozzo Application Management it runs \
+             (region, group, name prefix; each may be left to its default)",
+        ));
+    };
+    if registry.is_empty() {
+        return Err(invalid(
+            "registry",
+            "Virtuozzo Application Management pulls the product's images from the \
+             organization's registry: name it, e.g. ghcr.io/acme",
+        ));
+    }
+    if input.database == DatabaseMode::Shared {
+        return Err(invalid(
+            "database",
+            "Virtuozzo Application Management has no shared database server: choose none, or \
+             the product's own",
+        ));
+    }
+    let region = target.region.trim().to_owned();
+    if !region
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err(invalid(
+            "virtuozzo",
+            format!("'{region}' is not a V/AM region name"),
+        ));
+    }
+    let env_group = match target.env_group.trim().trim_matches('/') {
+        "" => DEFAULT_VIRTUOZZO_ENV_GROUP.to_owned(),
+        g => g.to_owned(),
+    };
+    if env_group.chars().any(char::is_control) || env_group.contains("//") {
+        return Err(invalid(
+            "virtuozzo",
+            format!("'{env_group}' is not a V/AM environment group, e.g. Studio/acme"),
+        ));
+    }
+    let name_prefix = match target.name_prefix.trim() {
+        "" => input.name.trim().to_owned(),
+        p => p.to_owned(),
+    };
+    // A V/AM environment's name is a host name under the platform's domain:
+    // lowercase letters, digits and '-'. The prefix leaves room for the
+    // project and the product.
+    if !is_dns_label(&name_prefix) || name_prefix.len() > MAX_VIRTUOZZO_PREFIX {
+        return Err(invalid(
+            "virtuozzo",
+            format!(
+                "'{name_prefix}' cannot start a V/AM environment name: lowercase letters, \
+                 digits and '-', at most {MAX_VIRTUOZZO_PREFIX}"
+            ),
+        ));
+    }
+    Ok(Some(VirtuozzoTarget {
+        region,
+        env_group,
+        name_prefix,
+    }))
+}
+
+/// How long a V/AM environment name's prefix may be: the project and the
+/// product follow it in one host name.
+const MAX_VIRTUOZZO_PREFIX: usize = 20;
 
 /// `own` taking releases from `from`: another environment of the list, and
 /// no circle back to `own` along the chain, which would let nothing in.
@@ -2091,6 +2211,12 @@ fn check_previews(input: &EnvironmentInput) -> Result<Option<PreviewSettings>, I
             "a preview is a namespace of its own on a cluster: Constructor Research takes none",
         ));
     }
+    if input.kind == EnvironmentKind::Virtuozzo {
+        return Err(invalid(
+            "previews",
+            "previews in Virtuozzo Application Management are not built yet (ADR-0083 phase 2)",
+        ));
+    }
     if input.protected {
         return Err(invalid(
             "previews",
@@ -2467,6 +2593,7 @@ mod tests {
             kind: EnvironmentKind::Kubernetes,
             connection_id: Uuid::from_u128(7),
             research: None,
+            virtuozzo: None,
             registry: "ghcr.io/acme/".into(),
             registry_connection_id: None,
             namespace_pattern: None,
@@ -3269,6 +3396,156 @@ mod tests {
         assert_eq!(refused.unwrap_err().field, "research");
     }
 
+    fn virtuozzo(region: &str, group: &str, prefix: &str) -> EnvironmentInput {
+        EnvironmentInput {
+            kind: EnvironmentKind::Virtuozzo,
+            virtuozzo: Some(VirtuozzoTarget {
+                region: region.into(),
+                env_group: group.into(),
+                name_prefix: prefix.into(),
+            }),
+            ..input("vam-dev")
+        }
+    }
+
+    fn check(input: EnvironmentInput) -> Result<Environment, Invalid> {
+        checked(
+            &EnvironmentList::default(),
+            None,
+            input,
+            String::new(),
+            String::new(),
+        )
+    }
+
+    #[test]
+    fn a_virtuozzo_environment_names_its_target_and_takes_defaults() {
+        let e = check(virtuozzo(" eu-1 ", " Studio/acme/ ", " shop ")).expect("a V/AM environment");
+        assert_eq!(e.kind, EnvironmentKind::Virtuozzo);
+        assert_eq!(
+            e.virtuozzo,
+            Some(VirtuozzoTarget {
+                region: "eu-1".into(),
+                env_group: "Studio/acme".into(),
+                name_prefix: "shop".into(),
+            })
+        );
+        assert!(e.research.is_none());
+        assert_eq!(e.registry, "ghcr.io/acme", "the registry stays");
+
+        let defaults = check(virtuozzo("", "  ", "")).unwrap();
+        assert_eq!(
+            defaults.virtuozzo,
+            Some(VirtuozzoTarget {
+                region: String::new(),
+                env_group: DEFAULT_VIRTUOZZO_ENV_GROUP.into(),
+                name_prefix: "vam-dev".into(),
+            }),
+            "an empty group and prefix take the defaults"
+        );
+    }
+
+    #[test]
+    fn a_virtuozzo_environment_needs_a_registry_and_no_shared_database() {
+        let no_target = EnvironmentInput {
+            virtuozzo: None,
+            ..virtuozzo("", "", "")
+        };
+        assert_eq!(check(no_target).unwrap_err().field, "virtuozzo");
+
+        let no_registry = EnvironmentInput {
+            registry: " ".into(),
+            ..virtuozzo("", "", "")
+        };
+        let e = check(no_registry).unwrap_err();
+        assert_eq!(e.field, "registry");
+        assert!(e.reason.contains("organization's registry"), "{e}");
+
+        let shared = EnvironmentInput {
+            database: DatabaseMode::Shared,
+            ..virtuozzo("", "", "")
+        };
+        let e = check(shared).unwrap_err();
+        assert_eq!(e.field, "database");
+        assert!(e.reason.contains("no shared database server"), "{e}");
+        for own in [DatabaseMode::None, DatabaseMode::Namespace] {
+            let ok = EnvironmentInput {
+                database: own,
+                ..virtuozzo("", "", "")
+            };
+            assert!(check(ok).is_ok(), "{own:?}");
+        }
+    }
+
+    #[test]
+    fn a_virtuozzo_target_is_refused_where_it_cannot_be_a_name() {
+        for bad in ["Shop", "shop_1", "-shop", "a-prefix-longer-than-twenty"] {
+            assert_eq!(
+                check(virtuozzo("", "", bad)).unwrap_err().field,
+                "virtuozzo",
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            check(virtuozzo("eu 1", "", "")).unwrap_err().field,
+            "virtuozzo"
+        );
+        assert_eq!(
+            check(virtuozzo("", "Studio//acme", "")).unwrap_err().field,
+            "virtuozzo"
+        );
+    }
+
+    #[test]
+    fn only_a_virtuozzo_environment_names_a_virtuozzo_target() {
+        for kind in [EnvironmentKind::Kubernetes, EnvironmentKind::Research] {
+            let stray = EnvironmentInput {
+                kind,
+                registry: String::new(),
+                research: (kind == EnvironmentKind::Research).then(|| ResearchTarget {
+                    project: "ml".into(),
+                    hardware: None,
+                }),
+                ..virtuozzo("", "", "")
+            };
+            assert_eq!(check(stray).unwrap_err().field, "virtuozzo", "{kind:?}");
+        }
+        let research_on_vam = EnvironmentInput {
+            research: Some(ResearchTarget {
+                project: "ml".into(),
+                hardware: None,
+            }),
+            ..virtuozzo("", "", "")
+        };
+        assert_eq!(check(research_on_vam).unwrap_err().field, "research");
+    }
+
+    #[test]
+    fn a_virtuozzo_environment_takes_no_previews_yet() {
+        let with_previews = EnvironmentInput {
+            previews: Some(PreviewSettings {
+                domain: String::new(),
+                ingress_class: None,
+                ttl_hours: PREVIEW_TTL_HOURS,
+                max_live: PREVIEW_MAX_LIVE,
+            }),
+            ..virtuozzo("", "", "")
+        };
+        let e = check(with_previews).unwrap_err();
+        assert_eq!(e.field, "previews");
+        assert!(e.reason.contains("ADR-0083"), "{e}");
+    }
+
+    #[test]
+    fn a_virtuozzo_environment_round_trips_as_stored() {
+        let e = check(virtuozzo("eu-1", "Studio/acme", "shop")).unwrap();
+        let stored = serde_json::to_value(&e).unwrap();
+        assert_eq!(stored["kind"], "virtuozzo");
+        assert_eq!(stored["virtuozzo"]["env_group"], "Studio/acme");
+        let back: Environment = serde_json::from_value(stored).unwrap();
+        assert_eq!(back, e);
+    }
+
     #[test]
     fn an_environment_written_before_kinds_reads_as_a_cluster() {
         let old = serde_json::json!({
@@ -3279,6 +3556,8 @@ mod tests {
         assert_eq!(e.kind, EnvironmentKind::Kubernetes);
         assert!(e.research.is_none());
         assert!(serde_json::to_value(&e).unwrap().get("research").is_none());
+        assert!(e.virtuozzo.is_none());
+        assert!(serde_json::to_value(&e).unwrap().get("virtuozzo").is_none());
     }
 
     #[test]

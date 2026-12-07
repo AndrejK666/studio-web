@@ -150,6 +150,8 @@ fn the_built_in_kits_declare_what_they_require() {
                 DELIVERY,
             ]),
         ),
+        // ADR-0083: a V/AM environment is one of Delivery's environments.
+        ("virtuozzo-am", s(&[DELIVERY])),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v))

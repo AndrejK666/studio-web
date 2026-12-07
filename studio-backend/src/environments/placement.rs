@@ -172,6 +172,7 @@ mod tests {
                 kind: model::EnvironmentKind::Kubernetes,
                 connection_id: Uuid::from_u128(7),
                 research: None,
+                virtuozzo: None,
                 registry: "ghcr.io/acme".into(),
                 registry_connection_id: None,
                 namespace_pattern: None,
