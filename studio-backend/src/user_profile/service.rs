@@ -828,6 +828,8 @@ impl IdentityService {
         let projected = crate::access_config::projected_role(&role, "active")
             .is_some_and(|r| cfg.projected_role_carries(r, privilege));
         cfg.grants_ownership_to(&keys) || cfg.grants_privilege_to(&keys, privilege) || projected
+    }
+
     /// May the caller use `privilege` in `project_id` by a grant scoped to
     /// that project (or the organization)? An active member only, on the
     /// roles model, as for [`Self::may_administer`]; what the organization
