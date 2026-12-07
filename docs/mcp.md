@@ -143,6 +143,8 @@ project.
 | `domain_type` | one type with everything it inherits |
 | `domain_type_conformance` | how stored objects measure up against a type |
 | `domain_model_query` | a type's objects: filtered, ordered, with relations |
+| `domain_labels` | the labels objects can carry where you are (ADR-0084) |
+| `domain_label_objects` | *changes objects:* adds and removes labels, recorded as an agent's |
 | `domain_model_graph` | the model as a graph of types |
 | `project_capabilities` | the capabilities a project's documents need |
 | `project_requirements` | the non-functional statements its documents make |
@@ -352,7 +354,10 @@ that replaces or removes), so it asks you before calling it, and is marked
 experimental. A change to the Studio domain model is a model version with its inverse: `domain_model_versions` shows it
 and `domain_model_revert` undoes it. Objects, relations and documents are not
 offered for writing: nothing records a version of them, and a specification
-changes through your own commit, which people review.
+changes through your own commit, which people review. Labels on objects are
+the exception (ADR-0084 §6): `domain_label_objects` sets them with your
+rights, and each is recorded as set by an agent for you, so it can be seen
+and taken off.
 
 **Experimental** tools say so first in their description. They may change
 shape or go away without notice.

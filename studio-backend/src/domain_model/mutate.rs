@@ -19,6 +19,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use toolkit_security::SecurityContext;
 
+use super::labels::{LabelError, LabelRights, LabelSource, NoRights};
 use super::service::{DomainModelService, WriteOptions};
 use super::validate::ValidateMode;
 
@@ -70,6 +71,22 @@ pub enum Operation {
         from: String,
         to: String,
     },
+    /// Add and remove labels on one object, in one write (ADR-0084 §6):
+    /// `remove` first, then `add`. Labels change only this way.
+    Label {
+        id: String,
+        #[serde(default)]
+        add: Vec<String>,
+        #[serde(default)]
+        remove: Vec<String>,
+    },
+}
+
+/// Who a batch's label operations are recorded as, and what the caller
+/// holds for labels that ask for a privilege.
+pub struct LabelWriter<'a> {
+    pub source: LabelSource,
+    pub rights: &'a dyn LabelRights,
 }
 
 /// A batch the model or the caller's own request refuses.
@@ -94,7 +111,9 @@ pub struct Applied {
 fn names(op: &Operation) -> Vec<&str> {
     match op {
         Operation::Upsert { .. } => Vec::new(),
-        Operation::Patch { id, .. } | Operation::Delete { id } => vec![id.as_str()],
+        Operation::Patch { id, .. } | Operation::Delete { id } | Operation::Label { id, .. } => {
+            vec![id.as_str()]
+        }
         Operation::Link { from, to, .. } | Operation::Unlink { from, to, .. } => {
             vec![from.as_str(), to.as_str()]
         }
@@ -126,6 +145,20 @@ async fn check(
                 return Err(MutateError::Invalid(format!(
                     "operation {i} names `{name}`, which no earlier upsert gave with `as`"
                 )));
+            }
+        }
+        if let Operation::Label { add, remove, .. } = op {
+            if add.is_empty() && remove.is_empty() {
+                return Err(MutateError::Invalid(format!(
+                    "operation {i}: a `label` operation names labels to `add` or `remove`"
+                )));
+            }
+            if !crate::composition::domain_labels_on() {
+                return Err(MutateError::Failed {
+                    index: i,
+                    applied: 0,
+                    cause: LabelError::Off.into(),
+                });
             }
         }
         if let Operation::Upsert {
@@ -181,12 +214,28 @@ fn resolve<'a>(id: &'a str, aliases: &'a HashMap<String, String>) -> &'a str {
         .map_or(id, String::as_str)
 }
 
-/// Check the batch, then apply it in order.
+/// Check the batch, then apply it in order, as a person with no privilege
+/// beyond writing the objects.
 pub async fn run(
     service: &DomainModelService,
     ctx: &SecurityContext,
     ops: Vec<Operation>,
     validate: ValidateMode,
+) -> Result<Applied, MutateError> {
+    let writer = LabelWriter {
+        source: LabelSource::Person,
+        rights: &NoRights,
+    };
+    run_as(service, ctx, ops, validate, &writer).await
+}
+
+/// [`run`], with label operations recorded and admitted as `writer` says.
+pub async fn run_as(
+    service: &DomainModelService,
+    ctx: &SecurityContext,
+    ops: Vec<Operation>,
+    validate: ValidateMode,
+    writer: &LabelWriter<'_>,
 ) -> Result<Applied, MutateError> {
     check(service, ctx, &ops).await?;
     let mut aliases: HashMap<String, String> = HashMap::new();
@@ -263,6 +312,14 @@ pub async fn run(
                     .await
                     .map_err(failed)?;
                 json!({"op": "unlink", "from": from, "to": to, "removed": removed})
+            }
+            Operation::Label { id, add, remove } => {
+                let id = resolve(&id, &aliases).to_string();
+                let labels = service
+                    .label_object(ctx, writer.rights, &id, &add, &remove, writer.source)
+                    .await
+                    .map_err(failed)?;
+                json!({"op": "label", "id": id, "labels": labels})
             }
         };
         results.push(result);

@@ -95,6 +95,7 @@ later ADR that retires or amends an earlier one says so under its title.
 | [0081](0081-platform-roles-grants-to-an-organization-and-accepted-terms.md) | The platform has roles of its own, grants resources to an organization, and asks people to accept its terms | proposed | 2026-11-27 |
 | [0082](0082-an-agent-outside-studio-asks-the-ide-agent.md) | An agent outside Studio asks the coding agent in a project's IDE session | proposed | 2026-12-03 |
 | [0083](0083-virtuozzo-application-management-is-a-place-products-run.md) | Virtuozzo Application Management is a place an organization's products run, natively as containers or through a Kubernetes cluster it hosts | proposed | 2026-12-07 |
+| [0084](0084-domain-model-objects-carry-labels.md) | Domain-model objects carry labels from the organization's, the project's and the kits' vocabularies | proposed | 2026-12-07 |
 
 ADR-0017 is not on `main`. It is "We own the settings gear for now", written on
 the unmerged branch `AndrejK666/settings-follow-the-person`, and ADR-0018 cites

@@ -569,3 +569,85 @@ async fn a_project_subtype_is_registered_on_project_and_its_fields_are_validated
         .expect("the others register");
     assert_eq!(pinned, [gts::graph_type_id(&sub_id)]);
 }
+
+/// The schema domain node types had before they carried labels (ADR-0084):
+/// `_scope` typed and indexed, no `_labels` or `_label_meta`.
+fn schema_before_labels(type_id: &str) -> Value {
+    let mut schema = gts::derived_node_schema(type_id);
+    let fields = schema["allOf"][1]["properties"]["payload"]["properties"]
+        .as_object_mut()
+        .expect("the payload's typed fields");
+    fields.remove(gts::LABELS_FIELD);
+    fields.remove(gts::LABEL_META_FIELD);
+    schema
+}
+
+#[tokio::test]
+async fn a_type_registered_before_labels_takes_them_and_keeps_its_rows() {
+    let client = client();
+    let ctx = ctx(Uuid::now_v7());
+    let store = GraphStorageBackend::new(Arc::clone(&client));
+    let team = node_type("team");
+    client
+        .register_types(
+            &ctx,
+            vec![TypeRegistration {
+                type_id: gts::graph_type_id(&team.type_id),
+                schema: schema_before_labels(&team.type_id),
+            }],
+        )
+        .await
+        .expect("the schema without labels registers");
+    let rows: Vec<NodeUpsert> = (0..5)
+        .map(|i| {
+            object(
+                &team.type_id,
+                &format!("t{i}"),
+                json!({ "_scope": "p1", "name": i }),
+            )
+        })
+        .collect();
+    store
+        .upsert_nodes(&ctx, &rows)
+        .await
+        .expect("the rows write");
+
+    let pinned = store
+        .register_types(&ctx, std::slice::from_ref(&team), &[])
+        .await
+        .expect("the registration answers");
+    assert!(pinned.is_empty(), "the rows revalidate: {pinned:?}");
+
+    let labelled = object(
+        &team.type_id,
+        "t0",
+        json!({ "_scope": "p1", "name": 0, "_labels": ["org/audit"],
+                "_label_meta": { "org/audit": { "source": "person", "by": "p", "at": "t" } } }),
+    );
+    store
+        .upsert_nodes(&ctx, std::slice::from_ref(&labelled))
+        .await
+        .expect("labels write");
+    let read = store
+        .get_object(&ctx, &labelled.node_key)
+        .await
+        .expect("a read")
+        .expect("the object");
+    assert_eq!(read.value["_labels"], json!(["org/audit"]));
+
+    // The field is typed now: a label list of another shape is refused.
+    let wrong = object(
+        &team.type_id,
+        "t1",
+        json!({ "_scope": "p1", "_labels": "org/audit" }),
+    );
+    assert!(
+        store.upsert_nodes(&ctx, &[wrong]).await.is_err(),
+        "`_labels` is a list of ids"
+    );
+    let all = store
+        .list_objects(&ctx, std::slice::from_ref(&team.type_id), Some("p1"), None)
+        .await
+        .expect("a scoped read still filters");
+    assert_eq!(all.len(), 5);
+}

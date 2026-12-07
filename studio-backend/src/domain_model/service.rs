@@ -381,7 +381,7 @@ struct TenantModel {
 type RegisteredTypes = (std::collections::BTreeSet<String>, Vec<String>);
 
 pub struct DomainModelService {
-    store: Arc<dyn DomainStore>,
+    pub(super) store: Arc<dyn DomainStore>,
     /// One expensive registration flight per tenant, independent of other
     /// tenants. A cold screen can issue dozens of concurrent object reads.
     registration: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
@@ -399,13 +399,13 @@ pub struct DomainModelService {
     declaring: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
     /// Who may read and write objects (ADR-0035). Tenant-only unless a PDP is
     /// wired in, which is what the in-memory build and the tests run.
-    policy: Arc<dyn ObjectPolicy>,
+    pub(super) policy: Arc<dyn ObjectPolicy>,
     /// Per tenant, because the model is per tenant: the graph is tenant-scoped,
     /// so two tenants can run different models. A single process-wide ontology
     /// could not represent that.
     tenants: Mutex<HashMap<Uuid, TenantModel>>,
     /// Tells open screens what changed (`events.rs`).
-    notify: super::events::Notifier,
+    pub(super) notify: super::events::Notifier,
     /// When each tenant's cached model was last checked against the stored
     /// head: another replica's edit shows here within [`MODEL_RECHECK`].
     checked: Mutex<HashMap<Uuid, std::time::Instant>>,
@@ -418,7 +418,7 @@ pub struct DomainModelService {
 
 /// A person's write to a type a kit left dormant (ADR-0070 §4). The gear that
 /// holds it writes through its own path and is not refused.
-fn refuse_dormant(ontology: &Ontology, entity_id: &str) -> anyhow::Result<()> {
+pub(super) fn refuse_dormant(ontology: &Ontology, entity_id: &str) -> anyhow::Result<()> {
     match ontology.left_by(entity_id) {
         Some(kit) => Err(AccessError::Dormant {
             entity: entity_id.to_owned(),
@@ -1244,7 +1244,7 @@ impl DomainModelService {
     /// a migration replaces it. Those types are reported as `pinned` rather
     /// than failing the write — one refused type used to abort the whole batch
     /// and with it every object creation in the model.
-    async fn ensure_types(&self, ctx: &SecurityContext) -> anyhow::Result<()> {
+    pub(super) async fn ensure_types(&self, ctx: &SecurityContext) -> anyhow::Result<()> {
         let tenant = ctx.subject_tenant_id();
         self.model(ctx).await?;
         if self
@@ -1359,7 +1359,11 @@ impl DomainModelService {
         if let Some(gear) = ontology.held_by(&entity_id) {
             return Err(AccessError::Held(format!("{entity_id} is kept by {gear}")).into());
         }
+        super::labels::refuse_vocabulary_write(&entity_id)?;
         refuse_dormant(&ontology, &entity_id)?;
+        // Labels are set by the label write alone (ADR-0084 §4): what an
+        // upsert brings under them is dropped, and the stored ones stay.
+        super::labels::drop_label_fields(&mut payload);
 
         // Against the whole type, bases included — most of what a type requires
         // is declared on one of them.
@@ -1764,6 +1768,7 @@ impl DomainModelService {
         // A gear's record takes a person's change only in the fields no gear
         // writes: what an administrator added to the type beside the gear's.
         refuse_dormant(&ontology, &entity_id)?;
+        super::labels::refuse_vocabulary_write(&entity_id)?;
         if let Some(gear) = ontology.held_by(&entity_id) {
             let open = ontology.open_own_fields(&entity_id);
             if let Some(field) = set
@@ -1864,6 +1869,7 @@ impl DomainModelService {
         if let Some(gear) = ontology.held_by(&entity_id) {
             return Err(AccessError::Held(format!("{entity_id} is kept by {gear}")).into());
         }
+        super::labels::refuse_vocabulary_write(&entity_id)?;
         refuse_dormant(&ontology, &entity_id)?;
         let write = self
             .policy
@@ -1918,6 +1924,7 @@ impl DomainModelService {
         let entity_id = ontology
             .resolve_entity_id(entity_ref)
             .ok_or_else(|| anyhow::anyhow!("unknown domain type: {entity_ref}"))?;
+        super::labels::refuse_vocabulary_write(&entity_id)?;
         let write = self
             .policy
             .access(ctx, access::WRITE, Some(&entity_id))
@@ -1926,6 +1933,8 @@ impl DomainModelService {
             return Err(AccessError::Denied.into());
         }
         self.ensure_types(ctx).await?;
+        let mut payload = payload;
+        super::labels::drop_label_fields(&mut payload);
         let node = NodeUpsert {
             type_id: ontology.type_id_of(&entity_id),
             node_key: id.to_owned(),
@@ -2306,6 +2315,7 @@ impl DomainModelService {
         let entity_id = ontology
             .resolve_entity_id(entity_ref)
             .ok_or_else(|| anyhow::anyhow!("unknown domain type: {entity_ref}"))?;
+        super::labels::refuse_vocabulary_write(&entity_id)?;
         let who = |why: &str| {
             format!(
                 "subject {} ({}) in tenant {} may not write `{entity_id}` objects: {why}",
@@ -2370,6 +2380,10 @@ impl DomainModelService {
         let nodes: Vec<NodeUpsert> = items
             .into_iter()
             .map(|(id, scope, mut payload)| {
+                // A gear's write keeps the labels its objects carry
+                // (ADR-0084 §4): what it brings under them is dropped, and
+                // the store keeps the stored ones.
+                super::labels::drop_label_fields(&mut payload);
                 if let Some(obj) = payload.as_object_mut() {
                     if !scope.is_empty() {
                         obj.insert("_scope".to_string(), Value::String(scope));
@@ -3015,7 +3029,7 @@ impl DomainModelService {
     }
 
     /// The entity an endpoint object is of, or a message naming what is wrong.
-    async fn endpoint_entity(
+    pub(super) async fn endpoint_entity(
         &self,
         ctx: &SecurityContext,
         ontology: &Ontology,

@@ -127,6 +127,41 @@ pub fn is_live(value: &Value) -> bool {
         .unwrap_or(false)
 }
 
+/// Does a write of `n` keep the labels its object carries (ADR-0084 §4)?
+///
+/// Labels are written only by the label write (`service::label_objects`),
+/// whose payload carries `_labels`, even an empty list. Every other write of
+/// a domain object, a gear's sync above all, replaces the payload it owns
+/// and leaves the labels as they are: without this the first sync after a
+/// person labelled an object would erase the labels. Not for a write that
+/// marks the object deleted (what it held is dropped), one that may only
+/// create (`expected_version: Some(0)`: there is nothing to keep), or a node
+/// of the meta layer.
+pub fn keeps_labels(n: &NodeUpsert) -> bool {
+    n.type_id.starts_with(DOMAIN_OBJECT_TYPE_PREFIX)
+        && n.expected_version != Some(0)
+        && n.payload
+            .as_object()
+            .is_some_and(|o| !o.contains_key(super::gts::LABELS_FIELD))
+        && is_live(&n.payload)
+}
+
+/// The prefix of every domain object's node type (not the meta layer's).
+pub(super) const DOMAIN_OBJECT_TYPE_PREFIX: &str = "gts.cf.studio.domain.";
+
+/// Copy what `stored` holds of the labels into `payload`, which carries none
+/// ([`keeps_labels`]). Nothing when `stored` has none either.
+pub fn keep_labels(payload: &mut Value, stored: &Value) {
+    let Some(obj) = payload.as_object_mut() else {
+        return;
+    };
+    for field in [super::gts::LABELS_FIELD, super::gts::LABEL_META_FIELD] {
+        if let Some(v) = stored.get(field).filter(|v| !v.is_null()) {
+            obj.insert(field.to_owned(), v.clone());
+        }
+    }
+}
+
 /// The objects one hop out of a set of seeds along one edge type, with the
 /// edges that reach them — what [`DomainStore::neighbours`] answers.
 #[derive(Debug, Clone, Default)]
@@ -590,12 +625,18 @@ impl DomainStore for InMemoryDomainStore {
             if n.expected_version == Some(0) && map.contains_key(&n.node_key) {
                 return Err(anyhow::anyhow!("{VERSION_TAKEN}: {}", n.node_key));
             }
+            let mut value = n.payload.clone();
+            if keeps_labels(n)
+                && let Some(stored) = map.get(&n.node_key).filter(|o| is_live(&o.value))
+            {
+                keep_labels(&mut value, &stored.value);
+            }
             map.insert(
                 n.node_key.clone(),
                 ObjectNode {
                     type_id: n.type_id.clone(),
                     instance_id: n.node_key.clone(),
-                    value: n.payload.clone(),
+                    value,
                 },
             );
         }

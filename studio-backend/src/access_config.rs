@@ -50,7 +50,7 @@ pub const ROLE_ADMIN: &str = "admin";
 /// purpose: projects are account-management tenants (ADR-0010), so reaching one
 /// is membership rather than a privilege, and an entry that must be granted to
 /// everybody in order not to break them is worse than no entry.
-pub const PRIVILEGES: [&str; 19] = [
+pub const PRIVILEGES: [&str; 20] = [
     "people.view",
     "people.invite",
     "people.manage",
@@ -81,6 +81,10 @@ pub const PRIVILEGES: [&str; 19] = [
     // Kits an organization installs for itself (ADR-0069 §4): administration
     // asked of studio-user.
     "kit.manage",
+    // The label vocabularies (ADR-0084 §2): the organization's, held in the
+    // organization, and a project's, held there or in the organization.
+    // Administration asked of studio-user.
+    "labels.manage",
 ];
 
 /// Does a role with `privileges` carry `wanted`?
@@ -283,6 +287,27 @@ impl AccessConfig {
             g.subject_type == SUBJECT_MEMBER
                 && subjects.contains(&g.subject_id)
                 && g.scope_type == SCOPE_ORG
+                && self.role_carries(&g.role_key, privilege)
+        })
+    }
+
+    /// Does `subject` hold `privilege` in project `project_id`: by a grant
+    /// over the whole organization, or one scoped to that project?
+    ///
+    /// For administration that belongs to one project (its label vocabulary,
+    /// ADR-0084 §2), where a project's own role is the right place for it.
+    #[must_use]
+    pub fn grants_privilege_on_project(
+        &self,
+        subjects: &[String],
+        project_id: &str,
+        privilege: &str,
+    ) -> bool {
+        self.grants.iter().any(|g| {
+            g.subject_type == SUBJECT_MEMBER
+                && subjects.contains(&g.subject_id)
+                && (g.scope_type == SCOPE_ORG
+                    || (g.scope_type == SCOPE_PROJECT && g.scope_id.as_deref() == Some(project_id)))
                 && self.role_carries(&g.role_key, privilege)
         })
     }

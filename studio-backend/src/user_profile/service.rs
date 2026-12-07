@@ -828,6 +828,24 @@ impl IdentityService {
         let projected = crate::access_config::projected_role(&role, "active")
             .is_some_and(|r| cfg.projected_role_carries(r, privilege));
         cfg.grants_ownership_to(&keys) || cfg.grants_privilege_to(&keys, privilege) || projected
+    /// May the caller use `privilege` in `project_id` by a grant scoped to
+    /// that project (or the organization)? An active member only, on the
+    /// roles model, as for [`Self::may_administer`]; what the organization
+    /// grants is asked there.
+    pub async fn may_administer_project(
+        &self,
+        ctx: &SecurityContext,
+        org_id: Uuid,
+        project_id: Uuid,
+        privilege: &str,
+    ) -> bool {
+        if self.caller_active_role(ctx, org_id).await.is_none() {
+            return false;
+        }
+        let cfg = crate::access_config::read(self.am.as_ref(), ctx, org_id).await;
+        let keys = self.caller_grant_keys(ctx).await;
+        cfg.is_roles_model()
+            && cfg.grants_privilege_on_project(&keys, &project_id.to_string(), privilege)
     }
 
     /// May the caller dispose of `org_id` — hand it over or delete it?

@@ -14,9 +14,7 @@ use toolkit::{GearCtx, GearRegistry};
 use uuid::Uuid;
 
 use super::{
-    Composition, EDITION_GLASSHOUSE, EDITION_STUDIO, EDITIONS, KitGear, edition_from_vendor,
-    edition_kits, from_vendor, gear_on, gears_off, kit_available, kit_editions, kit_of, kit_on,
-    known_kits, with,
+    Composition, EDITIONS, EDITION_GLASSHOUSE, EDITION_STUDIO, KitGear, domain_labels_from_vendor, domain_labels_on, edition_from_vendor, edition_kits, from_vendor, gear_on, gears_off, kit_available, kit_editions, kit_of, kit_on, known_kits, with, with_domain_labels,
 };
 
 /// Each kit gear and the kit it belongs to (ADR-0079 §7).
@@ -96,6 +94,46 @@ fn operations_of(registry: &GearRegistry, gear: &'static str) -> usize {
         .register_rest(&ctx(gear), Router::new(), &openapi)
         .unwrap_or_else(|e| panic!("{gear} register_rest: {e:#}"));
     openapi.operation_specs.len()
+}
+
+#[test]
+fn labels_are_on_unless_the_edition_says_otherwise() {
+    assert!(domain_labels_from_vendor(None).unwrap());
+    assert!(domain_labels_from_vendor(Some(&json!({ "kits": {} }))).unwrap());
+    for (written, on) in [
+        (json!(true), true),
+        (json!(false), false),
+        (json!("true"), true),
+        (json!(""), true),
+        (json!("false"), false),
+        (json!(" OFF "), false),
+    ] {
+        let section = json!({ "domain": { "labels": written } });
+        assert_eq!(
+            domain_labels_from_vendor(Some(&section)).unwrap(),
+            on,
+            "{written}"
+        );
+    }
+    let typo = json!({ "domain": { "labels": "ture" } });
+    let e = domain_labels_from_vendor(Some(&typo)).unwrap_err();
+    assert!(e.to_string().contains("domain.labels"), "{e}");
+    assert!(domain_labels_on());
+    assert!(!with_domain_labels(false, domain_labels_on));
+    assert!(domain_labels_on());
+}
+
+#[test]
+fn every_profile_lets_the_environment_switch_labels() {
+    for (name, text) in [
+        ("docker", include_str!("../config/docker.yaml")),
+        ("k8s", include_str!("../config/k8s.yaml")),
+    ] {
+        assert!(
+            text.contains("labels: \"${STUDIO_DOMAIN_LABELS:-true}\""),
+            "config/{name}.yaml does not read STUDIO_DOMAIN_LABELS"
+        );
+    }
 }
 
 #[test]

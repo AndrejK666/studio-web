@@ -4,6 +4,8 @@ studio-domain-model domain_model_types
 studio-domain-model domain_type
 studio-domain-model domain_type_conformance
 studio-domain-model domain_model_query
+studio-domain-model domain_labels
+studio-domain-model domain_label_objects
 studio-domain-model domain_model_graph
 studio-domain-model domain_model_versions
 studio-domain-model domain_type_add_field

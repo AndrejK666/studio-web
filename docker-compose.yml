@@ -260,6 +260,8 @@ services:
       # The whole API: a browser without the token gets 403 DEVICE_NOT_TRUSTED
       # (implies the IDE check; docs/glasshouse/construct-browser.md).
       STUDIO_REQUIRES_CONSTRUCT: ${STUDIO_REQUIRES_CONSTRUCT:-false}
+      # Labels on domain objects (ADR-0084 §8; `vendor.studio.domain.labels`).
+      STUDIO_DOMAIN_LABELS: ${STUDIO_DOMAIN_LABELS:-true}
       # Constructor Insight instance token (studio-insight gear). The gear has
       # base_url in config/docker.yaml and reads the TOKEN from this env var
       # (studio-insight.config.api_key_env); without it every Insight call

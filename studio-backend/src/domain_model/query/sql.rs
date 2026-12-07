@@ -311,6 +311,13 @@ impl Sql {
                     format!("({is})")
                 }
             }
+            // Containment, `payload @> {"_labels": [id]}`: exact membership
+            // of the id, as in memory, and one the payload's GIN answers.
+            Expr::HasLabel { id } => {
+                let wanted = serde_json::json!({ super::LABELS_KEY: [id] });
+                let p = self.param(SqlValue::Json(Some(Box::new(wanted))));
+                format!("(payload @> {p}::jsonb)")
+            }
             Expr::Related { hop, filter, .. } => match hop {
                 Some(hop) => self.related(hop, filter),
                 // The planner resolves every relation; one it did not is no match.

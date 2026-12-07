@@ -99,6 +99,10 @@ pub const MAX_PROJECT_IDS: usize = 200;
 /// The `where` key that tests an object's concrete type rather than a field.
 pub const TYPE_KEY: &str = "_type";
 
+/// The labels an object carries (ADR-0084 §5): `{"_labels": {"_contains":
+/// "org/audit"}}` in a `where` keeps the objects that carry that label.
+pub const LABELS_KEY: &str = super::gts::LABELS_FIELD;
+
 /// A request named a project in `project_ids` the caller may not read: the
 /// whole request is refused rather than answered without it, so a screen
 /// never shows a partial portfolio as the whole one.
@@ -415,6 +419,12 @@ enum Expr {
         op: Op,
         arg: Value,
     },
+    /// The object carries the label `id` (ADR-0084 §5):
+    /// `{"_labels": {"_contains": "org/audit"}}`. Exact membership of the id
+    /// in `_labels`, in both executors.
+    HasLabel {
+        id: String,
+    },
     /// The object's concrete type is one of `names` (or, `negate`d, none of
     /// them): `{"_type": {"_in": ["deals-project"]}}`.
     TypeIs {
@@ -465,7 +475,8 @@ fn is_comparison(ops: &Map<String, Value>) -> bool {
     ops.is_empty()
         || ops.keys().any(|k| {
             Op::parse(k).is_some()
-                || (k.starts_with('_') && !matches!(k.as_str(), "_and" | "_or" | "_not" | TYPE_KEY))
+                || (k.starts_with('_')
+                    && !matches!(k.as_str(), "_and" | "_or" | "_not" | TYPE_KEY | LABELS_KEY))
         })
 }
 
@@ -491,9 +502,10 @@ fn parse_expr(v: &Value) -> Result<Expr, String> {
             }
             "_not" => parts.push(Expr::Not(Box::new(parse_expr(val)?))),
             TYPE_KEY => parts.extend(parse_type(val)?),
+            LABELS_KEY => parts.extend(parse_labels(val)?),
             k if k.starts_with('_') => {
                 return Err(format!(
-                    "`{k}` is not a combinator; use _and, _or, _not, _type, or a field name"
+                    "`{k}` is not a combinator; use _and, _or, _not, _type, _labels, or a field name"
                 ));
             }
             field => {
@@ -549,6 +561,32 @@ fn parse_expr(v: &Value) -> Result<Expr, String> {
     })
 }
 
+/// `{"_labels": {"_contains": "org/audit"}}`: the object carries the label.
+/// A list of ids under `_contains` asks for every one of them.
+fn parse_labels(val: &Value) -> Result<Vec<Expr>, String> {
+    const USE: &str = "`_labels` takes _contains with a label id or a list of them: \
+                       {\"_labels\": {\"_contains\": \"org/audit\"}}";
+    let ops = val.as_object().filter(|o| !o.is_empty()).ok_or(USE)?;
+    let mut out = Vec::new();
+    for (token, arg) in ops {
+        if token != "_contains" {
+            return Err(USE.to_string());
+        }
+        let ids: Vec<&Value> = match arg {
+            Value::Array(list) if list.is_empty() => return Err(USE.to_string()),
+            Value::Array(list) => list.iter().collect(),
+            one => vec![one],
+        };
+        for id in ids {
+            let id = id.as_str().filter(|s| !s.trim().is_empty()).ok_or(USE)?;
+            out.push(Expr::HasLabel {
+                id: id.trim().to_string(),
+            });
+        }
+    }
+    Ok(out)
+}
+
 /// `{"_type": {"_eq": "x"}}`: tests of the object's concrete type, by name.
 /// `_eq` / `_neq` take one type, `_in` / `_nin` a list.
 fn parse_type(val: &Value) -> Result<Vec<Expr>, String> {
@@ -584,7 +622,7 @@ fn types_of_mut<'a>(e: &'a mut Expr, out: &mut Vec<&'a mut Expr>) {
     match e {
         Expr::And(list) | Expr::Or(list) => list.iter_mut().for_each(|e| types_of_mut(e, out)),
         Expr::Not(e) => types_of_mut(e, out),
-        Expr::Cmp { .. } | Expr::Related { .. } => {}
+        Expr::Cmp { .. } | Expr::Related { .. } | Expr::HasLabel { .. } => {}
         Expr::TypeIs { .. } => out.push(e),
     }
 }
@@ -595,8 +633,9 @@ fn fields_of(e: &Expr, out: &mut Vec<String>) {
         Expr::And(list) | Expr::Or(list) => list.iter().for_each(|e| fields_of(e, out)),
         Expr::Not(e) => fields_of(e, out),
         Expr::Cmp { path, .. } => out.push(path[0].clone()),
-        // Fields of the related type, checked against it by the planner.
-        Expr::Related { .. } | Expr::TypeIs { .. } => {}
+        // Fields of the related type, checked against it by the planner;
+        // labels are a system field every type has.
+        Expr::Related { .. } | Expr::TypeIs { .. } | Expr::HasLabel { .. } => {}
     }
 }
 
@@ -606,7 +645,7 @@ fn related_of_mut<'a>(e: &'a mut Expr, out: &mut Vec<&'a mut Expr>) {
     match e {
         Expr::And(list) | Expr::Or(list) => list.iter_mut().for_each(|e| related_of_mut(e, out)),
         Expr::Not(e) => related_of_mut(e, out),
-        Expr::Cmp { .. } | Expr::TypeIs { .. } => {}
+        Expr::Cmp { .. } | Expr::TypeIs { .. } | Expr::HasLabel { .. } => {}
         Expr::Related { .. } => out.push(e),
     }
 }
@@ -616,7 +655,7 @@ fn has_related(e: &Expr) -> bool {
     match e {
         Expr::And(list) | Expr::Or(list) => list.iter().any(has_related),
         Expr::Not(e) => has_related(e),
-        Expr::Cmp { .. } | Expr::TypeIs { .. } => false,
+        Expr::Cmp { .. } | Expr::TypeIs { .. } | Expr::HasLabel { .. } => false,
         Expr::Related { .. } => true,
     }
 }
@@ -695,6 +734,11 @@ fn eval(e: &Expr, node: &ObjectNode, id: &Value) -> bool {
         Expr::Related { matched, .. } => matched
             .as_ref()
             .is_some_and(|m| m.contains(&node.instance_id)),
+        Expr::HasLabel { id } => node
+            .value
+            .get(LABELS_KEY)
+            .and_then(Value::as_array)
+            .is_some_and(|l| l.iter().any(|x| x.as_str() == Some(id.as_str()))),
         Expr::TypeIs {
             type_ids, negate, ..
         } => type_ids.contains(&node.type_id) != *negate,
@@ -2004,7 +2048,7 @@ fn related_type_ids(e: &Expr, out: &mut Vec<String>) {
     match e {
         Expr::And(list) | Expr::Or(list) => list.iter().for_each(|e| related_type_ids(e, out)),
         Expr::Not(e) => related_type_ids(e, out),
-        Expr::Cmp { .. } | Expr::TypeIs { .. } => {}
+        Expr::Cmp { .. } | Expr::TypeIs { .. } | Expr::HasLabel { .. } => {}
         Expr::Related { hop, .. } => {
             for t in hop.iter().flat_map(|h| &h.node_type_ids) {
                 if !out.contains(t) {

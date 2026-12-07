@@ -2080,6 +2080,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2141,6 +2156,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2202,6 +2232,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2263,6 +2308,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2324,6 +2384,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2385,6 +2460,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2446,6 +2536,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2507,6 +2612,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2568,6 +2688,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2629,6 +2764,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2690,6 +2840,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2751,6 +2916,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2812,6 +2992,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2863,6 +3058,82 @@
       "on_refusal": "boot_fails",
       "registry": "graph-storage",
       "schema": {
+        "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.studio.domain.label.v1~",
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "allOf": [
+          {
+            "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+          },
+          {
+            "properties": {
+              "payload": {
+                "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "_scope": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        ],
+        "type": "object",
+        "x-gts-traits": {
+          "full_text_search": [
+            "/name",
+            "/payload"
+          ],
+          "index": [
+            "/payload/_scope"
+          ],
+          "vector_search": [
+            "/payload/abstract",
+            "/payload/body",
+            "/payload/content",
+            "/payload/description",
+            "/payload/display_name",
+            "/payload/full_name",
+            "/payload/goal",
+            "/payload/heading",
+            "/payload/headline",
+            "/payload/label",
+            "/payload/message",
+            "/payload/name",
+            "/payload/notes",
+            "/payload/purpose",
+            "/payload/rationale",
+            "/payload/statement",
+            "/payload/summary",
+            "/payload/title"
+          ]
+        }
+      },
+      "type_id": "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.studio.domain.label.v1~"
+    },
+    {
+      "gear": "studio-domain-model",
+      "on_refusal": "boot_fails",
+      "registry": "graph-storage",
+      "schema": {
         "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.studio.domain.link.v1~",
         "$schema": "http://json-schema.org/draft-07/schema#",
         "allOf": [
@@ -2873,6 +3144,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2934,6 +3220,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -2995,6 +3296,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3056,6 +3372,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3117,6 +3448,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3178,6 +3524,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3239,6 +3600,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3300,6 +3676,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3361,6 +3752,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3422,6 +3828,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3483,6 +3904,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3544,6 +3980,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3605,6 +4056,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3666,6 +4132,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3727,6 +4208,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3788,6 +4284,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3849,6 +4360,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3910,6 +4436,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -3971,6 +4512,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -4032,6 +4588,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -4093,6 +4664,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -4154,6 +4740,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -4215,6 +4816,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -4276,6 +4892,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -4337,6 +4968,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -4398,6 +5044,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -4459,6 +5120,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -4520,6 +5196,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -4581,6 +5272,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -4642,6 +5348,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -4703,6 +5424,21 @@
             "properties": {
               "payload": {
                 "properties": {
+                  "_label_meta": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "_labels": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "_scope": {
                     "type": [
                       "string",
@@ -5776,6 +6512,19 @@
         "type": "object"
       },
       "type_id": "gts.cf.studio.domain.kit.v1~"
+    },
+    {
+      "gear": "studio-domain-model",
+      "on_refusal": "boot_fails",
+      "registry": "types-registry",
+      "schema": {
+        "$id": "gts://gts.cf.studio.domain.label.v1~",
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "description": "One key of a label vocabulary (ADR-0084): the organization's (`org/<key>`) or one project's (`project/<key>`), a flag or an enum with its values. Objects of every type carry the ids of the labels set on them in `_labels`.",
+        "title": "Label",
+        "type": "object"
+      },
+      "type_id": "gts.cf.studio.domain.label.v1~"
     },
     {
       "gear": "studio-domain-model",

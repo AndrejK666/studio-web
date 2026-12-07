@@ -225,6 +225,8 @@ spec:
             # Private-network hosts a connection may name (a self-hosted GitLab).
             - name: STUDIO_CONNECTOR_PRIVATE_HOSTS
               value: {{ join "," ((.Values.backend.connections).privateHosts | default list) | quote }}
+            - name: STUDIO_DOMAIN_LABELS
+              value: {{ ternary "true" "false" (ne .Values.backend.domainLabels false) | quote }}
             - name: STUDIO_EMBEDDING_PROVIDER
               value: {{ .Values.backend.embedding.provider | quote }}
             - name: STUDIO_EMBED_BASE_URL

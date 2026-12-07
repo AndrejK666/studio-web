@@ -40,6 +40,19 @@
 //! variable can carry them (`${STUDIO_KITS_DISABLED:-}`). A slug no kit has
 //! fails the start: a typo must not leave a kit running that was meant off.
 //! Switching a kit on or off needs a restart, not a rebuild.
+//!
+//! Beside the kits, an edition decides whether the product uses a mechanism
+//! of the core. One so far, `vendor.studio.domain.labels` (ADR-0084 §8):
+//!
+//! ```yaml
+//! vendor:
+//!   studio:
+//!     domain:
+//!       labels: true        # the default; `false` switches labels off
+//! ```
+//!
+//! Off, every domain type still carries the label fields, and the label
+//! routes and label writes answer that labels are off ([`domain_labels_on`]).
 
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
@@ -247,6 +260,29 @@ pub fn from_vendor(section: Option<&Value>) -> Result<Composition> {
 
 static CHOSEN: OnceLock<Composition> = OnceLock::new();
 
+/// Whether labels on domain objects are on, fixed at start.
+static LABELS: OnceLock<bool> = OnceLock::new();
+
+/// `vendor.studio.domain.labels`, read: on unless it says otherwise. A YAML
+/// boolean, or the string an environment variable renders
+/// (`${STUDIO_DOMAIN_LABELS:-true}`); empty is the default. Anything else
+/// fails the start, as a typo in the kits does.
+pub fn domain_labels_from_vendor(section: Option<&Value>) -> Result<bool> {
+    let v = section
+        .and_then(|s| s.get("domain"))
+        .and_then(|d| d.get("labels"));
+    Ok(match v {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => match s.trim().to_ascii_lowercase().as_str() {
+            "" | "true" | "on" | "yes" | "1" => true,
+            "false" | "off" | "no" | "0" => false,
+            other => bail!("vendor.{VENDOR}.domain.labels is `{other}`; write true or false"),
+        },
+        Some(other) => bail!("vendor.{VENDOR}.domain.labels is `{other}`; write true or false"),
+    })
+}
+
 /// Fix the composition for this process from its configuration, before any
 /// gear starts. A second call keeps the first answer.
 pub fn configure(config: &toolkit::bootstrap::AppConfig) -> Result<()> {
@@ -260,7 +296,53 @@ pub fn configure(config: &toolkit::bootstrap::AppConfig) -> Result<()> {
         tracing::info!(edition, off = ?off, "kits: switched off by vendor.{VENDOR}.kits");
     }
     let _ = CHOSEN.set(composition);
+    let labels = domain_labels_from_vendor(section)?;
+    tracing::info!(labels, "domain labels: vendor.{VENDOR}.domain.labels");
+    let _ = LABELS.set(labels);
     Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    static LABELS_OVERRIDE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Labels on or off in place of the process's, on this thread, until the
+/// answer is dropped: an async test on a current-thread runtime keeps it
+/// across its awaits.
+#[cfg(test)]
+#[must_use]
+pub fn domain_labels_switched(on: bool) -> LabelsSwitched {
+    LABELS_OVERRIDE.with(|o| o.set(Some(on)));
+    LabelsSwitched
+}
+
+/// What [`domain_labels_switched`] answers; dropping it ends the override.
+#[cfg(test)]
+pub struct LabelsSwitched;
+
+#[cfg(test)]
+impl Drop for LabelsSwitched {
+    fn drop(&mut self) {
+        LABELS_OVERRIDE.with(|o| o.set(None));
+    }
+}
+
+/// Run `f` with labels on or off in place of the process's, on this thread.
+#[cfg(test)]
+pub fn with_domain_labels<T>(on: bool, f: impl FnOnce() -> T) -> T {
+    let _switched = domain_labels_switched(on);
+    f()
+}
+
+/// Whether this deployment's edition uses labels on domain objects
+/// (ADR-0084 §8). On until the configuration says otherwise.
+pub fn domain_labels_on() -> bool {
+    #[cfg(test)]
+    if let Some(on) = LABELS_OVERRIDE.with(std::cell::Cell::get) {
+        return on;
+    }
+    LABELS.get().copied().unwrap_or(true)
 }
 
 #[cfg(test)]

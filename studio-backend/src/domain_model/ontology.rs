@@ -1913,7 +1913,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!((core, kit, retired), (44, 0, 0));
+        assert_eq!((core, kit, retired), (45, 0, 0));
     }
 
     #[test]
