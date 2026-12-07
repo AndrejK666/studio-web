@@ -643,6 +643,9 @@ pub trait OrgAuthority: Send + Sync + 'static {
     /// The default is the stricter administrative answer, for a test double
     /// that implements only that.
     async fn may_use(&self, ctx: &SecurityContext, org_id: uuid::Uuid, privilege: &str) -> bool {
+        self.may_administer(ctx, org_id, privilege).await
+    }
+
     /// May the caller use `privilege` in one project of the organization:
     /// whoever may in the whole organization, or holds it by a grant scoped
     /// to that project? For administration that is a project's own (its
