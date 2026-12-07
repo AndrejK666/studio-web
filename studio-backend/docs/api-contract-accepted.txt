@@ -3734,6 +3734,8 @@ response	GET /studio-documents/v1/workspaces/{}/types	items.sections.required	bo
 response	GET /studio-documents/v1/workspaces/{}/types	items.sections.title	String	always
 response	GET /studio-domain-model/v1/labels	can_manage_organization	bool	always
 response	GET /studio-domain-model/v1/labels	can_manage_project	bool	optional
+response	GET /studio-domain-model/v1/labels	items	Vec<Value>	always
+response	GET /studio-domain-model/v1/labels	total	u32	always
 response	GET /studio-domain-model/v1/model/graph	edges	Vec<{}>	always
 response	GET /studio-domain-model/v1/model/graph	edges.from	String	always
 response	GET /studio-domain-model/v1/model/graph	edges.payload	Value	always

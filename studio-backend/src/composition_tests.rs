@@ -14,7 +14,9 @@ use toolkit::{GearCtx, GearRegistry};
 use uuid::Uuid;
 
 use super::{
-    Composition, EDITIONS, EDITION_GLASSHOUSE, EDITION_STUDIO, KitGear, domain_labels_from_vendor, domain_labels_on, edition_from_vendor, edition_kits, from_vendor, gear_on, gears_off, kit_available, kit_editions, kit_of, kit_on, known_kits, with, with_domain_labels,
+    Composition, EDITION_GLASSHOUSE, EDITION_STUDIO, EDITIONS, KitGear, domain_labels_from_vendor,
+    domain_labels_on, edition_from_vendor, edition_kits, from_vendor, gear_on, gears_off,
+    kit_available, kit_editions, kit_of, kit_on, known_kits, with, with_domain_labels,
 };
 
 /// Each kit gear and the kit it belongs to (ADR-0079 §7).
