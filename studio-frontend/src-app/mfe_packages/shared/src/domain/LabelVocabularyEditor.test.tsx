@@ -163,7 +163,12 @@ describe('LabelVocabularyEditor', () => {
     render(<LabelVocabularyEditor orgId="o1" />);
     fireEvent.click(document.querySelector('[data-label-edit="org/audit"]')!);
     expect(input('[data-label-key-input]').readOnly).toBe(true);
-    expect(screen.getByText('Fixed once saved: objects carry it.')).toBeTruthy();
+    expect(screen.getByText('Fixed once saved.')).toBeTruthy();
+    expect([...document.querySelectorAll('[data-label-editor] h3')].map((h) => h.textContent)).toEqual([
+      '1Meaning',
+      '2Appearance',
+      '3Rules',
+    ]);
   });
 
   it('shows the values editor for a choice, previews each value, and saves them in order, exclusive', async () => {
@@ -172,6 +177,12 @@ describe('LabelVocabularyEditor', () => {
     expect(document.querySelector('[data-label-values]')).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: 'Choice from a list' }));
     expect(document.querySelector('[data-label-values]')).toBeTruthy();
+    expect([...document.querySelectorAll('[data-label-editor] h3')].map((h) => h.textContent)).toEqual([
+      '1Meaning',
+      '2Values',
+      '3Appearance',
+      '4Rules',
+    ]);
     type(input('[data-label-name]'), 'Client');
     for (const name of ['Acme', 'Globex', 'Initech']) {
       fireEvent.click(document.querySelector('[data-label-value-add]')!);
@@ -180,7 +191,8 @@ describe('LabelVocabularyEditor', () => {
     }
     expect(previewIds()).toEqual(['org/client=acme', 'org/client=globex', 'org/client=initech']);
     fireEvent.click(screen.getByRole('button', { name: 'Move initech up' }));
-    const acmeColour = within(screen.getByRole('radiogroup', { name: 'Colour of acme' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Colour of acme' }));
+    const acmeColour = within(await screen.findByRole('radiogroup', { name: 'Colour of acme' }));
     fireEvent.click(acmeColour.getByRole('radio', { name: 'Success' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Only one value per object' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -204,7 +216,10 @@ describe('LabelVocabularyEditor', () => {
     fireEvent.click(danger);
     expect(danger.getAttribute('aria-checked')).toBe('true');
     expect(document.querySelector('[data-label-preview] [data-label="org/audit"]')).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: 'shield-alert' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Icon: No icon' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'shield-alert' }));
+    await waitFor(() => expect(screen.queryByRole('radiogroup', { name: 'Icon' })).toBeNull());
+    expect(screen.getByRole('button', { name: 'Icon: shield-alert' })).toBeTruthy();
     const all = screen.getByRole('switch', { name: 'Every type, subtypes included' });
     fireEvent.click(all);
     expect(screen.getByText('Choose at least one type, or every type.')).toBeTruthy();
