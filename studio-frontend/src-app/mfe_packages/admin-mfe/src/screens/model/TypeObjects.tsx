@@ -379,7 +379,7 @@ export function ObjectCard({
   labelPlace?: string | null;
   onBack: () => void;
 }) {
-  const { t, language, container } = useAdmin();
+  const { t, container } = useAdmin();
   const vocabulary = useLabelVocabulary(orgId, labelPlace);
   // What the object carries, as the last label write here answered.
   const [labels, setLabels] = useState<string[]>(() => labelsOf(row.value));
