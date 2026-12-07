@@ -745,3 +745,61 @@ async fn specs_per_source_counts_the_same_from_the_tables() {
     }
     keys_count_as_rows_did(&data, ws, p).await;
 }
+
+/// Under the model, a document's labels are a record of their own and go
+/// with the binding as the tables' would (ADR-0084 §3.1).
+#[tokio::test]
+async fn a_bindings_labels_go_with_it_in_the_model_too() {
+    use super::entity::document_label;
+    use super::repo::document_label_id;
+
+    let r = rig().await;
+    let project = Uuid::new_v4();
+    let a = binding(r.ws, "n-a", "docs/a.md", 0);
+    let b = binding(r.ws, "n-b", "docs/b.md", 0);
+    r.data
+        .upsert_bindings(&ctx(), &[a.clone(), b.clone()])
+        .await
+        .unwrap();
+    for subject in [a.id, b.id] {
+        r.data
+            .put_document_label(
+                &ctx(),
+                document_label::Model {
+                    id: document_label_id(project, subject),
+                    tenant_id: r.ws,
+                    project_id: project,
+                    subject_kind: "binding".to_string(),
+                    subject_id: subject,
+                    labels: json!(["org/audit"]),
+                    label_meta: json!({}),
+                    updated_at: at(0),
+                },
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        r.data
+            .list_document_labels(&ctx(), r.ws, project)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    let (in_model, _) = r
+        .port
+        .query(&ctx(), json!({"type": "document-label"}))
+        .await
+        .unwrap();
+    assert_eq!(in_model.len(), 2, "kept in the model, not the tables");
+
+    r.data.delete_bindings(&ctx(), r.ws, &[a.id]).await.unwrap();
+    let left = r
+        .data
+        .list_document_labels(&ctx(), r.ws, project)
+        .await
+        .unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].subject_id, b.id);
+}

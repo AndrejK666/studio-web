@@ -22,11 +22,11 @@ use uuid::Uuid;
 
 use super::entity::{
     analysis, application_part, delivery_history, delivery_limit, delivery_scope, doc_type,
-    document, document_binding, spec_decision, spec_extraction, spec_judgement, spec_review,
-    spec_term, spec_upload,
+    document, document_binding, document_label, spec_decision, spec_extraction, spec_judgement,
+    spec_review, spec_term, spec_upload,
 };
 use super::model_table::{ModelTable, TableRow, TableStorage, need};
-use super::repo::{DocScope, DocumentsRepo, spec_review_id, spec_upload_id};
+use super::repo::{DocScope, DocumentsRepo, document_label_id, spec_review_id, spec_upload_id};
 use crate::domain_model::port::{DomainObjects, TypeNeed};
 
 macro_rules! row {
@@ -173,6 +173,21 @@ row!(
         ("content", "string?"),
         ("created_by", "string"),
         ("created_at", "timestamp"),
+    ]
+);
+row!(
+    document_label,
+    "document-label",
+    "Document Labels",
+    "The labels one project put on one of its documents, from the label vocabularies.",
+    |r| Some(r.project_id),
+    [
+        ("project_id", "string"),
+        ("subject_kind", "binding | document"),
+        ("subject_id", "string"),
+        ("labels", "JSON"),
+        ("label_meta", "JSON"),
+        ("updated_at", "timestamp"),
     ]
 );
 row!(
@@ -422,6 +437,12 @@ impl DocumentsData {
         }
     }
 
+    /// The caller acting in the organization `owner` (a workspace, a
+    /// project) belongs to: where its model and label vocabularies are.
+    pub async fn in_org_of(&self, ctx: &SecurityContext, owner: Uuid) -> SecurityContext {
+        self.table.in_org_of(ctx, owner).await
+    }
+
     /// The tables strategy, with the model still reachable to move back from.
     #[cfg(test)]
     pub fn back_to_tables_with(repo: Arc<DocumentsRepo>, port: Arc<dyn DomainObjects>) -> Self {
@@ -496,6 +517,7 @@ impl DocumentsData {
                         spec_review,
                         spec_term,
                         spec_upload,
+                        document_label,
                         document,
                         document_binding,
                         application_part,
@@ -522,6 +544,7 @@ impl DocumentsData {
                     spec_review => all_spec_reviews,
                     spec_term => all_spec_terms,
                     spec_upload => all_spec_uploads,
+                    document_label => all_document_labels,
                     document => all_docs,
                     document_binding => all_bindings,
                     application_part => all_parts,
@@ -613,6 +636,7 @@ impl DocumentsData {
                 spec_review => restore_spec_reviews,
                 spec_term => restore_spec_terms,
                 spec_upload => restore_spec_uploads,
+                document_label => restore_document_labels,
                 application_part => restore_parts,
                 delivery_scope => restore_scopes,
                 delivery_limit => restore_limits,
@@ -1081,6 +1105,122 @@ impl DocumentsData {
         self.repo.delete_spec_upload(workspace_id, id).await
     }
 
+    // ── document labels (ADR-0084 §3.1) ─────────────────────────────────────
+
+    /// The labels one project put on its documents.
+    pub async fn list_document_labels(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        project_id: Uuid,
+    ) -> Result<Vec<document_label::Model>> {
+        if let Some((port, ref ctx)) = at!(
+            self,
+            ctx,
+            document_label::Model,
+            workspace_id,
+            all_document_labels
+        ) {
+            return self
+                .in_project(ctx, port.as_ref(), workspace_id, project_id)
+                .await;
+        }
+        self.repo
+            .list_document_labels(workspace_id, project_id)
+            .await
+    }
+
+    /// One document's labels in one project, `None` when it has none.
+    pub async fn get_document_label(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        subject_id: Uuid,
+    ) -> Result<Option<document_label::Model>> {
+        let id = document_label_id(project_id, subject_id);
+        Ok(self
+            .list_document_labels(ctx, workspace_id, project_id)
+            .await?
+            .into_iter()
+            .find(|l| l.id == id))
+    }
+
+    /// Store one document's labels in one project; an empty set removes
+    /// the record.
+    pub async fn put_document_label(
+        &self,
+        ctx: &SecurityContext,
+        m: document_label::Model,
+    ) -> Result<()> {
+        let empty = m.labels.as_array().is_none_or(Vec::is_empty);
+        if let Some((port, ref ctx)) = at!(
+            self,
+            ctx,
+            document_label::Model,
+            m.tenant_id,
+            all_document_labels
+        ) {
+            if empty {
+                self.table
+                    .remove::<document_label::Model>(ctx, port.as_ref(), &[m.id])
+                    .await?;
+                return Ok(());
+            }
+            return self.table.put(ctx, port.as_ref(), vec![m], None).await;
+        }
+        if empty {
+            self.repo
+                .delete_document_labels_by_id(m.tenant_id, &[m.id])
+                .await?;
+            return Ok(());
+        }
+        self.repo.put_document_label(m).await
+    }
+
+    /// Drop the labels every project put on these documents (bindings or
+    /// authored documents, by id): they go with the document.
+    pub async fn drop_document_labels(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        subjects: &[Uuid],
+    ) -> Result<()> {
+        if subjects.is_empty() {
+            return Ok(());
+        }
+        if let Some((port, ref ctx)) = at!(
+            self,
+            ctx,
+            document_label::Model,
+            workspace_id,
+            all_document_labels
+        ) {
+            for chunk in subjects.chunks(1_000) {
+                let rows: Vec<document_label::Model> = self
+                    .table
+                    .list(
+                        ctx,
+                        port.as_ref(),
+                        json!({"tenant_id": {"_eq": workspace_id}, "subject_id": {"_in": ids(chunk)}}),
+                        None,
+                    )
+                    .await?;
+                let found: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+                if !found.is_empty() {
+                    self.table
+                        .remove::<document_label::Model>(ctx, port.as_ref(), &found)
+                        .await?;
+                }
+            }
+            return Ok(());
+        }
+        self.repo
+            .delete_document_labels_of(workspace_id, subjects)
+            .await
+            .map(|_| ())
+    }
+
     pub async fn list_spec_decisions(
         &self,
         ctx: &SecurityContext,
@@ -1420,6 +1560,7 @@ impl DocumentsData {
         workspace_id: Uuid,
         id: Uuid,
     ) -> Result<bool> {
+        self.drop_document_labels(ctx, workspace_id, &[id]).await?;
         if let Some((port, ref ctx)) = at!(self, ctx, document::Model, workspace_id, all_docs) {
             if self.get_doc(ctx, workspace_id, id).await?.is_none() {
                 return Ok(false);
@@ -1663,6 +1804,15 @@ impl DocumentsData {
         let Some(first) = models.first() else {
             return Ok(());
         };
+        // A file ruled not a document is no longer one of the project's
+        // documents: its labels go, as they would with the binding.
+        let not_documents: Vec<Uuid> = models
+            .iter()
+            .filter(|m| m.state == "not_a_document")
+            .map(|m| m.id)
+            .collect();
+        self.drop_document_labels(ctx, first.tenant_id, &not_documents)
+            .await?;
         if let Some((port, ref ctx)) = at!(
             self,
             ctx,
@@ -1703,6 +1853,7 @@ impl DocumentsData {
         id: Uuid,
     ) -> Result<bool> {
         if self.table.port().is_none() {
+            self.drop_document_labels(ctx, workspace_id, &[id]).await?;
             return self.repo.delete_binding(workspace_id, id).await;
         }
         Ok(self.delete_bindings(ctx, workspace_id, &[id]).await? > 0)
@@ -1718,6 +1869,7 @@ impl DocumentsData {
         if ids.is_empty() {
             return Ok(0);
         }
+        self.drop_document_labels(ctx, workspace_id, ids).await?;
         if let Some((port, ref ctx)) = at!(
             self,
             ctx,
@@ -1761,6 +1913,7 @@ pub(super) fn table_needs() -> Vec<TypeNeed> {
         spec_decision::Model::need(),
         spec_review::Model::need(),
         spec_upload::Model::need(),
+        document_label::Model::need(),
         spec_term::Model::need(),
         document::Model::need(),
         document_binding::Model::need(),

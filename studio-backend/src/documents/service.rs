@@ -74,6 +74,12 @@ pub struct SyncAnalysis {
 }
 
 impl DocumentsService {
+    /// Where this gear's records live, for its sibling modules
+    /// (`doc_labels`).
+    pub(super) fn data(&self) -> &super::data::DocumentsData {
+        &self.data
+    }
+
     pub fn new(
         repo: Arc<DocumentsRepo>,
         account_management: Arc<dyn AccountManagementClient>,

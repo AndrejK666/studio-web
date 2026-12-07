@@ -700,6 +700,7 @@
       "POST /studio-documents/v1/review-requests",
       "POST /studio-documents/v1/review-requests/{request_id}/approvals",
       "POST /studio-documents/v1/review-requests/{request_id}/cancel",
+      "POST /studio-documents/v1/spec-rows/{id}/labels",
       "POST /studio-documents/v1/spec-pipeline/runs",
       "PUT /studio-documents/v1/spec-pipeline/settings"
     ]
@@ -713,6 +714,7 @@
         "document-type",
         "document-analysis",
         "spec-upload",
+        "document-label",
         "decision",
         "review-request",
         "approval",
@@ -729,6 +731,7 @@
         "POST /studio-documents/v1/review-requests",
         "POST /studio-documents/v1/review-requests/{request_id}/approvals",
         "POST /studio-documents/v1/review-requests/{request_id}/cancel",
+        "POST /studio-documents/v1/spec-rows/{id}/labels",
         "POST /studio-documents/v1/spec-pipeline/runs",
         "PUT /studio-documents/v1/spec-pipeline/settings"
       ]

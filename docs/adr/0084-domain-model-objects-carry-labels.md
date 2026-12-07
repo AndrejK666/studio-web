@@ -8,7 +8,7 @@ date: 2026-12-07
 
 **ID**: `cpt-studio-adr-domain-labels`
 
-Status: **proposed** · Date: 2026-12-07 · Extends ADR-0066 (the domain read model and `/query`), ADR-0070 (the core model; kits bring types; installed, dormant, absent) and ADR-0079 (the core knows no kit) · Uses ADR-0035 (who reads and writes domain objects) and ADR-0069 §4 (which kits act where)
+Status: **proposed** · Date: 2026-12-07 · Amended 2026-12-07 (§3.1: a project's spec documents carry labels too; revises decision 2's reach) · Extends ADR-0066 (the domain read model and `/query`), ADR-0070 (the core model; kits bring types; installed, dormant, absent) and ADR-0079 (the core knows no kit) · Uses ADR-0035 (who reads and writes domain objects) and ADR-0069 §4 (which kits act where)
 
 ## Table of Contents
 
@@ -20,6 +20,7 @@ Status: **proposed** · Date: 2026-12-07 · Extends ADR-0066 (the domain read mo
   - [1. A label](#1-a-label)
   - [2. Vocabularies on levels](#2-vocabularies-on-levels)
   - [3. What carries labels](#3-what-carries-labels)
+    - [3.1 A project's spec documents](#31-a-projects-spec-documents)
   - [4. Storage and the write path](#4-storage-and-the-write-path)
   - [5. Query](#5-query)
   - [6. Who labels](#6-who-labels)
@@ -46,7 +47,9 @@ and kits need to bring marks of their domain (a compliance kit: `pii`,
 `gdpr`). How are labels declared, stored, queried, set and shown?
 
 Out of scope: the entities and terms extracted from a project's documents
-(`documents/spec_model/`) have a mechanism of their own.
+(`documents/spec_model/`) have a mechanism of their own. A project's spec
+documents themselves (the Specs tab's rows) are in scope since the amendment
+of 2026-12-07 (§3.1).
 
 ## Considered Options
 
@@ -91,7 +94,8 @@ ask for a privilege to set it (`assign`, §6).
   versioned with the kit (§2.1).
 
 A project sees the labels of the kits acting in it (ADR-0069 §4), `org/*` and
-its own `project/*`. An object of the organization's level sees `org/*` and
+its own `project/*`. The same vocabularies label the project's spec documents
+(§3.1): there is no vocabulary of documents' own. An object of the organization's level sees `org/*` and
 the kits' `organization` labels.
 
 The same key in two vocabularies is two labels: `org/pii` and
@@ -140,6 +144,58 @@ come in phase 3, shown on the type's objects as inherited; until then and
 afterwards a filter matches the object's own labels. Labels on **fields and
 relations** are phase 4; a relation's labels would live on its source object,
 since the read model's edges carry no payload.
+
+#### 3.1 A project's spec documents
+
+*Amended 2026-12-07. This revises the reach of decision 2: the vocabularies
+were the objects' only; they now label a project's documents as well.*
+
+A Specs tab row is not a domain object: it is a repository file bound to a
+type (a binding, `studio_document_bindings`) or a document written in Studio
+(`studio_documents`), merged by `documents/spec_rows.rs`. It carries labels
+from **the same vocabularies**, shown with the same chips, picker and filter,
+and checked by the same rules; only the storage differs.
+
+- **Storage is the documents gear's**, not `_labels` on a domain object: one
+  record per document per project, `studio_document_labels` (`m0032`; the
+  `document-label` row type under the `model` storage, ADR-0066 §8a), keyed by
+  `(project, subject)` where the subject is the spec row's own id — the
+  binding's or the authored document's. A workspace document several projects
+  inherit carries each project's own labels. The record holds `labels` and
+  `label_meta` in the shape §4 gives an object.
+- **What applies to a document.** A spec document is labelled as the core type
+  `document` (ADR-0070 §1), so no reserved target is needed: a label applies to
+  documents when its `applies_to` names `document`, one of its bases, or `*`.
+  `*` therefore covers documents too. A subtype of `document` (`adr`, a kit's
+  `policy`) does not: a spec row is typed by the workspace's document types,
+  not by the model's subtypes.
+- **Validation is the domain model's.** The documents gear never decides what
+  a label may be: it asks the domain model's `RecordLabels` port
+  (`domain_model::port`), which runs the very `change_labels` that
+  `POST /mutate` runs — the vocabulary the project sees, a flag without a
+  value, an enum's listed values, `exclusive` replacing the old value,
+  `assign: privilege:<name>` — and answers the new labels and meta. The core
+  knows nothing of the documents gear (ADR-0079); the gear stores the answer.
+- **Who labels a document**: whoever may change the document's binding in
+  that project (a member of the project, as for `PUT …/document-bindings/{id}`
+  and the bulk Confirm), plus the privilege a label asks for (§6).
+- **The write** is `POST /studio-documents/v1/spec-rows/{id}/labels`,
+  `{ project_id, add, remove, actor }` shaped like the `label` operation of
+  `/mutate`, answering the document's labels and meta. The refusals carry the
+  same codes as on objects: `DOMAIN_LABELS_OFF`,
+  `DOMAIN_LABEL_PRIVILEGE_REQUIRED`, `DOMAIN_LABEL` not found, an invalid
+  argument for a label that does not fit. A file nothing has bound, or one
+  ruled not a document, takes no labels (`400`); an id the project does not
+  have answers `404`.
+- **The read**: `GET /studio-documents/v1/spec-rows` carries each row's
+  `labels` and `label_meta`; the Specs tab filters by label in the browser, as
+  it filters by queue.
+- **Labels go with the document**: deleting an authored document, forgetting
+  a binding, or ruling the file not a document (by a person or a scan) drops
+  its labels in every project. Resetting a binding to undecided keeps them:
+  it is still the project's document, its type reopened.
+- **Off** in the edition (§8), the write answers `DOMAIN_LABELS_OFF` and the
+  rows carry no `labels`.
 
 ### 4. Storage and the write path
 
@@ -202,6 +258,8 @@ labels and overrides.
   `domain_label_objects` says so with `"actor": "agent"` on `/mutate`, by
   convention.
 - A **gear** sets and removes only its own kit's labels (§4).
+- A **project's spec document** (§3.1): whoever may change its binding in the
+  project, plus the privilege a label asks for, exactly as for an object.
 
 ### 7. Screens
 
@@ -217,6 +275,10 @@ Phase 1 puts them on the screens that show domain objects:
 | a level's attributes (`ObjectAttributes`) | chips and the picker on the level's own object |
 | Admin › Views (`ViewEditor`, `ViewTable`) | "has label" in a view's condition, a Labels column |
 | Organization › Labels, Project › Settings › Labels | the vocabulary: add, change, delete `org`/`project` labels; kits' labels read-only, with hide and display overrides (phase 2) |
+
+The project's Specs tab (`projects-mfe` `SpecsTable`) shows a Labels column
+with the chips, sets a row's labels through the picker narrowed to labels that
+apply to documents, and filters by label in its toolbar (§3.1).
 
 Phase 2 colours the type graph by label, adds facets and overview tiles
 (including the project's overview, which needs the overview-blocks port on
@@ -237,7 +299,7 @@ and `backend.domainLabels` in the Helm chart; the frontend reads it as
 
 | Phase | What |
 |---|---|
-| 1 | `_labels`/`_label_meta` on every type; gear writes keep them (tested); `_contains` filter (served by the payload GIN index); type `label`; `org` and `project` vocabularies (`flag`, `enum`); `GET /labels`; the edition switch; setting labels on one or many objects; chips and filter on the screens of §7; the vocabulary screens |
+| 1 | `_labels`/`_label_meta` on every type; gear writes keep them (tested); `_contains` filter (served by the payload GIN index); type `label`; `org` and `project` vocabularies (`flag`, `enum`); `GET /labels`; the edition switch; setting labels on one or many objects; chips and filter on the screens of §7; the vocabulary screens; labels on a project's spec documents (§3.1) |
 | 2 | `labels` in `kit.json` and a sample `compliance` kit; dormant, hide and overrides; `_has_key`, `group_by` facets; graph colouring; overview tiles; gears' own labels at sync; `text` |
 | 3 | labels on types, shown as inherited; rules that set labels; history through the ADR-0067 journal once it exists |
 | 4 | labels on fields and relations; policies over labels as findings |
@@ -252,15 +314,25 @@ and `backend.domainLabels` in the Helm chart; the frontend reads it as
   phase 2, each in both executors.
 - An agent's labels are applied without review; the record of who started it
   is what makes them accountable.
+- A document's labels are stored apart from the objects' (§3.1): a domain
+  query (`_labels._contains`) does not find spec documents, and the Specs tab
+  filters its own rows. One vocabulary and one rule set keep the two from
+  drifting; a query across both would need the documents gear to answer it.
 
 ## More Information
 
 - Design discussion: the decisions taken on 2026-12-07 are this ADR's §2–§8.
+- Amendment 2026-12-07: documents carry labels from the same vocabularies,
+  stored by the documents gear (§3.1); this revises the reach of decision 2.
 
 ## Traceability
 
 - Code: `studio-backend/src/domain_model/` (`gts.rs`, `store.rs`, `query.rs`,
-  `query/sql.rs`, `migrations.rs`, labels routes), `studio-backend/src/kit_registry/`
-  (phase 2), `studio-frontend/src-app/mfe_packages/shared/src/domain/`,
-  `studio-frontend/src-app/mfe_packages/admin-mfe/`
+  `query/sql.rs`, `migrations.rs`, `labels.rs` with the `RecordLabels` port,
+  labels routes), `studio-backend/src/documents/` (`doc_labels.rs`,
+  `entity.rs` `document_label`, `migrations.rs` `m0032`, `data.rs`, the
+  `spec-rows` routes), `studio-backend/src/kit_registry/` (phase 2),
+  `studio-frontend/src-app/mfe_packages/shared/src/domain/`,
+  `studio-frontend/src-app/mfe_packages/admin-mfe/`,
+  `studio-frontend/src-app/mfe_packages/projects-mfe/src/screens/project/sections/specs/`
 - Extends: ADR-0066, ADR-0070, ADR-0079

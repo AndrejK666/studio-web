@@ -326,6 +326,13 @@ impl RestApiCapability for StudioDomainModelGear {
                 );
             })
             .ok();
+        // Labels on records another gear keeps (ADR-0084 §3.1): the
+        // documents gear asks the vocabularies through this.
+        ctx.client_hub()
+            .register::<dyn labels::RecordLabels>(Arc::new(labels::ServiceRecordLabels {
+                service: service.clone(),
+                rights: labels::AuthorityRights(authority.clone()),
+            }));
         let access = ctx
             .client_hub()
             .get::<dyn account_management_sdk::AccountManagementClient>()

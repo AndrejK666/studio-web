@@ -367,6 +367,59 @@ pub mod spec_decision {
 /// A source a member uploaded for the project domain model to read — CSV,
 /// JSON or plain text — kept out of the repository
 /// (`docs/project-domain-model.md`, "Uploaded sources").
+/// The labels one project put on one of its documents (ADR-0084 §3.1):
+/// words from the organization's, the project's and the kits' vocabularies,
+/// kept here next to the document's type binding rather than on a domain
+/// object.
+pub mod document_label {
+    use sea_orm::entity::prelude::*;
+    use time::OffsetDateTime;
+    use toolkit_db::secure::Scopable;
+    use uuid::Uuid;
+
+    #[derive(
+        Clone,
+        Debug,
+        PartialEq,
+        Eq,
+        DeriveEntityModel,
+        Scopable,
+        serde::Serialize,
+        serde::Deserialize,
+    )]
+    #[sea_orm(table_name = "studio_document_labels")]
+    #[secure(tenant_col = "tenant_id", resource_col = "id", no_owner, no_type)]
+    pub struct Model {
+        /// Deterministic v5 UUID of `(project, subject)`: one set of labels
+        /// per document per project.
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: Uuid,
+        /// The workspace the document's records are kept in.
+        pub tenant_id: Uuid,
+        /// The project that labelled it: a workspace-wide document inherited
+        /// by several projects carries each one's own labels.
+        pub project_id: Uuid,
+        /// `binding` (a repository file bound to a type) or `document` (one
+        /// written in Studio).
+        pub subject_kind: String,
+        /// The binding's or the document's id: what a spec row's `id` is.
+        pub subject_id: Uuid,
+        /// The label ids, `org/audit`, `org/client=acme`, in the order set.
+        #[sea_orm(column_type = "JsonBinary")]
+        pub labels: serde_json::Value,
+        /// `{ id: { source, by, at } }`, as `_label_meta` on an object.
+        #[sea_orm(column_type = "JsonBinary")]
+        pub label_meta: serde_json::Value,
+        #[serde(with = "crate::documents::stamp")]
+        pub updated_at: OffsetDateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
 pub mod spec_upload {
     use sea_orm::entity::prelude::*;
     use time::OffsetDateTime;

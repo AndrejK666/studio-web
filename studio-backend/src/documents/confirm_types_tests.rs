@@ -39,8 +39,8 @@ use super::service::{ConfirmSkip, DocumentsService};
 
 /// organization → workspace → { project, another project }, and a second
 /// workspace beside the first. Fresh ids per test: the database is shared.
-struct Tree {
-    parents: HashMap<Uuid, Uuid>,
+pub(super) struct Tree {
+    pub(super) parents: HashMap<Uuid, Uuid>,
 }
 
 impl Tree {

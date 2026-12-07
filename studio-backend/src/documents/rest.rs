@@ -8897,6 +8897,42 @@ pub struct SpecRowDto {
     /// portal deciding it again is how two screens start disagreeing about
     /// what needs review.
     pub queues: Vec<String>,
+    /// The labels the project put on this document, from the label
+    /// vocabularies (ADR-0084 §3.1): `org/audit`, `org/client=acme`. Absent
+    /// when this deployment does not use labels; empty when it has none.
+    pub labels: Option<Vec<String>>,
+    /// Who set each label, when and from where: `{ id: { source, by, at } }`.
+    /// Absent with `labels`.
+    pub label_meta: Option<serde_json::Value>,
+}
+
+/// Labels to add to and remove from one of a project's documents.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct LabelSpecRowDto {
+    /// The project whose labels these are.
+    pub project_id: Uuid,
+    /// Label ids to add, after `remove`. A value of an exclusive enum
+    /// replaces the value the document had.
+    #[serde(default)]
+    pub add: Vec<String>,
+    /// Label ids to remove; a key without a value removes every value of it.
+    #[serde(default)]
+    pub remove: Vec<String>,
+    /// `person` (the default) or `agent`, as on `POST /mutate`.
+    #[serde(default)]
+    pub actor: Option<String>,
+}
+
+/// One document's labels after a change.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct SpecRowLabelsDto {
+    /// The spec row's id: a binding's or an authored document's.
+    pub id: Uuid,
+    pub labels: Vec<String>,
+    /// `{ id: { source, by, at } }`.
+    pub label_meta: serde_json::Value,
 }
 
 /// How many rows are in each queue.
@@ -9022,6 +9058,18 @@ async fn list_spec_rows(
     let workspace_id = parent_workspace(&service, &ctx, project_id).await?;
     let (rows, files_known, reviews_known, repos_known) =
         spec_rows_of(&ctx, &service, &quality, workspace_id, project_id).await?;
+    // The labels the project put on its documents (ADR-0084 §3.1), when the
+    // edition uses labels.
+    let mut labels = if crate::composition::domain_labels_on() {
+        Some(
+            service
+                .spec_row_labels(&ctx, workspace_id, project_id)
+                .await
+                .map_err(internal)?,
+        )
+    } else {
+        None
+    };
     let counts = super::spec_rows::counts(&rows)
         .into_iter()
         .map(|(queue, count)| SpecCountDto {
@@ -9032,7 +9080,13 @@ async fn list_spec_rows(
 
     let items: Vec<SpecRowDto> = rows
         .into_iter()
-        .map(|r| SpecRowDto {
+        .map(|r| {
+            let own = labels.as_mut().map(|l| l.remove(&r.id).unwrap_or_default());
+            (r, own)
+        })
+        .map(|(r, own)| SpecRowDto {
+            labels: own.as_ref().map(|l| l.labels.clone()),
+            label_meta: own.map(|l| serde_json::Value::Object(l.meta)),
             queues: super::spec_rows::queues_of(&r)
                 .into_iter()
                 .map(|q| q.as_str().to_owned())
@@ -9065,6 +9119,100 @@ async fn list_spec_rows(
             repos_known,
             counts,
         },
+    }))
+}
+
+/// What a label change on a document answers when it was refused: the
+/// codes the domain model's label routes answer (ADR-0084 §8).
+fn document_label_problem(e: anyhow::Error) -> CanonicalError {
+    use super::doc_labels::{DocLabelError, doc_label_error};
+    use crate::domain_model::port::{LabelError, label_error};
+    if let Some(error) = label_error(&e) {
+        return match error {
+            LabelError::Off => DocumentsError::failed_precondition()
+                .with_precondition_violation(
+                    "domain.labels",
+                    error.to_string(),
+                    "DOMAIN_LABELS_OFF",
+                )
+                .create(),
+            LabelError::ManageRequired => DocumentsError::permission_denied()
+                .with_reason("DOMAIN_LABELS_MANAGE_REQUIRED")
+                .create(),
+            LabelError::PrivilegeRequired { .. } => DocumentsError::permission_denied()
+                .with_reason("DOMAIN_LABEL_PRIVILEGE_REQUIRED")
+                .create(),
+            LabelError::VocabularyOnly => DocumentsError::permission_denied()
+                .with_reason("DOMAIN_LABEL_VOCABULARY_ONLY")
+                .create(),
+            LabelError::NotFound(m) => DocumentsError::not_found(m.clone())
+                .with_resource("DOMAIN_LABEL")
+                .create(),
+            LabelError::Invalid(m) => DocumentsError::invalid_argument()
+                .with_constraint(m.clone())
+                .create(),
+        };
+    }
+    match doc_label_error(&e) {
+        Some(DocLabelError::NotFound) => DocumentsError::not_found(e.to_string())
+            .with_resource("document")
+            .create(),
+        Some(DocLabelError::NotADocument) => DocumentsError::invalid_argument()
+            .with_constraint(e.to_string())
+            .create(),
+        None => internal(e),
+    }
+}
+
+/// Add and remove labels on one of a project's documents (ADR-0084 §3.1).
+async fn label_spec_row(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(service): Extension<Arc<DocumentsService>>,
+    Extension(quality): Extension<Quality>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<LabelSpecRowDto>,
+) -> ApiResult<JsonBody<SpecRowLabelsDto>> {
+    crate::domain_model::port::require_labels_on().map_err(|e| document_label_problem(e.into()))?;
+    let source =
+        crate::domain_model::port::LabelSource::parse(body.actor.as_deref()).map_err(|m| {
+            DocumentsError::invalid_argument()
+                .with_constraint(m)
+                .create()
+        })?;
+    let project_id = body.project_id;
+    // Whoever may change the project's bindings may label its documents.
+    let workspace_id = parent_workspace(&service, &ctx, project_id).await?;
+    service
+        .authorize(&ctx, project_id)
+        .await
+        .map_err(no_tenant)?;
+    let vocabulary = quality
+        .hub
+        .get::<dyn crate::domain_model::port::RecordLabels>()
+        .map_err(|e| {
+            CanonicalError::service_unavailable()
+                .with_detail(format!(
+                    "the label vocabularies are not in this deployment: {e}"
+                ))
+                .create()
+        })?;
+    let labels = service
+        .label_spec_document(
+            &ctx,
+            vocabulary.as_ref(),
+            workspace_id,
+            project_id,
+            id,
+            &body.add,
+            &body.remove,
+            source,
+        )
+        .await
+        .map_err(document_label_problem)?;
+    Ok(Json(SpecRowLabelsDto {
+        id,
+        labels: labels.labels,
+        label_meta: serde_json::Value::Object(labels.meta),
     }))
 }
 
@@ -9703,6 +9851,43 @@ pub fn register_routes(
         .json_response_with_schema::<SpecRowListDto>(openapi, StatusCode::OK, "The specs")
         .error_400(openapi)
         .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::post("/studio-documents/v1/spec-rows/{id}/labels")
+        .operation_id("studio_documents.label_spec_row")
+        .summary("Add and remove labels on one of a project's documents")
+        .description(
+            "Labels from the same vocabularies as domain objects (ADR-0084): the \
+             organization's, the project's and the kits'. `id` is a spec row's id: a bound \
+             repository file's binding or an authored document; a file nothing bound, or one \
+             ruled not a document, takes none. Each change is checked as the type `document`: \
+             the label must be in the vocabulary the project sees and apply to documents \
+             (`applies_to` naming `document`, one of its bases, or `*`); a value of an \
+             exclusive enum replaces the one the document had; a label that says `assign: \
+             privilege:<name>` needs that privilege. Whoever may change the project's bindings \
+             may label its documents. The labels are the project's: a workspace document \
+             several projects inherit carries each one's own. Off in this deployment \
+             (`vendor.studio.domain.labels`), the call answers `DOMAIN_LABELS_OFF`.",
+        )
+        .tag("StudioDocuments")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param(
+            "id",
+            "The spec row's id: a binding's or an authored document's",
+        )
+        .json_request::<LabelSpecRowDto>(openapi, "The labels to add and remove")
+        .handler(label_spec_row)
+        .json_response_with_schema::<SpecRowLabelsDto>(
+            openapi,
+            StatusCode::OK,
+            "The document's labels now",
+        )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
         .register(router, openapi);

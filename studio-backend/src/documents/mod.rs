@@ -24,6 +24,7 @@ mod data;
 #[cfg(test)]
 mod data_tests;
 mod delivery;
+mod doc_labels; // labels on a project's spec documents (ADR-0084 §3.1)
 mod entity;
 pub(crate) mod gts;
 mod inbox; // review requests in a person's Inbox (the Inbox port, ADR-0079)

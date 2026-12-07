@@ -623,3 +623,78 @@ async fn a_deleted_key_leaves_the_vocabulary_and_stays_on_the_objects() {
         .unwrap_err();
     assert!(matches!(label_error(&e), Some(LabelError::NotFound(_))));
 }
+
+/// A project's spec documents are labelled by the documents gear, which asks
+/// here (ADR-0084 §3.1): the same vocabulary the project sees, `applies_to`
+/// read against `document` and its bases, and the same refusals.
+#[tokio::test]
+async fn a_record_another_gear_keeps_is_labelled_from_the_same_vocabulary() {
+    let s = service().await;
+    s.put_label(
+        &ctx(),
+        &EveryRight,
+        NS_ORG,
+        "pii",
+        None,
+        def(
+            json!({"name": "Personal data", "kind": "flag", "applies_to": ["document"],
+                   "assign": "privilege:compliance.label"}),
+        ),
+    )
+    .await
+    .expect("org/pii");
+    let own = |l: &[&str]| l.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+    let sref = &s;
+    let change = move |rights: &'static dyn LabelRights, add: Vec<String>, remove: Vec<String>| async move {
+        sref.change_record_labels(
+            &ctx(),
+            rights,
+            Some(PROJECT),
+            DOCUMENT_ENTITY,
+            &[],
+            &Map::new(),
+            &add,
+            &remove,
+            LabelSource::Person,
+        )
+        .await
+    };
+
+    // `*` (org/audit) and the project's own flag fit a document.
+    let c = change(&EveryRight, own(&["org/audit", "project/blocked"]), vec![])
+        .await
+        .expect("labels that apply to every type");
+    assert_eq!(c.labels, own(&["org/audit", "project/blocked"]));
+    assert_eq!(c.meta["org/audit"]["source"], "person");
+
+    // `org/client` applies to teams only.
+    let e = change(&EveryRight, own(&["org/client=acme"]), vec![])
+        .await
+        .unwrap_err();
+    assert!(matches!(label_error(&e), Some(LabelError::Invalid(_))));
+
+    // Not in the vocabulary, and another project's label.
+    let e = change(&EveryRight, own(&["org/nope"]), vec![])
+        .await
+        .unwrap_err();
+    assert!(matches!(label_error(&e), Some(LabelError::NotFound(_))));
+
+    // A label that names `document` asks for its privilege.
+    let e = change(&NoRights, own(&["org/pii"]), vec![])
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        label_error(&e),
+        Some(LabelError::PrivilegeRequired { .. })
+    ));
+    let c = change(&EveryRight, own(&["org/pii"]), vec![])
+        .await
+        .expect("org/pii on a document");
+    assert_eq!(c.labels, own(&["org/pii"]));
+
+    let _off = crate::composition::domain_labels_switched(false);
+    let e = change(&EveryRight, own(&["org/audit"]), vec![])
+        .await
+        .unwrap_err();
+    assert_eq!(label_error(&e), Some(&LabelError::Off));
+}

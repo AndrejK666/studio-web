@@ -50,6 +50,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0029::Migration),
             Box::new(m0030::Migration),
             Box::new(m0031::Migration),
+            Box::new(m0032::Migration),
         ]
     }
 }
@@ -1907,6 +1908,66 @@ mod m0031 {
                 .execute_unprepared(
                     "ALTER TABLE studio_document_bindings DROP COLUMN IF EXISTS confirmed_by;",
                 )
+                .await?;
+            Ok(())
+        }
+    }
+}
+
+/// The labels a project puts on its documents (ADR-0084 §3.1). Keyed by the
+/// spec row's subject (a binding or a document) per project. No foreign key:
+/// under the `model` storage the subjects are domain objects, so their
+/// removal drops the labels in `DocumentsData` for both strategies alike.
+mod m0032 {
+    use toolkit_db::sea_orm_migration::prelude::*;
+    use toolkit_db::sea_orm_migration::sea_orm::ConnectionTrait;
+
+    use super::{UNSUPPORTED, is_postgres};
+
+    pub struct Migration;
+
+    impl MigrationName for Migration {
+        fn name(&self) -> &str {
+            "m0032_document_labels"
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl MigrationTrait for Migration {
+        async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+            if !is_postgres(manager) {
+                return Err(DbErr::Custom(UNSUPPORTED.to_owned()));
+            }
+            for sql in [
+                r"
+CREATE TABLE IF NOT EXISTS studio_document_labels (
+    id UUID PRIMARY KEY,
+    tenant_id UUID NOT NULL,
+    project_id UUID NOT NULL,
+    subject_kind TEXT NOT NULL CHECK (subject_kind IN ('binding', 'document')),
+    subject_id UUID NOT NULL,
+    labels JSONB NOT NULL DEFAULT '[]',
+    label_meta JSONB NOT NULL DEFAULT '{}',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (project_id, subject_id)
+);",
+                r"CREATE INDEX IF NOT EXISTS idx_studio_document_labels_project
+    ON studio_document_labels (tenant_id, project_id);",
+                r"CREATE INDEX IF NOT EXISTS idx_studio_document_labels_subject
+    ON studio_document_labels (tenant_id, subject_id);",
+            ] {
+                manager.get_connection().execute_unprepared(sql).await?;
+            }
+            Ok(())
+        }
+
+        async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+            if !is_postgres(manager) {
+                return Err(DbErr::Custom(UNSUPPORTED.to_owned()));
+            }
+            manager
+                .get_connection()
+                .execute_unprepared("DROP TABLE IF EXISTS studio_document_labels;")
                 .await?;
             Ok(())
         }

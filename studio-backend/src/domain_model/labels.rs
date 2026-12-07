@@ -948,11 +948,6 @@ impl DomainModelService {
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default();
-        let stamp = json!({
-            "source": source.as_str(),
-            "by": ctx.subject_id().to_string(),
-            "at": now(),
-        });
         let change = change_labels(
             &current,
             &meta,
@@ -960,17 +955,9 @@ impl DomainModelService {
             remove,
             &vocabulary,
             &ontology.ancestors(&entity_id),
-            &stamp,
+            &stamp(ctx, source),
         )?;
-        for (label, privilege) in &change.privileges {
-            if !rights.holds(ctx, project, privilege).await {
-                return Err(LabelError::PrivilegeRequired {
-                    label: label.clone(),
-                    privilege: privilege.clone(),
-                }
-                .into());
-            }
-        }
+        admit_privileges(ctx, rights, project, &change).await?;
         if change.labels == current && change.meta == meta {
             return Ok(current);
         }
@@ -1008,6 +995,140 @@ impl DomainModelService {
     }
 }
 
+/// What each added label records in its meta: where from, who, when.
+fn stamp(ctx: &SecurityContext, source: LabelSource) -> Value {
+    json!({
+        "source": source.as_str(),
+        "by": ctx.subject_id().to_string(),
+        "at": now(),
+    })
+}
+
+/// Refuse a change whose labels ask for a privilege the caller does not
+/// hold at `project` (`assign: privilege:<name>`, ADR-0084 §6).
+async fn admit_privileges(
+    ctx: &SecurityContext,
+    rights: &dyn LabelRights,
+    project: Option<Uuid>,
+    change: &LabelChange,
+) -> Result<(), LabelError> {
+    for (label, privilege) in &change.privileges {
+        if !rights.holds(ctx, project, privilege).await {
+            return Err(LabelError::PrivilegeRequired {
+                label: label.clone(),
+                privilege: privilege.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The domain type a project's spec documents are labelled as (ADR-0084
+/// §3.1): a label applies to them when its `applies_to` names `document`,
+/// one of its bases, or `*`.
+pub const DOCUMENT_ENTITY: &str = "document";
+
+/// Labels on records another gear keeps, not on domain objects (ADR-0084
+/// §3.1): the documents gear stores a project's spec documents' labels next
+/// to their type bindings, and asks here whether a change fits the
+/// vocabulary. The same words, the same rules and the same refusals as
+/// [`DomainModelService::label_object`]; storing the answer and deciding
+/// who may change the record are the caller's.
+#[async_trait]
+pub trait RecordLabels: Send + Sync {
+    /// Remove `remove`, then add `add`, to a record of the domain type
+    /// `entity` in `project` carrying `current` with `meta`. Refuses with a
+    /// [`LabelError`] when labels are off, a label is not in the vocabulary
+    /// the project sees, does not apply to `entity`, takes another value, or
+    /// asks for a privilege the caller does not hold.
+    #[allow(clippy::too_many_arguments)]
+    async fn change(
+        &self,
+        ctx: &SecurityContext,
+        project: Option<Uuid>,
+        entity: &str,
+        current: &[String],
+        meta: &Map<String, Value>,
+        add: &[String],
+        remove: &[String],
+        source: LabelSource,
+    ) -> anyhow::Result<LabelChange>;
+}
+
+/// [`RecordLabels`] over the domain model's vocabularies and studio-user's
+/// authority: what the assembly registers for other gears.
+pub struct ServiceRecordLabels {
+    pub service: std::sync::Arc<DomainModelService>,
+    pub rights: AuthorityRights,
+}
+
+#[async_trait]
+impl RecordLabels for ServiceRecordLabels {
+    async fn change(
+        &self,
+        ctx: &SecurityContext,
+        project: Option<Uuid>,
+        entity: &str,
+        current: &[String],
+        meta: &Map<String, Value>,
+        add: &[String],
+        remove: &[String],
+        source: LabelSource,
+    ) -> anyhow::Result<LabelChange> {
+        self.service
+            .change_record_labels(
+                ctx,
+                &self.rights,
+                project,
+                entity,
+                current,
+                meta,
+                add,
+                remove,
+                source,
+            )
+            .await
+    }
+}
+
+impl DomainModelService {
+    /// [`RecordLabels::change`], with `rights` to ask about privileges.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn change_record_labels(
+        &self,
+        ctx: &SecurityContext,
+        rights: &dyn LabelRights,
+        project: Option<Uuid>,
+        entity: &str,
+        current: &[String],
+        meta: &Map<String, Value>,
+        add: &[String],
+        remove: &[String],
+        source: LabelSource,
+    ) -> anyhow::Result<LabelChange> {
+        require_on()?;
+        let ontology = self.model(ctx).await?;
+        // A model without the type still labels the record as that type:
+        // `*` and `applies_to: [entity]` fit it.
+        let chain = match ontology.resolve_entity_id(entity) {
+            Some(e) => ontology.ancestors(&e),
+            None => vec![entity.to_owned()],
+        };
+        let vocabulary = self.label_vocabulary(ctx, project).await?;
+        let change = change_labels(
+            current,
+            meta,
+            add,
+            remove,
+            &vocabulary,
+            &chain,
+            &stamp(ctx, source),
+        )?;
+        admit_privileges(ctx, rights, project, &change).await?;
+        Ok(change)
+    }
+}
+
 /// Holds every privilege everywhere: for tests.
 #[cfg(test)]
 pub struct EveryRight;
@@ -1018,6 +1139,62 @@ impl LabelRights for EveryRight {
     async fn holds(&self, _: &SecurityContext, _: Option<Uuid>, _: &str) -> bool {
         true
     }
+}
+
+/// A [`RecordLabels`] over an in-memory model holding `entries` (`(namespace,
+/// key, project, definition)`), for another gear's tests: the real rules,
+/// and every privilege held when `privileged`.
+#[cfg(test)]
+pub async fn record_labels_for_tests(
+    ctx: &SecurityContext,
+    entries: Vec<(&str, &str, Option<Uuid>, Value)>,
+    privileged: bool,
+) -> std::sync::Arc<dyn RecordLabels> {
+    struct InMemory {
+        service: DomainModelService,
+        privileged: bool,
+    }
+
+    #[async_trait]
+    impl RecordLabels for InMemory {
+        async fn change(
+            &self,
+            ctx: &SecurityContext,
+            project: Option<Uuid>,
+            entity: &str,
+            current: &[String],
+            meta: &Map<String, Value>,
+            add: &[String],
+            remove: &[String],
+            source: LabelSource,
+        ) -> anyhow::Result<LabelChange> {
+            let rights: &dyn LabelRights = if self.privileged {
+                &EveryRight
+            } else {
+                &NoRights
+            };
+            self.service
+                .change_record_labels(
+                    ctx, rights, project, entity, current, meta, add, remove, source,
+                )
+                .await
+        }
+    }
+
+    let service = DomainModelService::new(std::sync::Arc::new(
+        super::store::InMemoryDomainStore::default(),
+    ));
+    for (namespace, key, project, def) in entries {
+        let def: LabelDef = serde_json::from_value(def).expect("a label definition");
+        service
+            .put_label(ctx, &EveryRight, namespace, key, project, def)
+            .await
+            .expect("a vocabulary entry");
+    }
+    std::sync::Arc::new(InMemory {
+        service,
+        privileged,
+    })
 }
 
 #[cfg(test)]

@@ -17,8 +17,8 @@ use uuid::Uuid;
 
 use super::entity::{
     analysis, application_part, approval, capability, decision, delivery_history, delivery_limit,
-    delivery_scope, doc_type, document, document_binding, review_request, spec_decision,
-    spec_extraction, spec_judgement, spec_review, spec_term, spec_upload, stage,
+    delivery_scope, doc_type, document, document_binding, document_label, review_request,
+    spec_decision, spec_extraction, spec_judgement, spec_review, spec_term, spec_upload, stage,
 };
 
 /// UUIDv5 namespace for a document type's deterministic id — makes `(tenant,
@@ -86,6 +86,17 @@ pub fn spec_review_id(project_id: Uuid, fact_key: &str) -> Uuid {
     Uuid::new_v5(
         &SPEC_REVIEW_NS,
         format!("{project_id}\u{1f}{fact_key}").as_bytes(),
+    )
+}
+
+const DOCUMENT_LABEL_NS: Uuid = Uuid::from_u128(0x6e24_b0d9_17c3_4a8f_8d52_c4f1_9a07_3be6);
+
+/// Deterministic id for the labels one project put on one document (a
+/// binding or an authored document, by its id).
+pub fn document_label_id(project_id: Uuid, subject_id: Uuid) -> Uuid {
+    Uuid::new_v5(
+        &DOCUMENT_LABEL_NS,
+        format!("{project_id}\u{1f}{subject_id}").as_bytes(),
     )
 }
 
@@ -576,6 +587,84 @@ impl DocumentsRepo {
     }
 
     /// Forget an uploaded source.
+    /// The labels one project put on its documents.
+    pub async fn list_document_labels(
+        &self,
+        workspace_id: Uuid,
+        project_id: Uuid,
+    ) -> Result<Vec<document_label::Model>> {
+        let conn = self.db.conn()?;
+        Ok(document_label::Entity::find()
+            .filter(document_label::Column::ProjectId.eq(project_id))
+            .secure()
+            .scope_with(&AccessScope::for_tenant(workspace_id))
+            .all(&conn)
+            .await?)
+    }
+
+    /// Store one document's labels in one project, replacing what it had.
+    pub async fn put_document_label(&self, model: document_label::Model) -> Result<()> {
+        let conn = self.db.conn()?;
+        let workspace_id = model.tenant_id;
+        let on_conflict =
+            SecureOnConflict::<document_label::Entity>::columns([document_label::Column::Id])
+                .update_columns([
+                    document_label::Column::Labels,
+                    document_label::Column::LabelMeta,
+                    document_label::Column::UpdatedAt,
+                ])?;
+        document_label::Entity::insert(model.into_active_model())
+            .secure()
+            .scope_unchecked(&AccessScope::for_tenant(workspace_id))?
+            .on_conflict(on_conflict)
+            .exec(&conn)
+            .await?;
+        Ok(())
+    }
+
+    /// Drop label records by their own ids.
+    pub async fn delete_document_labels_by_id(
+        &self,
+        workspace_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let conn = self.db.conn()?;
+        document_label::Entity::delete_many()
+            .filter(document_label::Column::Id.is_in(ids.to_vec()))
+            .secure()
+            .scope_with(&AccessScope::for_tenant(workspace_id))
+            .exec(&conn)
+            .await?;
+        Ok(())
+    }
+
+    /// Drop the labels every project put on these documents: what removing
+    /// a document, forgetting a binding or ruling a file not a document does.
+    pub async fn delete_document_labels_of(
+        &self,
+        workspace_id: Uuid,
+        subject_ids: &[Uuid],
+    ) -> Result<u64> {
+        if subject_ids.is_empty() {
+            return Ok(0);
+        }
+        let conn = self.db.conn()?;
+        let mut removed = 0u64;
+        for chunk in subject_ids.chunks(1_000) {
+            removed += document_label::Entity::delete_many()
+                .filter(document_label::Column::SubjectId.is_in(chunk.to_vec()))
+                .secure()
+                .scope_with(&AccessScope::for_tenant(workspace_id))
+                .exec(&conn)
+                .await?
+                .rows_affected;
+        }
+        Ok(removed)
+    }
+
     pub async fn delete_spec_upload(&self, workspace_id: Uuid, id: Uuid) -> Result<()> {
         let conn = self.db.conn()?;
         spec_upload::Entity::delete_many()
@@ -1363,6 +1452,7 @@ owner_rows! {
     all_spec_reviews => spec_review,
     all_spec_terms => spec_term,
     all_spec_uploads => spec_upload,
+    all_document_labels => document_label,
     all_docs => document,
     all_bindings => document_binding,
     all_parts => application_part,
@@ -1396,6 +1486,7 @@ macro_rules! owner_purge {
 }
 
 owner_purge!(purge_documents => [
+    document_label,
     analysis,
     spec_extraction,
     spec_judgement,
@@ -1454,6 +1545,7 @@ rows_restore! {
     restore_spec_decisions => spec_decision,
     restore_spec_reviews => spec_review,
     restore_spec_uploads => spec_upload,
+    restore_document_labels => document_label,
     restore_spec_terms => spec_term,
     restore_parts => application_part,
     restore_scopes => delivery_scope,
