@@ -72,8 +72,10 @@ describe('AdminRoot', () => {
       .filter((e) => !/\.model_/.test(e.id))
       .map((e) => e.presentation)
       .filter((p) => p.level !== 'admin');
+    // Labels is routed apart from the project's labels in its Settings (ADR-0084 §7).
+    const route = (s: string) => (s === 'labels' ? '/organization-labels' : `/${s}`);
     expect(others.map((p) => [p.level, p.route, p.section])).toEqual(
-      ORGANIZATION_SECTIONS.map((s) => ['organization', `/${s}`, s])
+      ORGANIZATION_SECTIONS.map((s) => ['organization', route(s), s])
     );
     section.value = 'connections';
     render(<AdminRoot bridge={bridge} />);

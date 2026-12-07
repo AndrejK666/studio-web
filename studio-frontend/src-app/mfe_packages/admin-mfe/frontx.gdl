@@ -29,7 +29,8 @@ mfe(
     # What it brings, as mfe.json says: the labels of its screens, then the
     # route of each extension (presentation.route), in mfe.json's order. The
     # next is Organization › Connections: the Integrations screen again, on the
-    # organization level, as the prototype had it. Then the generic screens of
+    # organization level, as the prototype had it; then Organization › Labels,
+    # the organization's label vocabulary (ADR-0084). Then the generic screens of
     # the organization, the workspace and the project (ADR-0066): Attributes,
     # and the hidden one that answers the tabs the Studio domain model adds.
     screens = [
@@ -44,6 +45,7 @@ mfe(
         "All identities",
         "Project tenants",
         "Connections",
+        "Labels",
         "Attributes",
         "Domain model tab",
         "Attributes",
@@ -63,6 +65,7 @@ mfe(
         "/admin/identities",
         "/admin/tenants",
         "/connections",
+        "/organization-labels",
         "/model-organization/attributes",
         "/model-organization/types",
         "/model-workspace/attributes",

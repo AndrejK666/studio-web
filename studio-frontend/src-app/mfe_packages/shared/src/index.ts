@@ -356,6 +356,62 @@ export {
   type SortDirection,
   type SortState as QuerySortState,
 } from './domain/domainQuery';
+// Labels on domain objects (ADR-0084): the vocabulary a place sees, chips, the picker, the filter, the vocabulary editor.
+export {
+  LABELS_FIELD,
+  LABEL_META_FIELD,
+  LABEL_REFUSALS,
+  LABEL_TOKEN,
+  LABEL_TONES,
+  appliesTo,
+  chooseOption,
+  keyFromName,
+  labelChanges,
+  labelChips,
+  labelOperations,
+  labelTone,
+  labelWhere,
+  labelsAfter,
+  labelsOf,
+  optionIds,
+  optionStates,
+  parseLabelId,
+  resolveLabel,
+  typeChain,
+  vocabularyIndex,
+  withLabelWhere,
+  type LabelChip,
+  type LabelDefinition,
+  type LabelEntry,
+  type LabelNamespace,
+  type LabelRef,
+  type LabelTone,
+  type LabelValue,
+  type LabelsResponse,
+  type OptionState,
+} from './domain/labels';
+export {
+  LABELS_STALE_TIME_MS,
+  applyLabels,
+  deleteLabel,
+  labelPath,
+  labelsPath,
+  putLabel,
+  useLabelVocabulary,
+  type LabelVocabulary,
+} from './domain/useLabelVocabulary';
+export { labelErrorText, useLabelText } from './domain/labelText';
+export { LabelChips, type LabelChipsProps } from './domain/LabelChips';
+export {
+  LabelPicker,
+  LabelPickerBody,
+  type LabelApply,
+  type LabelPickerBodyProps,
+  type LabelPickerProps,
+  type LabelTarget,
+} from './domain/LabelPicker';
+export { LabelFilter, type LabelFilterProps } from './domain/LabelFilter';
+export { LabelVocabularyEditor, type LabelVocabularyEditorProps } from './domain/LabelVocabularyEditor';
 // The generated model the typed query reads (scripts/gen-domain-client.mjs).
 export type { DomainEntities, DomainEntity, DomainRelations } from './domain/model.gen';
 export {

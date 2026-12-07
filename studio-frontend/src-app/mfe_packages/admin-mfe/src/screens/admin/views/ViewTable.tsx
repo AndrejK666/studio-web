@@ -9,7 +9,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import { Button, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@gears-frontx/ui-kit';
-import { domainChanged, responseStatus, useListState, useStudioEventRefresh } from '@constructor-studio/mfe-shared';
+import {
+  LabelChips,
+  domainChanged,
+  labelsOf,
+  responseStatus,
+  useLabelText,
+  useLabelVocabulary,
+  useListState,
+  useStudioEventRefresh,
+} from '@constructor-studio/mfe-shared';
 import { AdminApiService } from '../../../api/AdminApiService';
 import type { DomainModel } from '../../../model/domain-runtime';
 import {
@@ -53,6 +62,8 @@ interface Page {
 
 export function ViewTable({ orgId, model, spec }: { orgId: string; model: DomainModel; spec: ViewSpec }) {
   const { t, language } = useAdmin();
+  const { t: lt } = useLabelText();
+  const vocabulary = useLabelVocabulary(orgId);
   const api = apiRegistry.getService(AdminApiService);
   const failure = useReadFailure();
   const [list, listCtl] = useListState(VIEW_LIST_PREFIX);
@@ -141,6 +152,8 @@ export function ViewTable({ orgId, model, spec }: { orgId: string; model: Domain
     return set.total > set.items.length ? `${shown} +${set.total - set.items.length}` : shown;
   };
   const narrowed = list.q.trim() !== '';
+  const labelsShown = spec.labels === true && vocabulary.enabled === true;
+  const pageLabels = labelsShown && page ? page.rows.flatMap((r) => labelsOf(r.value)) : [];
   const pages = page ? Math.max(1, Math.ceil(page.total / VIEW_PAGE_SIZE)) : 1;
   const from = list.page * VIEW_PAGE_SIZE;
 
@@ -210,6 +223,7 @@ export function ViewTable({ orgId, model, spec }: { orgId: string; model: Domain
                 {spec.relations.map((name) => (
                   <TableHead key={`rel:${name}`}>{relationLabel(name, rels[name])}</TableHead>
                 ))}
+                {labelsShown && <TableHead>{lt('column_labels')}</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -223,6 +237,11 @@ export function ViewTable({ orgId, model, spec }: { orgId: string; model: Domain
                   {spec.relations.map((name) => (
                     <TableCell key={`rel:${name}`}>{relationCell(row, name)}</TableCell>
                   ))}
+                  {labelsShown && (
+                    <TableCell data-view-labels>
+                      <LabelChips vocabulary={vocabulary} ids={labelsOf(row.value)} onScreen={pageLabels} />
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

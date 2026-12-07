@@ -1,7 +1,10 @@
 import {
   AccountsApiService,
+  LabelVocabularyEditor,
   TenantRemovalApiService,
   openPlace,
+  useLabelText,
+  useLabelVocabulary,
   type ProjectSource,
 } from '@constructor-studio/mfe-shared';
 import React, { useEffect, useRef, useState } from 'react';
@@ -152,6 +155,7 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
               await accounts.renameTenant(projectId).fetch({ name });
               await refreshProject();
             }} />
+            {org && <ProjectLabels key={`labels-${projectId}`} orgId={org.id} projectId={projectId} />}
             <ProjectDangerZone
               key={`danger-${projectId}`}
               name={project.name}
@@ -241,6 +245,31 @@ function ProjectSettings({ name, rename }: { name: string; rename: (name: string
         </form>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Settings › Labels (ADR-0084 §7): the project's own label vocabulary beside
+ * the organization's, kept by whoever holds `labels.manage` in the project or
+ * the organization. Absent where the edition does not use labels.
+ */
+function ProjectLabels({ orgId, projectId }: { orgId: string; projectId: string }) {
+  const vocabulary = useLabelVocabulary(orgId, projectId);
+  return vocabulary.enabled === true ? <ProjectLabelsCard orgId={orgId} projectId={projectId} /> : null;
+}
+
+function ProjectLabelsCard({ orgId, projectId }: { orgId: string; projectId: string }) {
+  const { t } = useLabelText();
+  const container = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={container} className={styles.labels} data-project-labels>
+      <Card>
+        <CardContent className={styles.sectionBody}>
+          <h3 className={styles.sectionTitle}>{t('labels')}</h3>
+          <LabelVocabularyEditor orgId={orgId} projectId={projectId} container={container} />
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 

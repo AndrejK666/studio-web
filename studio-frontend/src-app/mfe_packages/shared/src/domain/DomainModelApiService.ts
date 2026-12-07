@@ -24,6 +24,8 @@ export interface DomainTypesResponse {
   can_edit_model: boolean;
   /** The GTS ids each type and relation kind is registered under. */
   gts?: GtsCatalog;
+  /** Whether this deployment's edition uses labels on objects (ADR-0084 §8). */
+  labels_enabled?: boolean;
 }
 
 export class DomainModelApiService extends BaseApiService {

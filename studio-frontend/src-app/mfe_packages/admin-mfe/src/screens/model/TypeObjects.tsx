@@ -5,7 +5,9 @@
  * whole organization on the organization), with the type's fields as
  * columns. A column header sorts; a row opens the object's card — its fields
  * and the relations the model declares for it, each read when asked for.
- * Read-only: the objects are written by whoever keeps them.
+ * Read-only but for labels (ADR-0084): the objects are written by whoever
+ * keeps them; their labels show as chips, filter the list, and are set on one
+ * row or the rows chosen.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -15,6 +17,7 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Table,
   TableBody,
   TableCell,
@@ -25,6 +28,11 @@ import {
 import {
   DomainModelApiService,
   LIST_PAGE,
+  LabelChips,
+  LabelFilter,
+  LabelPicker,
+  LABEL_META_FIELD,
+  LABELS_FIELD,
   domainChanged,
   listQuery,
   modelTabs,
@@ -36,7 +44,13 @@ import {
   shownValue,
   tableColumns,
   typeAbsence,
+  typeChain,
+  labelsAfter,
+  labelsOf,
+  useLabelText,
+  useLabelVocabulary,
   useStudioEventRefresh,
+  withLabelWhere,
   type DomainModel,
   type DomainQueryRow,
   type DomainRowSet,
@@ -88,7 +102,13 @@ export function TypeObjects({
   /** The workspace or project whose objects these are; null for the whole organization. */
   scope: string | null;
 }) {
-  const { t, language } = useAdmin();
+  const { t, language, container } = useAdmin();
+  const { t: lt } = useLabelText();
+  // The labels the place sees: a project's own beside the organization's; elsewhere the organization's.
+  const vocabulary = useLabelVocabulary(orgId, level === 'project' ? scope : null);
+  const labelsOn = vocabulary.enabled === true;
+  const [labelFilter, setLabelFilter] = useState<string[]>([]);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const tab = modelTabs(model, level).find((m) => m.name === tabName) ?? null;
   const entity = tab ? model.byId.get(tab.target) ?? null : null;
   const type = entity?.id ?? null;
@@ -102,14 +122,16 @@ export function TypeObjects({
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((n) => n + 1), []);
   useStudioEventRefresh(domainChanged(type ? [type] : []), reload);
+  const filterKey = labelFilter.join('\n');
 
   useEffect(() => {
     if (!type) return undefined;
     let live = true;
+    const where = withLabelWhere(undefined, filterKey ? filterKey.split('\n') : []);
     apiRegistry
       .getService(DomainModelApiService)
       .query(orgId)
-      .fetch(listQuery({ type, scope, sort, offset }))
+      .fetch({ ...listQuery({ type, scope, sort, offset }), ...(where ? { where } : {}) })
       .then(
         (res) => {
           if (!live) return;
@@ -125,7 +147,7 @@ export function TypeObjects({
     return () => {
       live = false;
     };
-  }, [orgId, type, scope, sort, offset, tick]);
+  }, [orgId, type, scope, sort, offset, tick, filterKey]);
 
   if (!tab) {
     return <p className={styles.muted} data-model-tab-gone>{t('model_tab_gone')}</p>;
@@ -140,11 +162,34 @@ export function TypeObjects({
     );
   }
   if (open) {
-    return <ObjectCard orgId={orgId} model={model} type={type} row={open} onBack={() => setOpen(null)} />;
+    return (
+      <ObjectCard
+        orgId={orgId}
+        model={model}
+        type={type}
+        row={open}
+        labelPlace={level === 'project' ? scope : null}
+        onBack={() => {
+          setOpen(null);
+          reload();
+        }}
+      />
+    );
   }
 
   const names = columns.length > 0 ? columns.map((c) => c.name) : ['id'];
   const total = page?.total ?? 0;
+  const rows = page?.items ?? [];
+  const chosen = rows.filter((r) => selected.has(r.id));
+  const pageLabels = rows.flatMap((r) => labelsOf(r.value));
+  const allChosen = rows.length > 0 && chosen.length === rows.length;
+  const choose = (id: string, on: boolean) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   const where = scope ? t(`model_in_${level}`) : t('model_in_organization');
   return (
     <ProjectPage
@@ -169,6 +214,36 @@ export function TypeObjects({
         problem && <ErrorLine>{problem.forbidden ? t('model_forbidden') : problem.text}</ErrorLine>
       )}
       {page && !page.complete && <p className={styles.muted}>{t('model_incomplete')}</p>}
+      {labelsOn && (
+        <div className={styles.inline} data-model-labels-toolbar>
+          <LabelFilter
+            vocabulary={vocabulary}
+            value={labelFilter}
+            chain={typeChain(model, type)}
+            container={container}
+            onChange={(ids) => {
+              setOffset(0);
+              setLabelFilter(ids);
+            }}
+          />
+          {chosen.length > 0 && (
+            <>
+              <LabelPicker
+                orgId={orgId}
+                vocabulary={vocabulary}
+                model={model}
+                objects={chosen.map((r) => ({ id: r.id, labels: labelsOf(r.value), type: r.entity }))}
+                container={container}
+                onApplied={reload}
+              />
+              <span className={styles.sub}>{lt('selected_count', { count: chosen.length })}</span>
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+                {lt('clear_selection')}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
       {page && page.items.length === 0 && !problem && (
         <p className={styles.muted} data-model-empty>
           {t('model_empty')}
@@ -180,6 +255,16 @@ export function TypeObjects({
             <Table>
               <TableHeader>
                 <TableRow>
+                  {labelsOn && (
+                    <TableHead className={own.select}>
+                      <Checkbox
+                        checked={allChosen}
+                        indeterminate={chosen.length > 0 && !allChosen}
+                        onCheckedChange={(on) => setSelected(on === true ? new Set(rows.map((r) => r.id)) : new Set())}
+                        aria-label={lt('select_page')}
+                      />
+                    </TableHead>
+                  )}
                   {names.map((name) => {
                     const by = sort?.field === name ? sort.direction : null;
                     return (
@@ -202,6 +287,7 @@ export function TypeObjects({
                       </TableHead>
                     );
                   })}
+                  {labelsOn && <TableHead>{lt('column_labels')}</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -219,11 +305,30 @@ export function TypeObjects({
                       }
                     }}
                   >
+                    {labelsOn && (
+                      <TableCell
+                        className={own.select}
+                        // Choosing a row is not opening it.
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        <Checkbox
+                          checked={selected.has(row.id)}
+                          onCheckedChange={(on) => choose(row.id, on === true)}
+                          aria-label={lt('select_row', { name: objectLabel(row) })}
+                        />
+                      </TableCell>
+                    )}
                     {names.map((name) => (
                       <TableCell key={name}>
                         {shownValue(name === 'id' ? row.id : row.value?.[name], t('model_yes'), t('model_no'), language)}
                       </TableCell>
                     ))}
+                    {labelsOn && (
+                      <TableCell data-model-labels>
+                        <LabelChips vocabulary={vocabulary} ids={labelsOf(row.value)} onScreen={pageLabels} />
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>
@@ -263,31 +368,55 @@ export function ObjectCard({
   model,
   type,
   row,
+  labelPlace = null,
   onBack,
 }: {
   orgId: string;
   model: DomainModel;
   type: string;
   row: DomainQueryRow;
+  /** The project whose labels the object sees; the organization's only when null. */
+  labelPlace?: string | null;
   onBack: () => void;
 }) {
-  const { t } = useAdmin();
+  const { t, language, container } = useAdmin();
+  const vocabulary = useLabelVocabulary(orgId, labelPlace);
+  // What the object carries, as the last label write here answered.
+  const [labels, setLabels] = useState<string[]>(() => labelsOf(row.value));
   const fields = useMemo(() => readableFields(model, type), [model, type]);
   // A level's tabs are relations too, but they are about the screen, not the object.
   const relations = useMemo(() => relationsOfModel(model, type).filter((r) => r.kind !== 'shows'), [model, type]);
   const value = row.value ?? {};
   const filled = fields.filter((f) => value[f.name] !== undefined && value[f.name] !== null && value[f.name] !== '');
-  const extra = Object.keys(value).filter((k) => !fields.some((f) => f.name === k) && k !== 'id');
+  // The labels are system fields (ADR-0084): chips in the header, not fields here.
+  const extra = Object.keys(value).filter(
+    (k) => !fields.some((f) => f.name === k) && k !== 'id' && k !== LABELS_FIELD && k !== LABEL_META_FIELD
+  );
   return (
     <ProjectPage
       title={objectLabel(row)}
       help={t('model_card_about', { type: model.byId.get(type)?.name ?? type })}
       helpLabel={t('help_label')}
-      chips={<Badge variant="outline">{row.id}</Badge>}
+      chips={
+        <>
+          <Badge variant="outline">{row.id}</Badge>
+          <LabelChips vocabulary={vocabulary} ids={labels} />
+        </>
+      }
       actions={
-        <Button size="sm" variant="outline" onClick={onBack} data-model-back>
-          {t('model_back')}
-        </Button>
+        <>
+          <LabelPicker
+            orgId={orgId}
+            vocabulary={vocabulary}
+            model={model}
+            objects={[{ id: row.id, labels, type: row.entity }]}
+            container={container}
+            onApplied={(result) => setLabels((now) => labelsAfter(result, row.id) ?? now)}
+          />
+          <Button size="sm" variant="outline" onClick={onBack} data-model-back>
+            {t('model_back')}
+          </Button>
+        </>
       }
     >
       <Card>

@@ -49,6 +49,8 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
 }));
 
 import {
+  LABEL_TYPE_GTS,
+  installedTypesOf,
   screenShows,
   typeGtsId,
   useInstalledKits,
@@ -166,5 +168,18 @@ describe('typeGtsId', () => {
       typeGtsId({ id: 'project-lifecycle-phase', meta: { gts: 'gts.cf.studio.kit.project_lifecycle.phase.v1~' } })
     ).toBe('gts.cf.studio.kit.project_lifecycle.phase.v1~');
     expect(typeGtsId({})).toBeNull();
+  });
+});
+
+describe('installedTypesOf', () => {
+  const summary = { ontology: { entities: [{ id: 'label' }, { id: 'milestone' }] } };
+
+  it('counts the label type absent where the edition does not use labels (ADR-0084 §8)', () => {
+    expect(installedTypesOf(undefined)).toBeNull();
+    expect(installedTypesOf(summary)?.has(LABEL_TYPE_GTS)).toBe(true);
+    expect(installedTypesOf({ ...summary, labels_enabled: true })?.has(LABEL_TYPE_GTS)).toBe(true);
+    const off = installedTypesOf({ ...summary, labels_enabled: false });
+    expect(off?.has(LABEL_TYPE_GTS)).toBe(false);
+    expect(off?.has('gts.cf.studio.domain.milestone.v1~')).toBe(true);
   });
 });

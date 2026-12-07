@@ -8,7 +8,8 @@
  * customer — is a field of the level's model type, added in Admin › Studio
  * domain model. This card shows the fields the live model has for the type,
  * reads the one object that describes the tenant (keyed `self` in its scope,
- * carrying its id in `tenant_id`) and saves through `POST /mutate`.
+ * carrying its id in `tenant_id`) and saves through `POST /mutate`. Its
+ * labels (ADR-0084) show as chips and are set from the header.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -16,10 +17,13 @@ import { apiRegistry, useQueryCache } from '@gears-frontx/react';
 import { Badge, Button, Card, CardContent, Input, NativeSelect, NativeSelectOption } from '@gears-frontx/ui-kit';
 import {
   AccountsApiService,
+  LabelChips,
+  LabelPicker,
   attributesWrite,
   domainMutate,
   inputValue,
   invalidateDomainObjects,
+  labelsOf,
   openScreen,
   orgPeople,
   readColleagues,
@@ -29,6 +33,7 @@ import {
   selfQuery,
   shownValue,
   useDomainQuery,
+  useLabelVocabulary,
   type DomainModel,
   type ModelField,
   type TabLevel,
@@ -53,8 +58,10 @@ export function ObjectAttributes({
   /** Called after this card changed the model (made the level's type). */
   onModelChanged?: () => void;
 }) {
-  const { t, bridge } = useAdmin();
+  const { t, bridge, container } = useAdmin();
   const type = level;
+  // The labels the level's object sees: a project's own beside the organization's.
+  const vocabulary = useLabelVocabulary(orgId, level === 'project' ? tenant.id : null);
   const known = model.byId.has(type);
   const fields = useMemo(() => readableFields(model, type), [model, type]);
   /** A write of this card that failed (the read's own failure comes from the read). */
@@ -108,6 +115,7 @@ export function ObjectAttributes({
   const readError = self.isError ? self.error : null;
   const row = self.data?.items[0];
   const objectId = row?.id ?? null;
+  const labels = labelsOf(row?.value);
   const value: Record<string, unknown> | null = readError ? {} : self.data ? (row?.value ?? {}) : null;
   const forbidden = readError !== null && responseStatus(readError) === 403;
   const error = writeError ?? (readError !== null ? errText(readError) : null);
@@ -207,9 +215,24 @@ export function ObjectAttributes({
       title={t('model_attributes_title')}
       help={t('model_attributes_about', { level: t(`model_level_${level}`) })}
       helpLabel={t('help_label')}
-      chips={<Badge variant="outline">{t('model_attributes_fields', { count: String(fields.length), type })}</Badge>}
+      chips={
+        <>
+          <Badge variant="outline">{t('model_attributes_fields', { count: String(fields.length), type })}</Badge>
+          <LabelChips vocabulary={vocabulary} ids={labels} />
+        </>
+      }
       actions={
         <>
+          {objectId && !forbidden && (
+            <LabelPicker
+              orgId={orgId}
+              vocabulary={vocabulary}
+              model={model}
+              objects={[{ id: objectId, labels, type: row?.entity ?? type }]}
+              container={container}
+              onApplied={reload}
+            />
+          )}
           {scopeSettings && (
             <Button size="sm" variant="ghost" onClick={() => openScreen(bridge, scopeSettings)}>
               {t('model_open_settings')}

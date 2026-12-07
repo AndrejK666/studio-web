@@ -179,6 +179,8 @@ export interface DomainResultOf<T extends string> extends Omit<DomainQueryResult
 export type DomainOperation =
   | { op: 'patch'; id: string; set?: Record<string, unknown>; unset?: string[] }
   | { op: 'delete'; id: string }
+  /** Labels on one object (ADR-0084): `remove` first, then `add`; a key without a value removes all its values. */
+  | { op: 'label'; id: string; add?: string[]; remove?: string[] }
   | {
       op: 'upsert';
       type: string;
@@ -193,7 +195,8 @@ export interface DomainMutation {
 }
 
 export interface DomainMutationResult {
-  results: { op: string; id: string; violations?: unknown[] }[];
+  /** A `label` operation answers the labels the object carries now. */
+  results: { op: string; id: string; violations?: unknown[]; labels?: string[] }[];
 }
 
 /** The gear's page ceiling. */

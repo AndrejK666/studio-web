@@ -149,14 +149,24 @@ export function useInstalledTypes(wanted: boolean): ReadonlySet<string> | null {
     (state) => (state[APP_CONTEXT_SLICE_KEY] as AppContextState | undefined)?.org?.id ?? null
   );
   const read = useDomainTypes<ModelTypesSummary>(orgId, { enabled: wanted });
-  const entities = read.data?.ontology?.entities;
-  return useMemo(
-    () =>
-      entities
-        ? new Set(entities.map(typeGtsId).filter((id): id is string => id !== null))
-        : null,
-    [entities]
-  );
+  return useMemo(() => installedTypesOf(read.data), [read.data]);
+}
+
+/** The core type a label vocabulary entry is an object of (ADR-0084 §4). */
+export const LABEL_TYPE_GTS = 'gts.cf.studio.domain.label.v1~';
+
+/**
+ * The installed types `/types` answers, by GTS id, or `null` before it has.
+ * Where the edition does not use labels (`labels_enabled: false`, ADR-0084
+ * §8) the `label` type counts as absent, so a screen that needs it (the label
+ * vocabularies) is not offered, though the core model still has the type.
+ */
+export function installedTypesOf(summary: ModelTypesSummary | undefined): ReadonlySet<string> | null {
+  const entities = summary?.ontology?.entities;
+  if (!entities) return null;
+  const types = new Set(entities.map(typeGtsId).filter((id): id is string => id !== null));
+  if (summary?.labels_enabled === false) types.delete(LABEL_TYPE_GTS);
+  return types;
 }
 
 /**

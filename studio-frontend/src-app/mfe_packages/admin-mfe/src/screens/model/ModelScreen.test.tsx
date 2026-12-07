@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { service, org, shared, calls } = vi.hoisted(() => ({
+const { service, org, shared, calls, labels } = vi.hoisted(() => ({
   service: {} as Record<string, unknown>,
+  // The label vocabulary the screen sees (ADR-0084): off unless a test turns it on.
+  labels: { vocabulary: null as unknown },
   org: { value: { id: 'o1', name: 'Acme' } as { id: string; name: string } | null },
   shared: { workspace: null as unknown, project: null as unknown },
   calls: [] as { what: string; arg?: unknown; body?: unknown }[],
@@ -21,6 +23,17 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => {
     ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
     useOrganization: () => ({ org: org.value, loading: false, failed: false }),
     useStudioEventRefresh: () => undefined,
+    useLabelVocabulary: () =>
+      labels.vocabulary ?? {
+        enabled: false,
+        loading: false,
+        error: null,
+        entries: [],
+        index: new Map(),
+        canManageOrganization: false,
+        canManageProject: false,
+        reload: () => undefined,
+      },
     // The model's one cached read, answered by the test's `types`.
     useDomainTypes: (orgId: string) => {
       const seen = useSyncExternalStore(subscribe, () => version);
@@ -75,6 +88,9 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   apiRegistry: { getService: () => service },
   useQueryCache: () => ({}),
+  // The label components' dictionary answers its keys.
+  useScreenTranslations: () => ({ isLoaded: true }),
+  useTranslation: () => ({ language: 'en', t: (key: string) => key.replace(/^screen\.shared\.labels:/, '') }),
   useSharedProperty: (id: string) =>
     id.includes('.workspace.selected.') ? shared.workspace : id.includes('.project.selected.') ? shared.project : undefined,
 }));
@@ -139,7 +155,11 @@ function serve({ query, mutate, types }: { query?: Answer; mutate?: Answer; type
 const queries = () => calls.filter((c) => c.what === 'query').map((c) => c.body as Record<string, unknown>);
 const last = () => queries()[queries().length - 1];
 
+// Base UI's checkbox builds a PointerEvent, which jsdom does not have.
+globalThis.PointerEvent ??= MouseEvent as unknown as typeof PointerEvent;
+
 beforeEach(() => {
+  labels.vocabulary = null;
   calls.length = 0;
   org.value = { id: 'o1', name: 'Acme' };
   shared.workspace = { id: 'w1', name: 'Platform' };
@@ -395,5 +415,78 @@ describe('the Attributes card', () => {
     render(<ModelScreen level="workspace" section="attributes" />);
     expect(await screen.findByText('model_forbidden')).toBeTruthy();
     expect(document.querySelector('[data-attributes-edit]')).toBeNull();
+  });
+});
+
+describe('labels on a type’s objects (ADR-0084)', () => {
+  const audit = {
+    id: 'org/audit',
+    namespace: 'org',
+    key: 'audit',
+    source: 'org',
+    level: 'organization',
+    project_id: null,
+    state: 'active',
+    name: 'Audit',
+    kind: 'flag',
+    applies_to: ['*'],
+    assign: 'members',
+  };
+  const on = () => {
+    labels.vocabulary = {
+      enabled: true,
+      loading: false,
+      error: null,
+      entries: [audit],
+      index: new Map([['org/audit', audit]]),
+      canManageOrganization: false,
+      canManageProject: false,
+      reload: () => undefined,
+    };
+  };
+  const rows = [
+    { id: 'v1', entity: 'vendor', value: { name: 'Initech', _labels: ['org/audit'], _label_meta: {} } },
+    { id: 'v2', entity: 'vendor', value: { name: 'Globex' } },
+  ];
+
+  it('shows no labels, filter or row choice where the edition does not use them', async () => {
+    serve({ query: { items: rows, total: 2, complete: true } });
+    render(<ModelScreen level="workspace" section="type:vendors" />);
+    await screen.findByText('Initech');
+    expect(document.querySelector('[data-model-labels-toolbar]')).toBeNull();
+    expect(screen.queryByText('Audit')).toBeNull();
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+  });
+
+  it('shows each row’s labels, sets them on the rows chosen, and filters by them', async () => {
+    on();
+    serve({ query: { items: rows, total: 2, complete: true } });
+    render(<ModelScreen level="workspace" section="type:vendors" />);
+    await screen.findByText('Initech');
+    expect(screen.getByText('column_labels')).toBeTruthy();
+    expect(document.querySelector('[data-model-row="v1"] [data-label="org/audit"]')?.textContent).toBe('Audit');
+
+    // Choosing rows offers the picker for them; choosing is not opening.
+    expect(document.querySelector('[data-label-picker-open]')).toBeNull();
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'select_row' })[0]);
+    expect(screen.getByText('selected_count')).toBeTruthy();
+    expect(document.querySelector('[data-label-picker-open]')).toBeTruthy();
+    expect(screen.queryByText('model_back')).toBeNull();
+
+    // A label chosen in the filter narrows the query to the objects carrying it.
+    fireEvent.click(screen.getByRole('button', { name: 'filter_trigger' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Audit' }));
+    await waitFor(() => expect(last()).toEqual({ type: 'vendor', project_id: 'w1', limit: 50, where: { _labels: { _contains: 'org/audit' } } }));
+  });
+
+  it('keeps the labels out of the card’s fields', async () => {
+    on();
+    serve({ query: { items: rows, total: 2, complete: true } });
+    render(<ModelScreen level="workspace" section="type:vendors" />);
+    fireEvent.click(await screen.findByText('Initech'));
+    await screen.findByText('model_back');
+    expect(screen.queryByText('labels')).toBeNull();
+    expect(screen.queryByText('label meta')).toBeNull();
+    expect(document.querySelector('[data-label="org/audit"]')?.textContent).toBe('Audit');
   });
 });
