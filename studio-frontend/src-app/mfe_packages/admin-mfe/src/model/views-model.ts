@@ -37,6 +37,9 @@ export const VIEW_OPS: readonly ViewOp[] = ['_eq', '_neq', '_contains', '_gt', '
 
 export const needsValue = (op: ViewOp): boolean => op !== '_is_null' && op !== '_not_null';
 
+/** A condition on this field is "has label": its value a label id, its operator `_contains` (ADR-0084 §5). */
+export const LABEL_CONDITION_FIELD = '_labels';
+
 /** A view as the screen works with it. */
 export interface ViewSpec {
   /** Stable: the object's key, so saving again updates rather than duplicates. */
@@ -50,6 +53,8 @@ export interface ViewSpec {
   sort: { field: string; direction: 'asc' | 'desc' } | null;
   /** A table of the objects, or a graph of them and their related objects. */
   kind: ViewKind;
+  /** A Labels column: the objects' labels as chips (ADR-0084). */
+  labels?: boolean;
 }
 
 export type ViewKind = 'table' | 'graph';
@@ -204,6 +209,10 @@ export function problems(model: DomainModel, spec: ViewSpec): ViewProblem[] {
     if (!(r in rels)) out.push({ key: 'vw_problem_not_relation', params: { relation: r, type } });
   }
   for (const c of spec.conditions) {
+    if (c.field === LABEL_CONDITION_FIELD) {
+      if (!c.value.trim()) out.push({ key: 'vw_problem_value', params: { field: c.field } });
+      continue;
+    }
     if (!(c.field in fields) && c.field !== 'id') {
       out.push({ key: 'vw_problem_not_field', params: { field: c.field, type } });
     }
@@ -228,6 +237,7 @@ export function coerce(kind: DomainFieldKind | undefined, raw: string): unknown 
 export function toWhere(model: DomainModel, spec: ViewSpec): Record<string, unknown> | undefined {
   const fields = fieldsOf(model, spec.type);
   const parts = spec.conditions.map((c) => {
+    if (c.field === LABEL_CONDITION_FIELD) return { [LABEL_CONDITION_FIELD]: { _contains: c.value.trim() } };
     switch (c.op) {
       case '_is_null':
         return { [c.field]: { _is_null: true } };
@@ -251,7 +261,9 @@ export function toQuery(model: DomainModel, spec: ViewSpec): LooseQuery {
     const label = labelField(model, target);
     include[r] = { fields: [label], order_by: [{ field: label }], limit: 5 };
   }
-  const q: LooseQuery = { type: spec.type, fields: spec.columns };
+  // `fields` admits the type's own fields only, not `_labels`: a view with a
+  // Labels column reads whole objects.
+  const q: LooseQuery = spec.labels ? { type: spec.type } : { type: spec.type, fields: spec.columns };
   const where = toWhere(model, spec);
   if (where) q.where = where;
   if (spec.sort) q.order_by = [{ field: spec.sort.field, direction: spec.sort.direction }];
@@ -298,6 +310,7 @@ export function toViewObject(model: DomainModel, spec: ViewSpec): Record<string,
       conditions: spec.conditions,
       sort: spec.sort,
       kind: spec.kind,
+      ...(spec.labels ? { labels: true } : {}),
     },
   };
 }
@@ -332,6 +345,7 @@ export function fromViewObject(model: DomainModel, value: Record<string, unknown
     relations: Array.isArray(p?.relations) ? p.relations : Object.keys(query?.include ?? {}),
     sort: p?.sort ?? null,
     kind: p?.kind === 'graph' || value.view_kind === 'graph' ? 'graph' : 'table',
+    ...(p?.labels === true ? { labels: true } : {}),
   };
 }
 

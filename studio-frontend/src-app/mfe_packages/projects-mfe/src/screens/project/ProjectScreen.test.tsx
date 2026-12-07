@@ -36,6 +36,8 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   useOrganization: () => ({ org: context.org, loading: false, failed: false }),
   useWorkspace: () => ({ workspace: context.workspace, loading: false, failed: false }),
   openPlace,
+  // Labels (ADR-0084) are off here: Settings shows no vocabulary.
+  useLabelVocabulary: () => ({ enabled: false, loading: false, error: null, entries: [], index: new Map() }),
 }));
 
 vi.mock('../../i18n', () => {

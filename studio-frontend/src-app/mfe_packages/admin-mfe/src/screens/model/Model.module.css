@@ -68,3 +68,9 @@
   padding: 0;
   list-style: none;
 }
+
+/* The row-choosing column of a type's objects (labels on several rows, ADR-0084). */
+.select {
+  width: 1%;
+  white-space: nowrap;
+}

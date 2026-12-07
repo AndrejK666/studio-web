@@ -296,3 +296,31 @@ describe('PageCursors', () => {
     expect(cursors.place(searched).cursor).toBeUndefined();
   });
 });
+
+describe('labels in a view (ADR-0084)', () => {
+  const labelled: ViewSpec = {
+    ...active,
+    conditions: [...active.conditions, { field: '_labels', op: '_contains', value: 'org/audit' }],
+    labels: true,
+  };
+
+  it('asks "has label" with `_labels._contains`, and reads whole objects for a Labels column', () => {
+    expect(toQuery(model, labelled)).toEqual({
+      type: 'project',
+      where: { _and: [{ status: { _eq: 'active' } }, { _labels: { _contains: 'org/audit' } }] },
+      order_by: [{ field: 'name', direction: 'asc' }],
+      include: { uses: { fields: ['name'], order_by: [{ field: 'name' }], limit: 5 } },
+    });
+  });
+
+  it('takes "has label" as a condition of every type, and wants its label', () => {
+    expect(problems(model, labelled)).toEqual([]);
+    const blank = { ...labelled, conditions: [{ field: '_labels', op: '_contains' as const, value: ' ' }] };
+    expect(problems(model, blank).map((p) => p.key)).toEqual(['vw_problem_value']);
+  });
+
+  it('keeps the Labels column when stored and read back, and adds nothing to a view without one', () => {
+    expect(fromViewObject(model, toViewObject(model, labelled))).toEqual(labelled);
+    expect(toViewObject(model, active).presentation).not.toHaveProperty('labels');
+  });
+});

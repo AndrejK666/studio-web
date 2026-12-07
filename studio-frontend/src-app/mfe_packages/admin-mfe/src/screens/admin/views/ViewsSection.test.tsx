@@ -14,6 +14,18 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   // The shell's live channel is a shared property; outside the shell nothing arrives.
   useStudioEventRefresh: () => undefined,
   openScreen: (_bridge: unknown, route: string) => opened.push(route),
+  // Labels (ADR-0084) are off here: the views read and write as before.
+  useLabelVocabulary: () => ({
+    enabled: false,
+    loading: false,
+    error: null,
+    entries: [],
+    index: new Map(),
+    canManageOrganization: false,
+    canManageProject: false,
+    reload: () => undefined,
+  }),
+  useLabelText: () => ({ t: Object.assign((key: string) => key, { count: (key: string) => key }), loading: false }),
 }));
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),

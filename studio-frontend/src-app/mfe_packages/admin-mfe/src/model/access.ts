@@ -81,6 +81,7 @@ const PRIVILEGE_LABELS: Record<string, { group: string; label: string }> = {
   "domain.view": { group: "Studio domain model", label: "View domain objects" },
   "domain.edit": { group: "Studio domain model", label: "Create and edit domain objects" },
   "domain.model": { group: "Studio domain model", label: "Change the Studio domain model" },
+  "labels.manage": { group: "Studio domain model", label: "Manage label vocabularies" },
 
   "component.registry": { group: "Components", label: "Decide about the component registry" },
 

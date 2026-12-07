@@ -31,6 +31,7 @@ import { ModelScreen, modelLevelOf } from './screens/model/ModelScreen';
 export const MODEL_ATTRIBUTES = 'attributes';
 import { SystemSection } from './screens/admin/SystemSection';
 import { ProfileSection } from './screens/admin/ProfileSection';
+import { LabelsSection } from './screens/admin/LabelsSection';
 import styles from './screens/admin/Admin.module.css';
 
 export const ADMIN_SECTIONS = [
@@ -53,10 +54,11 @@ export const ADMIN_SECTIONS = [
 /**
  * What this entry answers on the organization level: Organization › Connections
  * is the same screen as Admin › Integrations, as the prototype rendered both
- * (`ConnectorsView` with the organization as its tenant); Profile is a hidden
- * screen the user menu opens (`/profile`).
+ * (`ConnectorsView` with the organization as its tenant); Labels is the
+ * organization's label vocabulary (ADR-0084 §7, `/organization-labels`);
+ * Profile is a hidden screen the user menu opens (`/profile`).
  */
-export const ORGANIZATION_SECTIONS = ['connections', 'profile'] as const;
+export const ORGANIZATION_SECTIONS = ['connections', 'labels', 'profile'] as const;
 
 export type AdminSection = (typeof ADMIN_SECTIONS)[number] | (typeof ORGANIZATION_SECTIONS)[number];
 
@@ -138,6 +140,8 @@ function Section({ section }: { section: AdminSection }) {
       return <SystemSection />;
     case 'profile':
       return <ProfileSection />;
+    case 'labels':
+      return <LabelsSection />;
     default:
       return <PeopleSection />;
   }

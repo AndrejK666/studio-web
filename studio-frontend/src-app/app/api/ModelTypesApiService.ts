@@ -10,4 +10,6 @@
 /** The part of `GET /studio-domain-model/v1/types` the shell reads. */
 export interface ModelTypesSummary {
   ontology: { entities?: { id?: string; meta?: { gts?: unknown } | null }[] };
+  /** Whether the edition uses labels on objects (ADR-0084 §8). */
+  labels_enabled?: boolean;
 }

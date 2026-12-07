@@ -12,6 +12,17 @@
   gap: var(--space-4);
 }
 
+.sectionTitle {
+  margin: 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+  font-weight: 600;
+}
+
+.labels {
+  margin-block-start: var(--space-4);
+}
+
 .people {
   display: flex;
   flex-direction: column;

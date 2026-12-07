@@ -12,6 +12,15 @@
 import { useMemo, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import {
+  LabelChips,
+  labelsOf,
+  optionIds,
+  resolveLabel,
+  useLabelText,
+  useLabelVocabulary,
+  type LabelVocabulary,
+} from '@constructor-studio/mfe-shared';
+import {
   Button,
   Dialog,
   DialogContent,
@@ -31,6 +40,7 @@ import {
 import { AdminApiService } from '../../../api/AdminApiService';
 import type { DomainModel } from '../../../model/domain-runtime';
 import {
+  LABEL_CONDITION_FIELD,
   VIEW_OPS,
   blankView,
   cellText,
@@ -77,6 +87,9 @@ export function ViewEditor({
   onCancel: () => void;
 }) {
   const { t, container } = useAdmin();
+  const { t: lt } = useLabelText();
+  const vocabulary = useLabelVocabulary(orgId);
+  const labelsOn = vocabulary.enabled === true;
   const [spec, setSpec] = useState<ViewSpec>(initial);
   const fields = fieldsOf(model, spec.type);
   const fieldNames = useMemo(() => Object.keys(fields).sort(), [fields]);
@@ -143,6 +156,17 @@ export function ViewEditor({
                   {f}
                 </label>
               ))}
+              {(labelsOn || spec.labels) && (
+                <label className={own.pick}>
+                  <input
+                    type="checkbox"
+                    checked={spec.labels === true}
+                    onChange={() => setSpec({ ...spec, labels: !spec.labels })}
+                    data-view-labels-column
+                  />
+                  {lt('labels_column')}
+                </label>
+              )}
             </div>
           </fieldset>
 
@@ -150,52 +174,74 @@ export function ViewEditor({
             <legend className={own.legend}>{t('vw_conditions')}</legend>
             {spec.conditions.map((c, i) => {
               const kind = fields[c.field];
+              const byLabel = c.field === LABEL_CONDITION_FIELD;
               return (
                 <div key={i} className={own.row} data-view-condition={i}>
                   <NativeSelect
                     value={c.field}
                     aria-label={t('vw_condition_field')}
-                    onChange={(e) => setCondition(i, { field: e.target.value, value: '' })}
+                    onChange={(e) =>
+                      setCondition(
+                        i,
+                        e.target.value === LABEL_CONDITION_FIELD
+                          ? { field: e.target.value, op: '_contains', value: '' }
+                          : { field: e.target.value, value: '' }
+                      )
+                    }
                   >
                     {fieldNames.map((f) => (
                       <NativeSelectOption key={f} value={f}>
                         {f}
                       </NativeSelectOption>
                     ))}
+                    {(labelsOn || byLabel) && (
+                      <NativeSelectOption value={LABEL_CONDITION_FIELD}>{lt('has_label')}</NativeSelectOption>
+                    )}
                   </NativeSelect>
-                  <NativeSelect
-                    value={c.op}
-                    aria-label={t('vw_condition_op')}
-                    onChange={(e) => setCondition(i, { op: e.target.value as ViewOp })}
-                  >
-                    {VIEW_OPS.map((op) => (
-                      <NativeSelectOption key={op} value={op}>
-                        {t(`vw_op${op}`)}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                  {needsValue(c.op) &&
-                    (kind?.kind === 'enum' || kind?.kind === 'boolean' ? (
+                  {byLabel ? (
+                    <LabelValueSelect
+                      vocabulary={vocabulary}
+                      value={c.value}
+                      label={t('vw_condition_value')}
+                      onChange={(value) => setCondition(i, { value })}
+                    />
+                  ) : (
+                    <>
                       <NativeSelect
-                        value={c.value}
-                        aria-label={t('vw_condition_value')}
-                        onChange={(e) => setCondition(i, { value: e.target.value })}
+                        value={c.op}
+                        aria-label={t('vw_condition_op')}
+                        onChange={(e) => setCondition(i, { op: e.target.value as ViewOp })}
                       >
-                        <NativeSelectOption value="">—</NativeSelectOption>
-                        {(kind.kind === 'enum' ? kind.values : ['true', 'false']).map((v) => (
-                          <NativeSelectOption key={v} value={v}>
-                            {v}
+                        {VIEW_OPS.map((op) => (
+                          <NativeSelectOption key={op} value={op}>
+                            {t(`vw_op${op}`)}
                           </NativeSelectOption>
                         ))}
                       </NativeSelect>
-                    ) : (
-                      <Input
-                        value={c.value}
-                        aria-label={t('vw_condition_value')}
-                        onChange={(e) => setCondition(i, { value: e.target.value })}
-                        placeholder={kind?.kind === 'number' ? t('vw_a_number') : t('vw_a_value')}
-                      />
-                    ))}
+                      {needsValue(c.op) &&
+                        (kind?.kind === 'enum' || kind?.kind === 'boolean' ? (
+                          <NativeSelect
+                            value={c.value}
+                            aria-label={t('vw_condition_value')}
+                            onChange={(e) => setCondition(i, { value: e.target.value })}
+                          >
+                            <NativeSelectOption value="">—</NativeSelectOption>
+                            {(kind.kind === 'enum' ? kind.values : ['true', 'false']).map((v) => (
+                              <NativeSelectOption key={v} value={v}>
+                                {v}
+                              </NativeSelectOption>
+                            ))}
+                          </NativeSelect>
+                        ) : (
+                          <Input
+                            value={c.value}
+                            aria-label={t('vw_condition_value')}
+                            onChange={(e) => setCondition(i, { value: e.target.value })}
+                            placeholder={kind?.kind === 'number' ? t('vw_a_number') : t('vw_a_value')}
+                          />
+                        ))}
+                    </>
+                  )}
                   <Button
                     size="sm"
                     variant="ghost"
@@ -346,6 +392,8 @@ function Preview({ orgId, model, spec, enabled }: { orgId: string; model: Domain
   };
 
   const rels = relationsOf(model, spec.type);
+  const { t: lt } = useLabelText();
+  const vocabulary = useLabelVocabulary(orgId);
   return (
     <section className={own.group} data-view-preview={state.at}>
       <div className={own.head}>
@@ -376,6 +424,7 @@ function Preview({ orgId, model, spec, enabled }: { orgId: string; model: Domain
                   {spec.relations.map((r) => (
                     <TableHead key={r}>{relationLabel(r, rels[r])}</TableHead>
                   ))}
+                  {spec.labels && <TableHead>{lt('column_labels')}</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -394,6 +443,11 @@ function Preview({ orgId, model, spec, enabled }: { orgId: string; model: Domain
                         </TableCell>
                       );
                     })}
+                    {spec.labels && (
+                      <TableCell>
+                        <LabelChips vocabulary={vocabulary} ids={labelsOf(row.value)} />
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>
@@ -401,5 +455,34 @@ function Preview({ orgId, model, spec, enabled }: { orgId: string; model: Domain
           </>
         ))}
     </section>
+  );
+}
+
+/** A "has label" condition's value: one of the labels the organization's vocabulary lists. */
+function LabelValueSelect({
+  vocabulary,
+  value,
+  label,
+  onChange,
+}: {
+  vocabulary: LabelVocabulary;
+  value: string;
+  label: string;
+  onChange: (value: string) => void;
+}) {
+  const options = vocabulary.entries.flatMap((entry) =>
+    optionIds(entry).map((id) => ({ id, text: resolveLabel(vocabulary.index, id)?.text ?? id }))
+  );
+  return (
+    <NativeSelect value={value} aria-label={label} onChange={(e) => onChange(e.target.value)} data-view-label-value>
+      <NativeSelectOption value="">—</NativeSelectOption>
+      {/* A label the vocabulary no longer lists still names what the view asks for. */}
+      {value && !options.some((o) => o.id === value) && <NativeSelectOption value={value}>{value}</NativeSelectOption>}
+      {options.map((o) => (
+        <NativeSelectOption key={o.id} value={o.id}>
+          {o.text}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
   );
 }
