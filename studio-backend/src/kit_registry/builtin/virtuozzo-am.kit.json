@@ -1,6 +1,7 @@
 {
   "manifest_version": "1",
   "slug": "virtuozzo-am",
+  "version": "0.1.0",
   "icon": "lucide:cloud-cog",
   "name": "Virtuozzo Application Management",
   "description": "Run a project's product in Virtuozzo Application Management, the hosting provider's platform-as-a-service: a Virtuozzo connection and environments where each product is a V/AM environment of containers (ADR-0083).",
