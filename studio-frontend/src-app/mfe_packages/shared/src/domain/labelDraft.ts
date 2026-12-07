@@ -21,8 +21,8 @@ export interface LabelDraft {
   values: LabelDraftValue[];
   color: string;
   icon: string;
-  /** Type names separated by commas, or `*`. */
-  appliesTo: string;
+  /** Type names (subtypes included), or `['*']` for every type. */
+  appliesTo: string[];
   assign: 'members' | 'privilege';
   privilege: string;
 }
@@ -48,7 +48,7 @@ export function labelDraft(entry?: LabelEntry | null): LabelDraft {
       values: [],
       color: '',
       icon: '',
-      appliesTo: '*',
+      appliesTo: ['*'],
       assign: 'members',
       privilege: '',
     };
@@ -63,7 +63,7 @@ export function labelDraft(entry?: LabelEntry | null): LabelDraft {
     values: (entry.values ?? []).map((v) => ({ value: v.value, name: v.name, color: v.color ?? '' })),
     color: entry.color ?? '',
     icon: entry.icon ?? '',
-    appliesTo: (entry.applies_to ?? ['*']).join(', '),
+    appliesTo: entry.applies_to?.length ? [...entry.applies_to] : ['*'],
     assign: privilege ? 'privilege' : 'members',
     privilege,
   };
@@ -75,10 +75,8 @@ export function draftKey(draft: LabelDraft): string {
 }
 
 function typesOf(draft: LabelDraft): string[] {
-  return draft.appliesTo
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+  if (draft.appliesTo.includes('*')) return ['*'];
+  return [...new Set(draft.appliesTo.map((s) => s.trim()).filter(Boolean))];
 }
 
 /** What is wrong with a draft; `taken` are the keys the vocabulary has (a new key must not be one). */

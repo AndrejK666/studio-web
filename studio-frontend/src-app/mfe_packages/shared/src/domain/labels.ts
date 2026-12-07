@@ -120,6 +120,8 @@ export interface LabelChip {
   /** A theme token name, or null for the neutral look. */
   color: string | null;
   description: string | null;
+  /** `lucide:<name>`: the value's, else the key's; null for none. */
+  icon: string | null;
 }
 
 /** A label id as a chip, or null for one the place does not see (deleted, a kit's dormant, another project's). */
@@ -130,7 +132,13 @@ export function resolveLabel(index: ReadonlyMap<string, LabelEntry>, id: string)
   if (!entry) return null;
   if (entry.kind === 'flag') {
     if (ref.value !== null) return null;
-    return { id, text: entry.name, color: entry.color ?? null, description: entry.description ?? null };
+    return {
+      id,
+      text: entry.name,
+      color: entry.color ?? null,
+      description: entry.description ?? null,
+      icon: entry.icon ?? null,
+    };
   }
   const value = (entry.values ?? []).find((v) => v.value === ref.value);
   if (!value) return null;
@@ -139,6 +147,7 @@ export function resolveLabel(index: ReadonlyMap<string, LabelEntry>, id: string)
     text: `${entry.name}: ${value.name}`,
     color: value.color ?? entry.color ?? null,
     description: value.description ?? entry.description ?? null,
+    icon: value.icon ?? entry.icon ?? null,
   };
 }
 

@@ -104,22 +104,6 @@
   overflow-x: auto;
 }
 
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.hint {
-  color: var(--muted-foreground);
-}
-
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -127,8 +111,388 @@
   gap: var(--space-2);
 }
 
-.problems {
+.chipIcon {
+  flex: none;
+  margin-inline-end: var(--space-1);
+}
+
+.rowActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.entryName {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+/* The editor: a wide dialog whose body scrolls between the sticky header and footer. */
+@media (min-width: 640px) {
+  .editorDialog {
+    max-width: min(40rem, calc(100vw - var(--space-8)));
+  }
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: var(--border-width) dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background-color: var(--muted);
+}
+
+.previewTitle,
+.sectionTitle {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line-height);
+  font-weight: var(--text-label-weight);
+  letter-spacing: var(--text-label-tracking);
+}
+
+.previewList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.previewRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.previewId,
+.mono {
+  font-family: var(--font-mono);
+}
+
+.previewId {
+  color: var(--muted-foreground);
+  font-size: var(--text-mono-size);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-block-start: var(--space-5);
+  border-block-start: var(--border-width) solid var(--border);
+}
+
+.twoColumns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-4);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.locked {
+  background-color: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.keyRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.hintRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line-height);
+}
+
+/* Radio cards: the kind, and who sets it. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-3);
+}
+
+.card {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+}
+
+.card:hover {
+  border-color: var(--border-strong);
+}
+
+.card[data-checked] {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 var(--border-width) var(--primary);
+}
+
+.cardText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.cardTitle {
+  font-weight: var(--text-label-weight);
+}
+
+.cardAbout {
+  color: var(--muted-foreground);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line-height);
+}
+
+/* Colour swatches, one per token. */
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.swatch {
+  width: var(--space-6);
+  height: var(--space-6);
+  padding: 0;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+
+.swatchSmall {
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+.swatch[aria-checked='true'] {
+  outline: var(--border-width-focus) solid var(--foreground);
+  outline-offset: var(--border-width-focus);
+}
+
+.swatch:focus-visible {
+  outline: var(--border-width-focus) solid var(--ring);
+  outline-offset: var(--border-width-focus);
+}
+
+.swatch[data-tone='none'] {
+  border-style: dashed;
+  background-color: var(--background);
+}
+
+.swatch[data-tone='info'] {
+  border-color: transparent;
+  background-color: var(--info);
+}
+
+.swatch[data-tone='success'] {
+  border-color: transparent;
+  background-color: var(--success);
+}
+
+.swatch[data-tone='warning'] {
+  border-color: transparent;
+  background-color: var(--warning);
+}
+
+.swatch[data-tone='danger'] {
+  border-color: transparent;
+  background-color: var(--danger);
+}
+
+.swatch[data-tone='accent'] {
+  border-color: transparent;
+  background-color: var(--accent);
+}
+
+.swatch[data-tone='category'] {
+  border-color: var(--primary);
+  background-color: color-mix(in oklab, var(--primary) 25%, transparent);
+}
+
+.swatch[data-tone='secondary'] {
+  background-color: var(--secondary);
+}
+
+/* The icon grid. */
+.iconGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--space-8), 1fr));
+  gap: var(--space-1);
+}
+
+.iconCell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--space-8);
+  padding: 0;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.iconCell:hover {
+  background-color: var(--muted);
+}
+
+.iconCell[aria-checked='true'] {
+  border-color: var(--primary);
+  background-color: color-mix(in oklab, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+
+.iconCell:focus-visible {
+  outline: var(--border-width-focus) solid var(--ring);
+  outline-offset: 1px;
+}
+
+.iconNone,
+.iconForeign {
+  color: var(--muted-foreground);
+}
+
+/* Applies to. */
+.switchRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  cursor: pointer;
+}
+
+.typeChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  max-height: 10rem;
+  overflow-y: auto;
+  padding: var(--space-1);
+}
+
+.typeChip {
+  padding-block: var(--space-1);
+  padding-inline: var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line-height);
+  cursor: pointer;
+}
+
+.typeChip:hover {
+  border-color: var(--border-strong);
+}
+
+.typeChip[aria-pressed='true'] {
+  border-color: var(--primary);
+  background-color: color-mix(in oklab, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+
+.typeChip:focus-visible {
+  outline: var(--border-width-focus) solid var(--ring);
+  outline-offset: 1px;
+}
+
+/* A choice's values. */
+.values {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.valueRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.valueRow > :last-child {
+  grid-column: 1 / -1;
+}
+
+.valueActions {
+  display: flex;
+  gap: var(--space-1);
+}
+
+/* The footer: why Save waits, then the buttons. */
+.editorHeader {
+  padding-block-end: var(--space-4);
+  border-block-end: var(--border-width) solid var(--border);
+}
+
+.editorFooter {
+  align-items: flex-end;
+  padding-block-start: var(--space-3);
+  border-block-start: var(--border-width) solid var(--border);
+}
+
+/* The kit gives a form footer its own top margin; the form's gap already spaces it. */
+.editorDialog .form > .editorFooter {
+  margin-block-start: 0;
+}
+
+.saveBlocked {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line-height);
+}
+
+.saveBlocked ul {
   margin: 0;
   padding-inline-start: var(--space-4);
-  color: var(--danger);
+}
+
+.footerButtons {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }

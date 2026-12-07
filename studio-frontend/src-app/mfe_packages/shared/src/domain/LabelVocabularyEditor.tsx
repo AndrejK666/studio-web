@@ -13,27 +13,25 @@ import {
   Button,
   Card,
   CardContent,
-  Checkbox,
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  Input,
-  NativeSelect,
-  NativeSelectOption,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
-  Textarea,
   type PopoverContentProps,
 } from '@gears-frontx/ui-kit';
-import { invalidateDomainObjects } from '../data/domain';
-import { LABEL_TONES, keyFromName, labelTone, type LabelEntry, type LabelNamespace } from './labels';
-import { draftDefinition, draftKey, draftProblems, labelDraft, type LabelDraft } from './labelDraft';
+import { invalidateDomainObjects, useDomainTypes } from '../data/domain';
+import { type LabelEntry, type LabelNamespace } from './labels';
+import { draftDefinition, draftKey, type LabelDraft } from './labelDraft';
+import { LabelBadge } from './LabelChips';
+import { LabelEditorDialog } from './LabelEditorDialog';
+import { modelOf } from './runtime';
 import { deleteLabel, putLabel, useLabelVocabulary } from './useLabelVocabulary';
 import { labelErrorText, useLabelText } from './labelText';
 import styles from './Labels.module.css';
@@ -63,6 +61,12 @@ export const LabelVocabularyEditor: React.FC<LabelVocabularyEditorProps> = ({ or
   const [deleting, setDeleting] = useState<LabelEntry | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const types = useDomainTypes(orgId);
+  const typeNames = useMemo(() => {
+    const names = new Map<string, string>();
+    if (types.data) for (const e of modelOf(types.data).entities) names.set(e.id, e.name?.trim() || e.id);
+    return names;
+  }, [types.data]);
 
   if (vocabulary.enabled === false) {
     return namespace === 'org' ? <p className={styles.muted} data-labels-off>{t('vocab_off')}</p> : null;
@@ -145,6 +149,7 @@ export const LabelVocabularyEditor: React.FC<LabelVocabularyEditorProps> = ({ or
       ) : (
         <EntryTable
           t={t}
+          typeNames={typeNames}
           entries={own}
           onEdit={
             canManage
@@ -167,12 +172,14 @@ export const LabelVocabularyEditor: React.FC<LabelVocabularyEditorProps> = ({ or
       {inherited.length > 0 && (
         <>
           <strong>{t('vocab_from_org')}</strong>
-          <EntryTable t={t} entries={inherited} />
+          <EntryTable t={t} typeNames={typeNames} entries={inherited} />
         </>
       )}
       {editing && (
-        <LabelEditor
+        <LabelEditorDialog
           t={t}
+          orgId={orgId}
+          namespace={namespace}
           entry={editing.entry}
           taken={own.map((e) => e.key)}
           busy={busy}
@@ -218,11 +225,13 @@ LabelVocabularyEditor.displayName = 'LabelVocabularyEditor';
 
 function EntryTable({
   t,
+  typeNames,
   entries,
   onEdit,
   onDelete,
 }: {
   t: Text;
+  typeNames: ReadonlyMap<string, string>;
   entries: readonly LabelEntry[];
   onEdit?: (entry: LabelEntry) => void;
   onDelete?: (entry: LabelEntry) => void;
@@ -233,10 +242,13 @@ function EntryTable({
     e.assign?.startsWith('privilege:')
       ? t('assign_privilege', { privilege: e.assign.slice('privilege:'.length) })
       : t('assign_members');
-  const applies = (e: LabelEntry) => {
-    const to = e.applies_to ?? ['*'];
-    return to.includes('*') ? t('applies_all') : to.join(', ');
-  };
+  const chip = (e: LabelEntry) => ({
+    id: e.id,
+    text: e.name,
+    color: e.color ?? null,
+    description: e.description ?? null,
+    icon: e.icon ?? null,
+  });
   return (
     <Card>
       <CardContent className={styles.tableWrap}>
@@ -244,7 +256,6 @@ function EntryTable({
           <TableHeader>
             <TableRow>
               <TableHead>{t('vocab_col_name')}</TableHead>
-              <TableHead>{t('vocab_col_id')}</TableHead>
               <TableHead>{t('vocab_col_kind')}</TableHead>
               <TableHead>{t('vocab_col_values')}</TableHead>
               <TableHead>{t('vocab_col_applies')}</TableHead>
@@ -253,254 +264,75 @@ function EntryTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {entries.map((e) => (
-              <TableRow key={e.id} data-label-entry={e.id}>
-                <TableCell>
-                  <Badge size="xs" variant={labelTone(e.color)} title={e.description ?? undefined}>
-                    {e.name}
-                  </Badge>
-                </TableCell>
-                <TableCell>
-                  <code>{e.id}</code>
-                </TableCell>
-                <TableCell>{kindText(e)}</TableCell>
-                <TableCell>
-                  <span className={styles.chips}>
-                    {(e.values ?? []).map((v) => (
-                      <Badge key={v.value} size="xs" variant={labelTone(v.color ?? e.color)} title={v.value}>
-                        {v.name}
-                      </Badge>
-                    ))}
-                  </span>
-                </TableCell>
-                <TableCell>{applies(e)}</TableCell>
-                <TableCell>{assignText(e)}</TableCell>
-                {(onEdit || onDelete) && (
+            {entries.map((e) => {
+              const to = e.applies_to?.length ? e.applies_to : ['*'];
+              return (
+                <TableRow key={e.id} data-label-entry={e.id}>
                   <TableCell>
-                    <span className={styles.row}>
-                      {onEdit && (
-                        <Button size="sm" variant="ghost" onClick={() => onEdit(e)} data-label-edit={e.id}>
-                          {t('edit')}
-                        </Button>
-                      )}
-                      {onDelete && (
-                        <Button size="sm" variant="ghost" onClick={() => onDelete(e)} data-label-delete={e.id}>
-                          {t('delete')}
-                        </Button>
-                      )}
+                    <span className={styles.entryName}>
+                      <LabelBadge chip={chip(e)} />
+                      <code className={styles.previewId} dir="ltr">
+                        {e.id}
+                      </code>
                     </span>
                   </TableCell>
-                )}
-              </TableRow>
-            ))}
+                  <TableCell>
+                    <Badge size="xs" variant="outline">
+                      {kindText(e)}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <span className={styles.chips}>
+                      {(e.values ?? []).map((v) => (
+                        <LabelBadge
+                          key={v.value}
+                          chip={{
+                            id: `${e.id}=${v.value}`,
+                            text: v.name,
+                            color: v.color ?? e.color ?? null,
+                            description: v.description ?? null,
+                            icon: v.icon ?? e.icon ?? null,
+                          }}
+                        />
+                      ))}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    {to.includes('*') ? (
+                      <span className={styles.muted}>{t('applies_all')}</span>
+                    ) : (
+                      <span className={styles.chips}>
+                        {to.map((type) => (
+                          <Badge key={type} size="xs" variant="secondary" title={type}>
+                            {typeNames.get(type) ?? type}
+                          </Badge>
+                        ))}
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell>{assignText(e)}</TableCell>
+                  {(onEdit || onDelete) && (
+                    <TableCell>
+                      <span className={styles.rowActions}>
+                        {onEdit && (
+                          <Button size="sm" variant="ghost" onClick={() => onEdit(e)} data-label-edit={e.id}>
+                            {t('edit')}
+                          </Button>
+                        )}
+                        {onDelete && (
+                          <Button size="sm" variant="ghost" onClick={() => onDelete(e)} data-label-delete={e.id}>
+                            {t('delete')}
+                          </Button>
+                        )}
+                      </span>
+                    </TableCell>
+                  )}
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </CardContent>
     </Card>
-  );
-}
-
-function ColorSelect({ t, value, onChange, label }: { t: Text; value: string; onChange: (v: string) => void; label: string }) {
-  return (
-    <NativeSelect value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>
-      <NativeSelectOption value="">{t('color_none')}</NativeSelectOption>
-      {LABEL_TONES.map((tone) => (
-        <NativeSelectOption key={tone} value={tone}>
-          {t(`color_${tone}`)}
-        </NativeSelectOption>
-      ))}
-    </NativeSelect>
-  );
-}
-
-function LabelEditor({
-  t,
-  entry,
-  taken,
-  busy,
-  error,
-  container,
-  onSave,
-  onCancel,
-}: {
-  t: Text;
-  entry: LabelEntry | null;
-  taken: readonly string[];
-  busy: boolean;
-  error: string | null;
-  container?: PopoverContentProps['container'];
-  onSave: (draft: LabelDraft) => void;
-  onCancel: () => void;
-}) {
-  const [draft, setDraft] = useState<LabelDraft>(() => labelDraft(entry));
-  const isNew = entry === null;
-  const issues = draftProblems(draft, { isNew, taken });
-  const set = (patch: Partial<LabelDraft>) => setDraft((d) => ({ ...d, ...patch }));
-  const setValue = (i: number, patch: Partial<LabelDraft['values'][number]>) =>
-    setDraft((d) => ({ ...d, values: d.values.map((v, j) => (j === i ? { ...v, ...patch } : v)) }));
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(next) => {
-        if (!next && !busy) onCancel();
-      }}
-    >
-      <DialogContent container={container} closeLabel={t('close')} data-label-editor>
-        <DialogHeader>
-          <DialogTitle>{isNew ? t('editor_new') : t('editor_edit', { name: entry.name })}</DialogTitle>
-        </DialogHeader>
-        <form
-          className={styles.form}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (issues.length === 0) onSave(draft);
-          }}
-        >
-          <label className={styles.field}>
-            {t('field_name')}
-            <Input value={draft.name} onChange={(e) => set({ name: e.target.value })} data-label-name />
-          </label>
-          <label className={styles.field}>
-            {t('field_key')}
-            <Input
-              value={isNew ? draft.key : entry.key}
-              placeholder={isNew ? draftKey(draft) : undefined}
-              disabled={!isNew}
-              onChange={(e) => set({ key: e.target.value })}
-              data-label-key-input
-            />
-            <span className={styles.hint}>{t('field_key_hint')}</span>
-          </label>
-          <label className={styles.field}>
-            {t('field_description')}
-            <Textarea value={draft.description} rows={2} onChange={(e) => set({ description: e.target.value })} />
-          </label>
-          <div className={styles.row}>
-            <label className={styles.row}>
-              {t('field_kind')}
-              <NativeSelect
-                value={draft.kind}
-                onChange={(e) => set({ kind: e.target.value === 'enum' ? 'enum' : 'flag' })}
-                data-label-kind
-              >
-                <NativeSelectOption value="flag">{t('kind_flag')}</NativeSelectOption>
-                <NativeSelectOption value="enum">{t('kind_enum')}</NativeSelectOption>
-              </NativeSelect>
-            </label>
-            {draft.kind === 'enum' && (
-              <label className={styles.option}>
-                <Checkbox checked={draft.exclusive} onCheckedChange={(v) => set({ exclusive: v === true })} />
-                {t('field_exclusive')}
-              </label>
-            )}
-          </div>
-          {draft.kind === 'enum' && (
-            <fieldset className={styles.key} data-label-values>
-              <legend className={styles.keyName}>{t('field_values')}</legend>
-              {draft.values.map((v, i) => (
-                <div key={i} className={styles.row} data-label-value-row={i}>
-                  <Input
-                    value={v.value}
-                    aria-label={t('field_value_key')}
-                    placeholder={t('field_value_key')}
-                    onChange={(e) => setValue(i, { value: e.target.value })}
-                  />
-                  <Input
-                    value={v.name}
-                    aria-label={t('field_value_name')}
-                    placeholder={t('field_value_name')}
-                    onChange={(e) =>
-                      setValue(i, {
-                        name: e.target.value,
-                        // A new value's key follows its name until it is typed.
-                        ...(v.value === '' || v.value === keyFromName(v.name) ? { value: keyFromName(e.target.value) } : {}),
-                      })
-                    }
-                  />
-                  <ColorSelect t={t} value={v.color} label={t('field_color')} onChange={(color) => setValue(i, { color })} />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    aria-label={t('value_remove', { value: v.value || String(i + 1) })}
-                    onClick={() => setDraft((d) => ({ ...d, values: d.values.filter((_, j) => j !== i) }))}
-                  >
-                    ✕
-                  </Button>
-                </div>
-              ))}
-              <div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setDraft((d) => ({ ...d, values: [...d.values, { value: '', name: '', color: '' }] }))}
-                  data-label-value-add
-                >
-                  {t('value_add')}
-                </Button>
-              </div>
-            </fieldset>
-          )}
-          <div className={styles.row}>
-            <label className={styles.row}>
-              {t('field_color')}
-              <ColorSelect t={t} value={draft.color} label={t('field_color')} onChange={(color) => set({ color })} />
-            </label>
-            <label className={styles.row}>
-              {t('field_icon')}
-              <Input value={draft.icon} placeholder={t('field_icon_hint')} onChange={(e) => set({ icon: e.target.value })} />
-            </label>
-          </div>
-          <label className={styles.field}>
-            {t('field_applies')}
-            <Input value={draft.appliesTo} onChange={(e) => set({ appliesTo: e.target.value })} data-label-applies />
-            <span className={styles.hint}>{t('field_applies_hint')}</span>
-          </label>
-          <div className={styles.row}>
-            <label className={styles.row}>
-              {t('field_assign')}
-              <NativeSelect
-                value={draft.assign}
-                onChange={(e) => set({ assign: e.target.value === 'privilege' ? 'privilege' : 'members' })}
-                data-label-assign
-              >
-                <NativeSelectOption value="members">{t('assign_option_members')}</NativeSelectOption>
-                <NativeSelectOption value="privilege">{t('assign_option_privilege')}</NativeSelectOption>
-              </NativeSelect>
-            </label>
-            {draft.assign === 'privilege' && (
-              <Input
-                value={draft.privilege}
-                aria-label={t('field_privilege')}
-                placeholder="compliance.label"
-                onChange={(e) => set({ privilege: e.target.value })}
-              />
-            )}
-          </div>
-          {issues.length > 0 && (
-            <ul className={styles.problems} data-label-problems>
-              {issues.map((p, i) => (
-                <li key={`${p.key}:${i}`}>{t(p.key, p.params)}</li>
-              ))}
-            </ul>
-          )}
-          {error && (
-            <p role="alert" className={styles.error}>
-              {error}
-            </p>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
-              {t('cancel')}
-            </Button>
-            <Button type="submit" disabled={busy || issues.length > 0} data-label-save>
-              {busy ? t('saving') : t('save')}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }

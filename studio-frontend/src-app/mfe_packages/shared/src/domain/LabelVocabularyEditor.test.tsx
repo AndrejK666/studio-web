@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LabelEntry } from './labels';
 
@@ -24,6 +24,26 @@ vi.mock('@gears-frontx/react', async (importOriginal) => {
   };
 });
 
+vi.mock('../data/domain', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data/domain')>()),
+  invalidateDomainObjects: () => undefined,
+  useDomainTypes: () => ({
+    data: {
+      can_edit_model: false,
+      labels_enabled: true,
+      ontology: {
+        entities: [
+          { id: 'risk', name: 'Risk' },
+          { id: 'document', name: 'Document' },
+        ],
+      },
+    },
+    error: null,
+    isError: false,
+    isLoading: false,
+  }),
+}));
+
 vi.mock('./useLabelVocabulary', () => ({
   useLabelVocabulary: () => vocab.value,
   putLabel: (...args: unknown[]) => ({
@@ -43,6 +63,17 @@ vi.mock('./useLabelVocabulary', () => ({
 import { LabelVocabularyEditor } from './LabelVocabularyEditor';
 
 afterEach(cleanup);
+
+// Base UI's radio and switch build a PointerEvent, which jsdom does not have.
+globalThis.PointerEvent ??= MouseEvent as unknown as typeof PointerEvent;
+
+const input = (selector: string) => document.querySelector<HTMLInputElement>(selector)!;
+const type = (el: Element, value: string) => fireEvent.change(el, { target: { value } });
+const previewIds = () => [...document.querySelectorAll('[data-label-preview-id]')].map((n) => n.textContent);
+const openNew = () => {
+  render(<LabelVocabularyEditor orgId="o1" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add a label' }));
+};
 
 const entry = (over: Partial<LabelEntry> & Pick<LabelEntry, 'id' | 'name'>): LabelEntry => {
   const [namespace, key] = over.id.split('/');
@@ -112,5 +143,81 @@ describe('LabelVocabularyEditor', () => {
     vocab.value = vocabulary([], { enabled: false });
     render(<LabelVocabularyEditor orgId="o1" />);
     expect(screen.getByText('Labels are off in this deployment.')).toBeTruthy();
+  });
+
+  it('makes the key from the name until it is typed, and keeps a saved key fixed', () => {
+    vocab.value = vocabulary([entry({ id: 'org/audit', name: 'Audit' })]);
+    openNew();
+    type(input('[data-label-name]'), 'Under Audit 2026');
+    expect(input('[data-label-key-input]').value).toBe('under-audit-2026');
+    expect(previewIds()).toEqual(['org/under-audit-2026']);
+    type(input('[data-label-key-input]'), 'ua');
+    type(input('[data-label-name]'), 'Under audit');
+    expect(input('[data-label-key-input]').value).toBe('ua');
+    fireEvent.click(document.querySelector('[data-label-key-reset]')!);
+    expect(input('[data-label-key-input]').value).toBe('under-audit');
+    type(input('[data-label-key-input]'), 'audit');
+    expect(screen.getByText('This vocabulary already has the key “audit”.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    render(<LabelVocabularyEditor orgId="o1" />);
+    fireEvent.click(document.querySelector('[data-label-edit="org/audit"]')!);
+    expect(input('[data-label-key-input]').readOnly).toBe(true);
+    expect(screen.getByText('Fixed once saved: objects carry it.')).toBeTruthy();
+  });
+
+  it('shows the values editor for a choice, previews each value, and saves them in order, exclusive', async () => {
+    vocab.value = vocabulary([]);
+    openNew();
+    expect(document.querySelector('[data-label-values]')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Choice from a list' }));
+    expect(document.querySelector('[data-label-values]')).toBeTruthy();
+    type(input('[data-label-name]'), 'Client');
+    for (const name of ['Acme', 'Globex', 'Initech']) {
+      fireEvent.click(document.querySelector('[data-label-value-add]')!);
+      const names = document.querySelectorAll('[data-label-value-name]');
+      type(names[names.length - 1], name);
+    }
+    expect(previewIds()).toEqual(['org/client=acme', 'org/client=globex', 'org/client=initech']);
+    fireEvent.click(screen.getByRole('button', { name: 'Move initech up' }));
+    const acmeColour = within(screen.getByRole('radiogroup', { name: 'Colour of acme' }));
+    fireEvent.click(acmeColour.getByRole('radio', { name: 'Success' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Only one value per object' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].body).toMatchObject({
+      kind: 'enum',
+      exclusive: true,
+      values: [
+        { value: 'acme', name: 'Acme', color: 'success' },
+        { value: 'initech', name: 'Initech' },
+        { value: 'globex', name: 'Globex' },
+      ],
+    });
+  });
+
+  it('sets the colour from a swatch and narrows the types from the model', async () => {
+    vocab.value = vocabulary([]);
+    openNew();
+    type(input('[data-label-name]'), 'Audit');
+    const danger = screen.getByRole('radio', { name: 'Danger' });
+    fireEvent.click(danger);
+    expect(danger.getAttribute('aria-checked')).toBe('true');
+    expect(document.querySelector('[data-label-preview] [data-label="org/audit"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'shield-alert' }));
+    const all = screen.getByRole('switch', { name: 'Every type, subtypes included' });
+    fireEvent.click(all);
+    expect(screen.getByText('Choose at least one type, or every type.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Risk' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].body).toEqual({
+      name: 'Audit',
+      kind: 'flag',
+      color: 'danger',
+      icon: 'lucide:shield-alert',
+      applies_to: ['risk'],
+      assign: 'members',
+    });
   });
 });
