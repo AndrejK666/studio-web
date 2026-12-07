@@ -138,6 +138,10 @@ vendor:
       edition: "${STUDIO_EDITION:-studio}"
       enabled: "${STUDIO_KITS_ENABLED:-all}"
       disabled: "${STUDIO_KITS_DISABLED:-}"
+    # Labels on domain objects (ADR-0084 §8): the edition's choice, on by
+    # default. Off, the label routes and label writes answer that they are off.
+    domain:
+      labels: "${STUDIO_DOMAIN_LABELS:-true}"
 
 gears:
   # The private-network hosts a connection may name: a self-hosted GitLab on

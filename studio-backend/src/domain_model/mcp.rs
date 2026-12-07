@@ -6,10 +6,19 @@
 //! changed or removed is one version with its inverse, so whatever an agent
 //! does to the model, `domain_model_revert` undoes. Objects and relations are
 //! not offered for writing, because nothing records a version of them.
+//!
+//! Labels are the one exception (ADR-0084 §6): an agent sets and removes
+//! labels itself, with its person's rights, and every label it sets is
+//! recorded as an agent's (`actor: agent`) with that person as `by`, so it
+//! can be seen and taken off.
 
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
-use crate::mcp::sdk::{Effect, Run, Tool, object};
+use crate::mcp::sdk::{Api, Effect, Run, Tool, ToolError, ToolFuture, object, optional_text};
+
+/// The most objects one `domain_label_objects` call labels: one `label`
+/// operation each, within `POST /mutate`'s 500.
+const LABEL_OBJECTS_MAX: usize = 200;
 
 pub fn tools() -> Vec<Tool> {
     vec![
@@ -111,6 +120,46 @@ pub fn tools() -> Vec<Tool> {
                 path: "/studio-domain-model/v1/query",
                 query: &[],
             },
+        },
+        Tool {
+            name: "domain_labels",
+            description: "The labels objects can carry where you are (ADR-0084): the \
+                organization's (`org/<key>`) and, with `project_id`, that project's own \
+                (`project/<key>`). A flag is set as its id; an enum as `<id>=<value>` with one \
+                of its `values`; `applies_to` names the types it may be set on. Labels on an \
+                object are in its `_labels`; `domain_model_query` filters by one with \
+                `{\"_labels\": {\"_contains\": \"org/audit\"}}`.",
+            input_schema: || object(json!({ "project_id": crate::mcp::sdk::project_id() }), &[]),
+            effect: Effect::Read,
+            experimental: true,
+            run: Run::Get("/studio-domain-model/v1/labels"),
+        },
+        Tool {
+            name: "domain_label_objects",
+            description: "Add and remove labels on domain objects, by object id, with your \
+                person's rights: the labels must be in the vocabulary the object's place sees \
+                (`domain_labels`). Each label you add is recorded as set by an agent for your \
+                person, so people can see it and take it off. Setting another value of an \
+                exclusive enum replaces the one the object had; removing `org/client` removes \
+                any value of it. Tell your person what you are labelling. Answers each \
+                object's labels now.",
+            input_schema: || {
+                object(
+                    json!({
+                        "ids": { "type": "array", "items": { "type": "string" },
+                            "minItems": 1, "maxItems": LABEL_OBJECTS_MAX,
+                            "description": "The objects' ids, as `domain_model_query` answers them." },
+                        "add": { "type": "array", "items": { "type": "string" },
+                            "description": "Label ids to set: `org/audit`, `org/client=acme`." },
+                        "remove": { "type": "array", "items": { "type": "string" },
+                            "description": "Label ids to take off." }
+                    }),
+                    &["ids"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Custom(label_objects),
         },
         Tool {
             name: "domain_model_graph",
@@ -221,4 +270,46 @@ pub fn tools() -> Vec<Tool> {
             },
         },
     ]
+}
+
+/// `domain_label_objects`: one `label` operation per object, in one
+/// `POST /mutate`, recorded as an agent's.
+fn label_objects(api: Api, args: Map<String, Value>) -> ToolFuture {
+    Box::pin(async move {
+        let list = |name: &str| -> Vec<Value> {
+            args.get(name)
+                .and_then(Value::as_array)
+                .map(|l| {
+                    l.iter()
+                        .filter_map(Value::as_str)
+                        .map(|x| Value::String(x.trim().to_owned()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let ids = list("ids");
+        let (add, remove) = (list("add"), list("remove"));
+        if ids.is_empty() || ids.len() > LABEL_OBJECTS_MAX {
+            return Err(ToolError::new(format!(
+                "`ids` names 1 to {LABEL_OBJECTS_MAX} objects"
+            )));
+        }
+        if add.is_empty() && remove.is_empty() {
+            return Err(ToolError::new("name labels to `add` or `remove`"));
+        }
+        let operations: Vec<Value> = ids
+            .into_iter()
+            .map(|id| json!({ "op": "label", "id": id, "add": add, "remove": remove }))
+            .collect();
+        let mut query = Vec::new();
+        if let Some(org) = optional_text(&args, "organization_id") {
+            query.push(("organization_id".to_owned(), org));
+        }
+        api.post(
+            "/studio-domain-model/v1/mutate",
+            &query,
+            &json!({ "operations": operations, "actor": "agent" }),
+        )
+        .await
+    })
 }

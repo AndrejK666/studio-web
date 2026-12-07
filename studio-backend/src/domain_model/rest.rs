@@ -16,6 +16,9 @@
 //!     that graph back, import an uploaded model as the active ontology.
 //!   * **History** (`/model/versions`, `/model/revert`) — list the model's
 //!     versions and restore an earlier one.
+//!   * **Labels** (`/labels…`, ADR-0084) — the label vocabulary a place
+//!     sees, and the organization's and projects' keys; an object's labels
+//!     are set with the `label` operation of `/mutate`.
 
 use std::sync::Arc;
 
@@ -66,9 +69,39 @@ async fn may_edit_model(ctx: &SecurityContext, handle: &Handle) -> bool {
     }
 }
 
+/// What a label route or write answers when it was refused (ADR-0084).
+fn label_problem(e: &anyhow::Error) -> Option<CanonicalError> {
+    use super::labels::LabelError;
+    let error = super::labels::label_error(e)?;
+    Some(match error {
+        LabelError::Off => StudioDomainModelError::failed_precondition()
+            .with_precondition_violation("domain.labels", error.to_string(), "DOMAIN_LABELS_OFF")
+            .create(),
+        LabelError::ManageRequired => StudioDomainModelError::permission_denied()
+            .with_reason("DOMAIN_LABELS_MANAGE_REQUIRED")
+            .create(),
+        LabelError::PrivilegeRequired { .. } => StudioDomainModelError::permission_denied()
+            .with_reason("DOMAIN_LABEL_PRIVILEGE_REQUIRED")
+            .create(),
+        LabelError::VocabularyOnly => StudioDomainModelError::permission_denied()
+            .with_reason("DOMAIN_LABEL_VOCABULARY_ONLY")
+            .create(),
+        LabelError::NotFound(m) => StudioDomainModelError::not_found(m.clone())
+            .with_resource("DOMAIN_LABEL")
+            .create(),
+        LabelError::Invalid(m) => StudioDomainModelError::invalid_argument()
+            .with_constraint(m.clone())
+            .create(),
+    })
+}
+
 /// What an object route answers when the policy refused, or could not be
 /// asked (ADR-0035 §7): 403 and 503, never the 500 or 400 other failures get.
+/// A label refusal answers as [`label_problem`] says.
 fn access_problem(e: &anyhow::Error) -> Option<CanonicalError> {
+    if let Some(p) = label_problem(e) {
+        return Some(p);
+    }
     Some(match super::access::access_error(e)? {
         super::access::AccessError::Denied => StudioDomainModelError::permission_denied()
             .with_reason("DOMAIN_OBJECT_ACCESS_DENIED")
@@ -126,6 +159,10 @@ pub struct TypesResponse {
     /// `{types: {id: {type, stored_as}}, relations: {kind: {type, stored_as}}}`.
     #[schema(value_type = Object)]
     pub gts: Value,
+    /// Whether this deployment's edition uses labels on objects (ADR-0084
+    /// §8): off, a screen shows no chips, pickers or label vocabularies, and
+    /// `/labels` and the `label` operation are refused.
+    pub labels_enabled: bool,
 }
 
 /// How many objects of each type the organization holds.
@@ -710,6 +747,7 @@ async fn list_types(
         ),
         can_edit_model,
         gts,
+        labels_enabled: crate::composition::domain_labels_on(),
     }))
 }
 
@@ -1587,13 +1625,19 @@ pub struct QueryObjectsResponse {
 pub struct MutateObjectsRequest {
     /// Each an object with `op`: `upsert` (`type`, `key`, `value`,
     /// `project_id`, `if_absent`, `as`), `patch` (`id`, `set`, `unset`),
-    /// `delete` (`id`), `link` / `unlink` (`relation`, `from`, `to`). An id may
-    /// be `$name` for an object an earlier upsert named with `as`.
+    /// `delete` (`id`), `link` / `unlink` (`relation`, `from`, `to`), `label`
+    /// (`id`, `add`, `remove`: label ids, ADR-0084). An id may be `$name` for
+    /// an object an earlier upsert named with `as`.
     #[schema(value_type = Vec<Object>)]
     pub operations: Vec<Value>,
     /// How hard payloads are checked: `strict`, `warn` (the default) or `off`.
     #[serde(default)]
     pub validate: Option<String>,
+    /// Who the `label` operations are recorded as: `person` (the default) or
+    /// `agent`, an agent acting for the caller (the MCP tools send it). The
+    /// caller is recorded as `by` either way.
+    #[serde(default)]
+    pub actor: Option<String>,
 }
 
 #[derive(Debug)]
@@ -1618,6 +1662,7 @@ async fn mutate_objects(
             .create()
     };
     let validate = ValidateMode::parse(req.validate.as_deref().unwrap_or("")).map_err(bad)?;
+    let source = super::labels::LabelSource::parse(req.actor.as_deref()).map_err(bad)?;
     let ops = req
         .operations
         .into_iter()
@@ -1626,7 +1671,12 @@ async fn mutate_objects(
             serde_json::from_value::<Operation>(v).map_err(|e| bad(format!("operation {i}: {e}")))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let applied = super::mutate::run(&handle.0, &ctx, ops, validate)
+    let rights = super::labels::AuthorityRights(handle.1.clone());
+    let writer = super::mutate::LabelWriter {
+        source,
+        rights: &rights,
+    };
+    let applied = super::mutate::run_as(&handle.0, &ctx, ops, validate, &writer)
         .await
         .map_err(|e| match e {
             MutateError::Invalid(m) => bad(m),
@@ -1780,6 +1830,192 @@ async fn query_objects(
         source: outcome.source.to_string(),
         next_cursor: outcome.next_cursor,
     }))
+}
+
+// ── Labels (ADR-0084) ─────────────────────────────────────────────────────
+
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct LabelsQuery {
+    /// The project whose place is asked about; absent for the organization.
+    #[serde(default)]
+    pub project_id: Option<String>,
+}
+
+impl LabelsQuery {
+    fn project(&self) -> ApiResult<Option<uuid::Uuid>> {
+        match self
+            .project_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
+            None => Ok(None),
+            Some(p) => uuid::Uuid::parse_str(p).map(Some).map_err(|_| {
+                StudioDomainModelError::invalid_argument()
+                    .with_constraint(format!("`project_id` is a project's tenant id, not `{p}`"))
+                    .create()
+            }),
+        }
+    }
+}
+
+/// The label vocabulary a place sees.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct LabelsResponse {
+    /// Every label the place sees, the organization's first: `{id,
+    /// namespace, key, source, level, project_id, state, name, description,
+    /// kind, exclusive, values, color, icon, applies_to, assign, updated_by,
+    /// updated_at}`. `id` is what an object carries and a filter names;
+    /// `source` is the vocabulary (`org`, `project`; a kit's from phase 2);
+    /// `state` is `active`.
+    #[schema(value_type = Vec<Object>)]
+    pub items: Vec<Value>,
+    /// How many labels the place sees: the whole vocabulary, never paged.
+    pub total: u32,
+    /// Whether the caller keeps the organization's vocabulary
+    /// (`labels.manage` in the organization).
+    pub can_manage_organization: bool,
+    /// Whether the caller keeps the project's vocabulary; absent when no
+    /// project was asked about.
+    #[serde(default)]
+    pub can_manage_project: Option<bool>,
+}
+
+/// One key of a vocabulary.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct LabelRequest {
+    /// What a chip shows.
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// `flag` (a key without a value) or `enum` (one of `values`).
+    pub kind: String,
+    /// An enum whose object carries one value at most: setting another
+    /// replaces it.
+    #[serde(default)]
+    pub exclusive: bool,
+    /// An enum's values: `{value, name, description, color, icon}`.
+    #[serde(default)]
+    #[schema(value_type = Vec<Object>)]
+    pub values: Vec<Value>,
+    /// A theme token name (`danger`), never a hex value.
+    #[serde(default)]
+    pub color: Option<String>,
+    /// `lucide:<name>`.
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// The types it may be set on, subtypes included; `["*"]` (the default)
+    /// is every type.
+    #[serde(default)]
+    pub applies_to: Option<Vec<String>>,
+    /// `members` (the default: whoever may write the object) or
+    /// `privilege:<name>`.
+    #[serde(default)]
+    pub assign: Option<String>,
+}
+
+/// The key as stored.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct LabelResponse {
+    /// The entry, as `GET /labels` lists it.
+    #[schema(value_type = Object)]
+    pub label: Value,
+}
+
+async fn list_labels(
+    crate::org_scope::OrgCtx(ctx): crate::org_scope::OrgCtx,
+    Extension(handle): Extension<Handle>,
+    Query(q): Query<LabelsQuery>,
+) -> ApiResult<JsonBody<LabelsResponse>> {
+    use super::labels::{LabelRights, MANAGE_PRIVILEGE};
+    let project = q.project()?;
+    let vocabulary = handle
+        .0
+        .label_vocabulary(&ctx, project)
+        .await
+        .map_err(|e| {
+            access_problem(&e)
+                .unwrap_or_else(|| CanonicalError::internal(format!("{e:#}")).create())
+        })?;
+    let rights = super::labels::AuthorityRights(handle.1.clone());
+    let can_manage_organization = rights.holds(&ctx, None, MANAGE_PRIVILEGE).await;
+    let can_manage_project = match project {
+        Some(p) => Some(rights.holds(&ctx, Some(p), MANAGE_PRIVILEGE).await),
+        None => None,
+    };
+    let items: Vec<Value> = vocabulary.entries.iter().map(|e| e.to_json()).collect();
+    Ok(Json(LabelsResponse {
+        total: u32::try_from(items.len()).unwrap_or(u32::MAX),
+        items,
+        can_manage_organization,
+        can_manage_project,
+    }))
+}
+
+async fn put_label(
+    crate::org_scope::OrgCtx(ctx): crate::org_scope::OrgCtx,
+    Extension(handle): Extension<Handle>,
+    Path((namespace, key)): Path<(String, String)>,
+    Query(q): Query<LabelsQuery>,
+    Json(req): Json<LabelRequest>,
+) -> ApiResult<JsonBody<LabelResponse>> {
+    let project = q.project()?;
+    let bad = |m: String| {
+        StudioDomainModelError::invalid_argument()
+            .with_constraint(m)
+            .create()
+    };
+    let mut def = serde_json::json!({
+        "name": req.name,
+        "description": req.description,
+        "kind": req.kind,
+        "exclusive": req.exclusive,
+        "values": req.values,
+        "color": req.color,
+        "icon": req.icon,
+    });
+    if let Some(t) = req.applies_to {
+        def["applies_to"] = serde_json::json!(t);
+    }
+    if let Some(a) = req.assign {
+        def["assign"] = serde_json::json!(a);
+    }
+    let def: super::labels::LabelDef =
+        serde_json::from_value(def).map_err(|e| bad(format!("the label: {e}")))?;
+    let rights = super::labels::AuthorityRights(handle.1.clone());
+    let entry = handle
+        .0
+        .put_label(&ctx, &rights, namespace.trim(), key.trim(), project, def)
+        .await
+        .map_err(|e| {
+            access_problem(&e)
+                .unwrap_or_else(|| CanonicalError::internal(format!("{e:#}")).create())
+        })?;
+    Ok(Json(LabelResponse {
+        label: entry.to_json(),
+    }))
+}
+
+async fn delete_label(
+    crate::org_scope::OrgCtx(ctx): crate::org_scope::OrgCtx,
+    Extension(handle): Extension<Handle>,
+    Path((namespace, key)): Path<(String, String)>,
+    Query(q): Query<LabelsQuery>,
+) -> ApiResult<StatusCode> {
+    let project = q.project()?;
+    let rights = super::labels::AuthorityRights(handle.1.clone());
+    handle
+        .0
+        .delete_label(&ctx, &rights, namespace.trim(), key.trim(), project)
+        .await
+        .map_err(|e| {
+            access_problem(&e)
+                .unwrap_or_else(|| CanonicalError::internal(format!("{e:#}")).create())
+        })?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ── Route registration ────────────────────────────────────────────────────
@@ -1990,9 +2226,12 @@ pub fn register_routes(
         .summary("Change domain objects and their relations in one batch")
         .description(
             "The write beside `POST /query`: up to 500 operations applied in order — \
-             `upsert`, `patch`, `delete`, `link`, `unlink` — each checked against the \
-             model and the caller's rights exactly as `POST /objects` and `POST \
-             /relations` check them. An upsert may name its object with `as`, and a \
+             `upsert`, `patch`, `delete`, `link`, `unlink`, `label` — each checked \
+             against the model and the caller's rights exactly as `POST /objects` and \
+             `POST /relations` check them. `label` adds and removes labels on one object \
+             (ADR-0084): ids from the vocabulary its place sees (`GET /labels`), each \
+             recorded in `_label_meta` with who set it (`actor`: `person` or `agent`); \
+             every other write keeps the labels an object carries. An upsert may name its object with `as`, and a \
              later operation refer to it as `$name`. The batch is checked before \
              anything is written; the graph has no transactions, so a failure part-way \
              is a 400 naming the operation, with the ones before it applied. A delete \
@@ -2016,6 +2255,120 @@ pub fn register_routes(
             "What each operation did",
         )
         .error_400(openapi)
+        .error_403(openapi)
+        .error_401(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-domain-model/v1/labels")
+        .operation_id("studio_domain_model.list_labels")
+        .summary("The label vocabulary a place sees")
+        .description(
+            "Labels on domain objects (ADR-0084): the organization's labels (`org/…`) and, \
+             with `project_id`, that project's own (`project/…`), combined, each with its \
+             full `id`, the vocabulary it comes from (`source`) and its `state`. A flag is \
+             a key; an enum lists its values, and an object carries `<id>=<value>`. Also \
+             whether the caller keeps either vocabulary (`labels.manage`). Refused with \
+             `DOMAIN_LABELS_OFF` where the edition does not use labels.",
+        )
+        .tag("StudioDomainModel")
+        .authenticated()
+        .query_param_typed(
+            crate::org_scope::PARAM,
+            false,
+            crate::org_scope::PARAM_DOC,
+            "string",
+        )
+        .query_param_typed(
+            "project_id",
+            false,
+            "The project whose place is asked about; the organization's labels only when absent",
+            "string",
+        )
+        .require_license_features::<License>([])
+        .handler(list_labels)
+        .json_response_with_schema::<LabelsResponse>(
+            openapi,
+            StatusCode::OK,
+            "The labels, and whether the caller keeps the vocabularies",
+        )
+        .error_400(openapi)
+        .error_403(openapi)
+        .error_401(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::put("/studio-domain-model/v1/labels/{namespace}/{key}")
+        .operation_id("studio_domain_model.upsert_label")
+        .summary("Add a key to a label vocabulary, or change it")
+        .description(
+            "`namespace` is `org` (the organization's vocabulary) or `project` (a project's, \
+             named by `project_id`). Needs `labels.manage` there: in the organization for \
+             `org`, in the project or the organization for `project`. Stored as an object of \
+             the core type `label`. A changed definition leaves the objects as they are: a \
+             value no longer listed shows nowhere until it is listed again or removed. \
+             Answers the key as `GET /labels` lists it.",
+        )
+        .tag("StudioDomainModel")
+        .authenticated()
+        .query_param_typed(
+            crate::org_scope::PARAM,
+            false,
+            crate::org_scope::PARAM_DOC,
+            "string",
+        )
+        .query_param_typed(
+            "project_id",
+            false,
+            "The project whose vocabulary it is; required for `project`, refused for `org`",
+            "string",
+        )
+        .require_license_features::<License>([])
+        .path_param("namespace", "`org` or `project`")
+        .path_param(
+            "key",
+            "The key: lower-case letters, digits, `.`, `_` and `-`",
+        )
+        .json_request::<LabelRequest>(openapi, "What the key says")
+        .handler(put_label)
+        .json_response_with_schema::<LabelResponse>(openapi, StatusCode::OK, "The key as stored")
+        .error_400(openapi)
+        .error_404(openapi)
+        .error_403(openapi)
+        .error_401(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::delete("/studio-domain-model/v1/labels/{namespace}/{key}")
+        .operation_id("studio_domain_model.delete_label")
+        .summary("Take a key out of a label vocabulary")
+        .description(
+            "Marks the key's object deleted (never removed from the graph). The objects keep \
+             the label, which shows nowhere until the key is added again; removing it from \
+             them is the `label` operation of `POST /mutate`. Needs `labels.manage` at the \
+             vocabulary's level, as `PUT` does. Answers 204.",
+        )
+        .tag("StudioDomainModel")
+        .authenticated()
+        .query_param_typed(
+            crate::org_scope::PARAM,
+            false,
+            crate::org_scope::PARAM_DOC,
+            "string",
+        )
+        .query_param_typed(
+            "project_id",
+            false,
+            "The project whose vocabulary it is; required for `project`, refused for `org`",
+            "string",
+        )
+        .require_license_features::<License>([])
+        .path_param("namespace", "`org` or `project`")
+        .path_param("key", "The key")
+        .handler(delete_label)
+        .no_content_response(StatusCode::NO_CONTENT, "Key deleted")
+        .error_400(openapi)
+        .error_404(openapi)
         .error_403(openapi)
         .error_401(openapi)
         .error_500(openapi)

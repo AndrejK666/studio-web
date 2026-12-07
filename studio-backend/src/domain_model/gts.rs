@@ -200,6 +200,13 @@ const VECTOR_PATHS: [&str; 18] = [
 /// path, so the payload declares `_scope` as a string (or null) and stays
 /// open otherwise. Like the search paths it is the same for every type and
 /// never read off the model.
+///
+/// **And the labels** (ADR-0084 §3–4): `_labels`, the label ids an object
+/// carries, and `_label_meta`, who set each and when. System fields like
+/// `_scope`, so every type a kit brings carries them without doing anything;
+/// typed, so a value of another shape is refused at the write. Not an index
+/// path: the projection's `$filter` has no array-element test, so the graph
+/// executor filters labels in memory and the read model by its payload GIN.
 pub fn derived_node_schema(type_id: &str) -> serde_json::Value {
     let mut schema = derived_schema(type_id);
     schema["x-gts-traits"] = serde_json::json!({
@@ -214,6 +221,11 @@ pub fn derived_node_schema(type_id: &str) -> serde_json::Value {
                 "type": "object",
                 "properties": {
                     SCOPE_FIELD: { "type": ["string", "null"] },
+                    LABELS_FIELD: {
+                        "type": ["array", "null"],
+                        "items": { "type": "string" },
+                    },
+                    LABEL_META_FIELD: { "type": ["object", "null"] },
                 },
             } },
         }));
@@ -268,6 +280,13 @@ pub fn node_registration_schema(
 
 /// The payload field a scoped object names its workspace or project in.
 pub const SCOPE_FIELD: &str = "_scope";
+
+/// The payload field an object's label ids are in (ADR-0084 §4).
+pub const LABELS_FIELD: &str = "_labels";
+
+/// The payload field that says, per label id, who set it, when and from
+/// where: `{id: {source, by, at}}`.
+pub const LABEL_META_FIELD: &str = "_label_meta";
 
 /// The payload paths every domain node type declares in its `index` trait,
 /// which is what admits them to the projection's `$filter`.

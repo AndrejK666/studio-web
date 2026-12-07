@@ -56,7 +56,9 @@
       "description": "What constrains the organization and how it is enforced: the controls it must satisfy, the policies it writes, the rules Studio applies, and the evidence that they held.",
       "color": "#f4bb63",
       "layer": "core",
-      "entity_order": []
+      "entity_order": [
+        "label"
+      ]
     },
     {
       "id": "connectors",
@@ -5379,6 +5381,138 @@
       "layer": "product",
       "abstract": false,
       "extends": "managed-object"
+    },
+    {
+      "id": "label",
+      "bucket": "governance",
+      "name": "Label",
+      "kind": "classification vocabulary entry",
+      "description": "One key of a label vocabulary (ADR-0084): the organization's (`org/<key>`) or one project's (`project/<key>`), a flag or an enum with its values. Objects of every type carry the ids of the labels set on them in `_labels`.",
+      "meta": {
+        "relationship": "classification",
+        "priority": "P2",
+        "level": 2,
+        "badge": "",
+        "note": "Added 2026-12-07 for labels on domain objects (ADR-0084); kept by the label vocabulary routes, not by POST /mutate.",
+        "badge-style": "neutral",
+        "profiles": [
+          "StudioAdmin",
+          "PdM",
+          "Arch",
+          "Dev"
+        ],
+        "kit": null
+      },
+      "properties": [
+        {
+          "name": "id",
+          "type": "EntityId",
+          "required": true,
+          "description": "",
+          "relationLabel": "",
+          "override": true
+        },
+        {
+          "name": "namespace",
+          "type": "org | project",
+          "required": true,
+          "description": "Whose vocabulary: the organization's or the project's (the object's `_scope`).",
+          "relationLabel": ""
+        },
+        {
+          "name": "key",
+          "type": "string",
+          "required": true,
+          "description": "The key, lower case: `audit`, `client`.",
+          "relationLabel": ""
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "What a chip shows.",
+          "relationLabel": ""
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "required": false,
+          "description": "",
+          "relationLabel": ""
+        },
+        {
+          "name": "kind",
+          "type": "flag | enum",
+          "required": true,
+          "description": "`flag`: a key without a value; `enum`: one of the listed values.",
+          "relationLabel": ""
+        },
+        {
+          "name": "exclusive",
+          "type": "boolean",
+          "required": false,
+          "description": "An enum whose object carries one value at most.",
+          "relationLabel": ""
+        },
+        {
+          "name": "values",
+          "type": "JSON",
+          "required": false,
+          "description": "An enum's values: [{value, name, description, color, icon}].",
+          "relationLabel": ""
+        },
+        {
+          "name": "color",
+          "type": "string",
+          "required": false,
+          "description": "A theme token name, never a hex value.",
+          "relationLabel": ""
+        },
+        {
+          "name": "icon",
+          "type": "string",
+          "required": false,
+          "description": "`lucide:<name>`.",
+          "relationLabel": ""
+        },
+        {
+          "name": "applies_to",
+          "type": "string[]",
+          "required": false,
+          "description": "The types it may be set on, subtypes included; `*` is every type.",
+          "relationLabel": ""
+        },
+        {
+          "name": "assign",
+          "type": "string",
+          "required": false,
+          "description": "`members` (whoever may write the object) or `privilege:<name>`.",
+          "relationLabel": ""
+        },
+        {
+          "name": "updated_by",
+          "type": "string",
+          "required": false,
+          "description": "Who last changed the entry.",
+          "relationLabel": ""
+        },
+        {
+          "name": "updated_at",
+          "type": "string",
+          "required": false,
+          "description": "When, RFC 3339.",
+          "relationLabel": ""
+        }
+      ],
+      "methods": [],
+      "examples": [
+        "org/audit",
+        "org/client=acme",
+        "project/blocked-by-vendor"
+      ],
+      "layer": "product",
+      "abstract": false,
+      "extends": "entity"
     },
     {
       "id": "sync-state",

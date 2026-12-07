@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 257,
+  "open_violations": 259,
   "operations": [
     {
       "method": "DELETE",
@@ -173,6 +173,21 @@
       "errors": [
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/studio-domain-model/v1/labels/{namespace}/{key}",
+      "operation_id": "studio_domain_model.delete_label",
+      "tag": "StudioDomainModel",
+      "summary": "Take a key out of a label vocabulary",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },
@@ -2448,6 +2463,23 @@
         "DocumentTypeListDto"
       ],
       "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-domain-model/v1/labels",
+      "operation_id": "studio_domain_model.list_labels",
+      "tag": "StudioDomainModel",
+      "summary": "The label vocabulary a place sees",
+      "authenticated": true,
+      "responses": [
+        "LabelsResponse"
+      ],
+      "errors": [
+        "400",
         "401",
         "403",
         "500"
@@ -9159,6 +9191,25 @@
         "400",
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-domain-model/v1/labels/{namespace}/{key}",
+      "operation_id": "studio_domain_model.put_label",
+      "tag": "StudioDomainModel",
+      "summary": "Add a key to a label vocabulary, or change it",
+      "authenticated": true,
+      "request": "LabelRequest",
+      "responses": [
+        "LabelResponse"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },

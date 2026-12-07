@@ -59,6 +59,7 @@ mod held_tests;
 #[cfg(test)]
 mod kept_by_gear_tests;
 mod kit_overlay;
+pub(crate) mod labels;
 mod migrations;
 mod mirror;
 mod mutate;

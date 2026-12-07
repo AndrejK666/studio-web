@@ -94,6 +94,8 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "domain_type",
     "domain_type_conformance",
     "domain_model_query",
+    "domain_labels",
+    "domain_label_objects",
     "domain_model_graph",
     "domain_model_versions",
     "domain_type_add_field",

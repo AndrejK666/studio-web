@@ -25,6 +25,7 @@
 //! Only live objects have rows: a write that marks an object deleted
 //! ([`super::store::DELETED_FIELD`]) removes its row.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -49,7 +50,7 @@ use super::entity::{edge, fill, object};
 use super::ontology::{EdgeType, NodeType, Ontology};
 use super::store::{
     DomainStore, EdgeRead, EdgeUpsert, EdgeView, Hop, Neighbourhood, NodeUpsert, ObjectNode,
-    RelationRemoval, is_live, is_relation_unseen,
+    RelationRemoval, is_live, is_relation_unseen, keep_labels, keeps_labels,
 };
 
 /// Rows per insert statement, under Postgres's 65 535 bound parameters.
@@ -391,6 +392,31 @@ impl DomainMirror {
             })
             .await?;
         Ok(rows.into_iter().map(|r| r.owner_id).collect())
+    }
+
+    /// The stored payloads of those of `ids` that carry labels
+    /// (`_labels`), by id: what a write keeping the labels copies from.
+    async fn labelled(
+        &self,
+        tenant: Uuid,
+        ids: &[String],
+    ) -> anyhow::Result<HashMap<String, Value>> {
+        let conn = self.db.conn()?;
+        let mut out = HashMap::new();
+        for chunk in ids.chunks(IDS_PER_STATEMENT) {
+            let rows = object::Entity::find()
+                .secure()
+                .scope_with(&AccessScope::for_tenant(tenant))
+                .filter(
+                    Condition::all()
+                        .add(object::Column::InstanceId.is_in(chunk.iter().cloned()))
+                        .add(Expr::cust("(payload -> '_labels') IS NOT NULL")),
+                )
+                .all(&conn)
+                .await?;
+            out.extend(rows.into_iter().map(|r| (r.instance_id, r.payload)));
+        }
+        Ok(out)
     }
 
     /// [`Self::owners`] per type: each `(type_id, owner)` pair the tenant
@@ -830,6 +856,95 @@ impl IndexedDomainStore {
         }
     }
 
+    /// `nodes` with the labels their objects carry kept (ADR-0084 §4): a
+    /// write that brings no `_labels` (a gear's sync, an upsert) gets the
+    /// stored ones, so it never erases what a person labelled.
+    ///
+    /// The stored labels come from the rows when the tenant is filled: one
+    /// indexed read per batch. Until then the rows may miss objects (a fill
+    /// clears them first), so they come from the graph, which is the truth:
+    /// object by object for a few, the scope's objects of the type for more.
+    async fn with_kept_labels<'a>(
+        &self,
+        ctx: &SecurityContext,
+        nodes: &'a [NodeUpsert],
+    ) -> anyhow::Result<Cow<'a, [NodeUpsert]>> {
+        let wanted: Vec<&NodeUpsert> = nodes.iter().filter(|n| keeps_labels(n)).collect();
+        if wanted.is_empty() {
+            return Ok(Cow::Borrowed(nodes));
+        }
+        let tenant = ctx.subject_tenant_id();
+        let stored: HashMap<String, Value> = if self.mirror.is_filled(tenant).await? {
+            let ids: Vec<String> = wanted.iter().map(|n| n.node_key.clone()).collect();
+            self.mirror.labelled(tenant, &ids).await?
+        } else {
+            self.labelled_in_graph(ctx, &wanted).await?
+        };
+        if stored.is_empty() {
+            return Ok(Cow::Borrowed(nodes));
+        }
+        Ok(Cow::Owned(
+            nodes
+                .iter()
+                .map(|n| {
+                    let mut n = n.clone();
+                    if keeps_labels(&n)
+                        && let Some(s) = stored.get(&n.node_key)
+                    {
+                        keep_labels(&mut n.payload, s);
+                    }
+                    n
+                })
+                .collect(),
+        ))
+    }
+
+    /// [`Self::with_kept_labels`]'s read of the graph, before a fill.
+    async fn labelled_in_graph(
+        &self,
+        ctx: &SecurityContext,
+        wanted: &[&NodeUpsert],
+    ) -> anyhow::Result<HashMap<String, Value>> {
+        /// Up to this many objects are read one by one; more are read with
+        /// their scope's objects of the type.
+        const ONE_BY_ONE: usize = 8;
+        let labelled = |v: &Value| v.get(super::gts::LABELS_FIELD).is_some();
+        let mut out = HashMap::new();
+        if wanted.len() <= ONE_BY_ONE {
+            for n in wanted {
+                if let Some(o) = self.inner.get_object(ctx, &n.node_key).await?
+                    && labelled(&o.value)
+                {
+                    out.insert(o.instance_id, o.value);
+                }
+            }
+            return Ok(out);
+        }
+        let keys: HashSet<&str> = wanted.iter().map(|n| n.node_key.as_str()).collect();
+        let mut groups: HashSet<(String, Option<String>)> = HashSet::new();
+        for n in wanted {
+            let scope = n
+                .payload
+                .get(super::gts::SCOPE_FIELD)
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            groups.insert((n.type_id.clone(), scope));
+        }
+        for (type_id, scope) in groups {
+            let objects = self
+                .inner
+                .list_objects(ctx, std::slice::from_ref(&type_id), scope.as_deref(), None)
+                .await?;
+            out.extend(
+                objects
+                    .into_iter()
+                    .filter(|o| keys.contains(o.instance_id.as_str()) && labelled(&o.value))
+                    .map(|o| (o.instance_id, o.value)),
+            );
+        }
+        Ok(out)
+    }
+
     async fn after_nodes(&self, ctx: &SecurityContext, nodes: &[NodeUpsert]) {
         let tenant = ctx.subject_tenant_id();
         let (live, gone) = object_rows(tenant, nodes);
@@ -1024,14 +1139,15 @@ impl DomainStore for IndexedDomainStore {
         ctx: &SecurityContext,
         nodes: &[NodeUpsert],
     ) -> anyhow::Result<u64> {
-        let n = match self.inner.upsert_nodes(ctx, nodes).await {
+        let nodes = self.with_kept_labels(ctx, nodes).await?;
+        let n = match self.inner.upsert_nodes(ctx, &nodes).await {
             Ok(n) => n,
             Err(e) => {
                 self.after_failed_write(ctx.subject_tenant_id(), &e).await;
                 return Err(e);
             }
         };
-        self.after_nodes(ctx, nodes).await;
+        self.after_nodes(ctx, &nodes).await;
         Ok(n)
     }
 
@@ -1040,14 +1156,15 @@ impl DomainStore for IndexedDomainStore {
         ctx: &SecurityContext,
         nodes: &[NodeUpsert],
     ) -> anyhow::Result<u64> {
-        let n = match self.inner.upsert_nodes_keeping_vectors(ctx, nodes).await {
+        let nodes = self.with_kept_labels(ctx, nodes).await?;
+        let n = match self.inner.upsert_nodes_keeping_vectors(ctx, &nodes).await {
             Ok(n) => n,
             Err(e) => {
                 self.after_failed_write(ctx.subject_tenant_id(), &e).await;
                 return Err(e);
             }
         };
-        self.after_nodes(ctx, nodes).await;
+        self.after_nodes(ctx, &nodes).await;
         Ok(n)
     }
 

@@ -704,6 +704,7 @@ request	POST /studio-documents/v1/workspaces/{}/types	sections.required	bool	req
 request	POST /studio-documents/v1/workspaces/{}/types	sections.title	String	required
 request	POST /studio-domain-model/v1/model/import	ontology	Value	required
 request	POST /studio-domain-model/v1/model/revert	to	u64	required
+request	POST /studio-domain-model/v1/mutate	actor	String	optional
 request	POST /studio-domain-model/v1/mutate	operations	Vec<Value>	required
 request	POST /studio-domain-model/v1/mutate	validate	String	optional
 request	POST /studio-domain-model/v1/objects	if_absent	bool	optional
@@ -1239,6 +1240,15 @@ request	PUT /studio-documents/v1/workspaces/{}/documents/{}	title	String	optiona
 request	PUT /studio-documents/v1/workspaces/{}/documents/{}/analyses/{}	state	String	required
 request	PUT /studio-documents/v1/workspaces/{}/documents/{}/analyses/{}	summary	String	optional
 request	PUT /studio-documents/v1/workspaces/{}/documents/{}/analyses/{}	task_id	String	optional
+request	PUT /studio-domain-model/v1/labels/{}/{}	applies_to	Vec<String>	optional
+request	PUT /studio-domain-model/v1/labels/{}/{}	assign	String	optional
+request	PUT /studio-domain-model/v1/labels/{}/{}	color	String	optional
+request	PUT /studio-domain-model/v1/labels/{}/{}	description	String	optional
+request	PUT /studio-domain-model/v1/labels/{}/{}	exclusive	bool	optional
+request	PUT /studio-domain-model/v1/labels/{}/{}	icon	String	optional
+request	PUT /studio-domain-model/v1/labels/{}/{}	kind	String	required
+request	PUT /studio-domain-model/v1/labels/{}/{}	name	String	required
+request	PUT /studio-domain-model/v1/labels/{}/{}	values	Vec<Value>	optional
 request	PUT /studio-environments/v1/bindings	items	Vec<{}>	required
 request	PUT /studio-environments/v1/bindings	items.environment_id	Uuid	required
 request	PUT /studio-environments/v1/bindings	items.profile	String	required
@@ -3710,6 +3720,9 @@ response	GET /studio-documents/v1/workspaces/{}/types	items.sections.key	String	
 response	GET /studio-documents/v1/workspaces/{}/types	items.sections.min_words	i64	optional
 response	GET /studio-documents/v1/workspaces/{}/types	items.sections.required	bool	always
 response	GET /studio-documents/v1/workspaces/{}/types	items.sections.title	String	always
+response	GET /studio-domain-model/v1/labels	can_manage_organization	bool	always
+response	GET /studio-domain-model/v1/labels	can_manage_project	bool	optional
+response	GET /studio-domain-model/v1/labels	labels	Vec<Value>	always
 response	GET /studio-domain-model/v1/model/graph	edges	Vec<{}>	always
 response	GET /studio-domain-model/v1/model/graph	edges.from	String	always
 response	GET /studio-domain-model/v1/model/graph	edges.payload	Value	always
@@ -3775,6 +3788,7 @@ response	GET /studio-domain-model/v1/type-counts	complete	bool	always
 response	GET /studio-domain-model/v1/type-counts	counts	Value	always
 response	GET /studio-domain-model/v1/types	can_edit_model	bool	always
 response	GET /studio-domain-model/v1/types	gts	Value	always
+response	GET /studio-domain-model/v1/types	labels_enabled	bool	always
 response	GET /studio-domain-model/v1/types	ontology	Value	always
 response	GET /studio-domain-model/v1/types/{}	ancestors	Vec<String>	always
 response	GET /studio-domain-model/v1/types/{}	bucket	String	always
@@ -9627,6 +9641,7 @@ response	PUT /studio-documents/v1/workspaces/{}/documents/{}/analyses/{}	state	S
 response	PUT /studio-documents/v1/workspaces/{}/documents/{}/analyses/{}	summary	String	always
 response	PUT /studio-documents/v1/workspaces/{}/documents/{}/analyses/{}	task_id	String	optional
 response	PUT /studio-documents/v1/workspaces/{}/documents/{}/analyses/{}	updated_at	String	always
+response	PUT /studio-domain-model/v1/labels/{}/{}	label	Value	always
 response	PUT /studio-environments/v1/bindings	items	Vec<{}>	always
 response	PUT /studio-environments/v1/bindings	items.environment_id	Uuid	always
 response	PUT /studio-environments/v1/bindings	items.profile	String	always
@@ -10357,6 +10372,7 @@ route	DELETE /studio-documents/v1/workspaces/{}/document-bindings/{}
 route	DELETE /studio-documents/v1/workspaces/{}/documents/{}
 route	DELETE /studio-documents/v1/workspaces/{}/stages/{}
 route	DELETE /studio-documents/v1/workspaces/{}/types/{}
+route	DELETE /studio-domain-model/v1/labels/{}/{}
 route	DELETE /studio-domain-model/v1/types/{}/fields/{}
 route	DELETE /studio-environments/v1/config-secrets/{}
 route	DELETE /studio-environments/v1/environments/{}
@@ -10499,6 +10515,7 @@ route	GET /studio-documents/v1/workspaces/{}/projects/{}/documents
 route	GET /studio-documents/v1/workspaces/{}/projects/{}/stage-status
 route	GET /studio-documents/v1/workspaces/{}/stages
 route	GET /studio-documents/v1/workspaces/{}/types
+route	GET /studio-domain-model/v1/labels
 route	GET /studio-domain-model/v1/model/graph
 route	GET /studio-domain-model/v1/model/versions
 route	GET /studio-domain-model/v1/objects
@@ -10903,6 +10920,7 @@ route	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}
 route	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}/analyses/{}
 route	PUT /studio-documents/v1/workspaces/{}/documents/{}
 route	PUT /studio-documents/v1/workspaces/{}/documents/{}/analyses/{}
+route	PUT /studio-domain-model/v1/labels/{}/{}
 route	PUT /studio-environments/v1/bindings
 route	PUT /studio-environments/v1/config-secrets/{}
 route	PUT /studio-environments/v1/environments/{}

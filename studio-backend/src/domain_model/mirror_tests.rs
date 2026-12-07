@@ -1816,3 +1816,193 @@ async fn folds_answer_the_same_without_rows_over_several_scopes() {
         ])
     );
 }
+
+// ── Labels (ADR-0084) ─────────────────────────────────────────────────────
+
+/// The organization's `audit` flag and `client` enum, written through the
+/// read model's store.
+async fn with_vocabulary(p: &Pair) {
+    use super::super::labels::{EveryRight, LabelDef, NS_ORG};
+    for (key, def) in [
+        ("audit", json!({"name": "Under audit", "kind": "flag"})),
+        (
+            "client",
+            json!({"name": "Client", "kind": "enum", "exclusive": true,
+            "values": [{"value": "acme", "name": "Acme"}, {"value": "globex", "name": "Globex"}]}),
+        ),
+    ] {
+        let def: LabelDef = serde_json::from_value(def).expect("a label");
+        p.sql
+            .put_label(&p.ctx, &EveryRight, NS_ORG, key, None, def)
+            .await
+            .expect("the vocabulary");
+    }
+}
+
+/// Label `id` through the read model's store, as a person.
+async fn label(p: &Pair, id: &str, add: &[&str]) {
+    use super::super::labels::{EveryRight, LabelSource};
+    let add: Vec<String> = add.iter().map(|x| (*x).to_owned()).collect();
+    p.sql
+        .label_object(&p.ctx, &EveryRight, id, &add, &[], LabelSource::Person)
+        .await
+        .expect("labelled");
+}
+
+/// Teams `t0..t{n}` in `project`, written through the read model's store;
+/// their ids, in order.
+async fn teams(p: &Pair, n: usize, project: Uuid) -> Vec<String> {
+    let ops: Vec<Value> = (0..n)
+        .map(|i| {
+            json!({"op": "upsert", "type": "team", "key": format!("t{i}"),
+            "project_id": project.to_string(), "value": {"name": format!("t{i}")}})
+        })
+        .collect();
+    let ops: Vec<Operation> = serde_json::from_value(Value::Array(ops)).expect("operations");
+    let applied = mutate::run(&p.sql, &p.ctx, ops, ValidateMode::Off)
+        .await
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    applied
+        .results
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// A gear's sync of the teams: their records rewritten whole, with no labels.
+async fn sync(p: &Pair, ids: &[String], project: Uuid, round: &str) {
+    let items = ids
+        .iter()
+        .enumerate()
+        .map(|(i, id)| {
+            (
+                id.clone(),
+                project.to_string(),
+                json!({"name": format!("t{i}"), "round": round}),
+            )
+        })
+        .collect();
+    p.sql
+        .put_objects_trusted(&p.ctx, "team", items)
+        .await
+        .expect("the gear's write");
+}
+
+/// The labels each of `ids` carries in the graph and in its row.
+async fn labels_in_both(p: &Pair, ids: &[String]) -> (Vec<Value>, Vec<Value>) {
+    let mut graph = Vec::new();
+    for id in ids {
+        let o = p
+            .inner
+            .get_object(&p.ctx, id)
+            .await
+            .unwrap()
+            .expect("in the graph");
+        graph.push(o.value.get("_labels").cloned().unwrap_or(Value::Null));
+    }
+    let rows = p
+        .mirror
+        .labelled(p.ctx.subject_tenant_id(), ids)
+        .await
+        .expect("the rows");
+    let rows = ids
+        .iter()
+        .map(|id| {
+            rows.get(id)
+                .and_then(|v| v.get("_labels"))
+                .cloned()
+                .unwrap_or(Value::Null)
+        })
+        .collect();
+    (graph, rows)
+}
+
+/// A gear's sync after a person labelled its records keeps the labels, in
+/// the graph and in the rows, before the read model is filled (the stored
+/// labels read from the graph: one by one, and by scope for a larger batch)
+/// and after (read from the rows).
+#[tokio::test]
+async fn a_gears_sync_keeps_a_persons_labels_in_the_graph_and_the_rows() {
+    let p = Pair::new(Uuid::new_v4()).await;
+    with_vocabulary(&p).await;
+    let project = Uuid::new_v4();
+    let ids = teams(&p, 12, project).await;
+    label(&p, &ids[0], &["org/audit"]).await;
+    label(&p, &ids[11], &["org/client=acme"]).await;
+    let want = {
+        let mut w = vec![Value::Null; 12];
+        w[0] = json!(["org/audit"]);
+        w[11] = json!(["org/client=acme"]);
+        w
+    };
+
+    // Unfilled: a small batch (read one by one) and a large one (by scope).
+    sync(&p, &ids[..2], project, "small").await;
+    sync(&p, &ids, project, "large").await;
+    let (graph, rows) = labels_in_both(&p, &ids).await;
+    assert_eq!(graph, want, "the graph kept the labels");
+    assert_eq!(rows, want, "the rows kept the labels");
+
+    // Filled: the stored labels come from the rows.
+    p.fill().await;
+    label(&p, &ids[5], &["org/audit"]).await;
+    sync(&p, &ids, project, "filled").await;
+    let mut want = want;
+    want[5] = json!(["org/audit"]);
+    let (graph, rows) = labels_in_both(&p, &ids).await;
+    assert_eq!(graph, want, "the graph kept the labels");
+    assert_eq!(rows, want, "the rows kept the labels");
+    let o = p.inner.get_object(&p.ctx, &ids[5]).await.unwrap().unwrap();
+    assert_eq!(
+        o.value["round"], "filled",
+        "the gear's own fields were written"
+    );
+    assert_eq!(o.value["_label_meta"]["org/audit"]["source"], "person");
+
+    // And a query by label finds them in both executors.
+    let result = p
+        .same("team", json!({"where": {"_labels": {"_contains": "org/audit"}}, "order_by": [{"field": "name"}]}))
+        .await;
+    assert_eq!(names(&result), ["t0", "t5"]);
+}
+
+#[tokio::test]
+async fn a_label_filter_answers_the_same_from_postgres() {
+    let p = Pair::new(Uuid::new_v4()).await;
+    with_vocabulary(&p).await;
+    let ids = teams(&p, 4, Uuid::new_v4()).await;
+    label(&p, &ids[0], &["org/audit", "org/client=acme"]).await;
+    label(&p, &ids[1], &["org/client=globex"]).await;
+    label(&p, &ids[2], &["org/audit"]).await;
+    p.fill().await;
+    for (w, want) in [
+        (
+            json!({"_labels": {"_contains": "org/audit"}}),
+            vec!["t0", "t2"],
+        ),
+        (
+            json!({"_labels": {"_contains": "org/client=globex"}}),
+            vec!["t1"],
+        ),
+        (
+            json!({"_labels": {"_contains": ["org/audit", "org/client=acme"]}}),
+            vec!["t0"],
+        ),
+        (
+            json!({"_not": {"_labels": {"_contains": "org/audit"}}}),
+            vec!["t1", "t3"],
+        ),
+        (
+            json!({"_or": [{"_labels": {"_contains": "org/client=globex"}}, {"name": {"_eq": "t3"}}]}),
+            vec!["t1", "t3"],
+        ),
+        // Membership of the whole id, never a part of it.
+        (json!({"_labels": {"_contains": "org/client"}}), vec![]),
+        (json!({"_labels": {"_contains": "org/aud"}}), vec![]),
+    ] {
+        let result = p
+            .same("team", json!({"where": w, "order_by": [{"field": "name"}]}))
+            .await;
+        assert_eq!(names(&result), want, "{w}");
+    }
+}

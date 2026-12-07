@@ -643,6 +643,19 @@ pub trait OrgAuthority: Send + Sync + 'static {
     /// The default is the stricter administrative answer, for a test double
     /// that implements only that.
     async fn may_use(&self, ctx: &SecurityContext, org_id: uuid::Uuid, privilege: &str) -> bool {
+    /// May the caller use `privilege` in one project of the organization:
+    /// whoever may in the whole organization, or holds it by a grant scoped
+    /// to that project? For administration that is a project's own (its
+    /// label vocabulary, ADR-0084 §2). An authority that knows no project
+    /// grants answers for the organization.
+    async fn may_administer_project(
+        &self,
+        ctx: &SecurityContext,
+        org_id: uuid::Uuid,
+        project_id: uuid::Uuid,
+        privilege: &str,
+    ) -> bool {
+        let _ = project_id;
         self.may_administer(ctx, org_id, privilege).await
     }
 }
@@ -670,6 +683,18 @@ impl OrgAuthority for IdentityService {
 
     async fn may_dispose(&self, ctx: &SecurityContext, org_id: uuid::Uuid) -> bool {
         IdentityService::may_dispose(self, ctx, org_id).await
+    }
+
+    async fn may_administer_project(
+        &self,
+        ctx: &SecurityContext,
+        org_id: uuid::Uuid,
+        project_id: uuid::Uuid,
+        privilege: &str,
+    ) -> bool {
+        OrgAuthority::may_administer(self, ctx, org_id, privilege).await
+            || IdentityService::may_administer_project(self, ctx, org_id, project_id, privilege)
+                .await
     }
 }
 
