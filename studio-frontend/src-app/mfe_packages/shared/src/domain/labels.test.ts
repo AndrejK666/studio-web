@@ -197,7 +197,7 @@ describe('a vocabulary key’s draft', () => {
 
   it('turns into the PUT body, and an entry back into a draft', () => {
     const draft = labelDraft(CLIENT);
-    expect(draft.appliesTo).toBe('*');
+    expect(draft.appliesTo).toEqual(['*']);
     expect(draftDefinition({ ...draft, color: 'accent', assign: 'privilege', privilege: 'compliance.label' })).toEqual({
       name: 'Client',
       kind: 'enum',
