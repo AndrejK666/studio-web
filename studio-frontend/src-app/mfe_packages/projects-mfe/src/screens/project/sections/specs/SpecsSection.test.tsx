@@ -6,7 +6,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SpecRowDto, SpecRowListDto, SpecRowsSourcesDto } from '../../../../api/documentTypes';
 
-const { state, workspace, dispatched, specRows, translations, requestOpenSpec, openSourcesConnect } = vi.hoisted(() => ({
+const { state, workspace, dispatched, specRows, translations, requestOpenSpec, openSourcesConnect, labelsOn } = vi.hoisted(() => ({
+  labelsOn: { current: false },
   state: { current: {} as Record<string, unknown> },
   workspace: { current: { workspace: null as { id: string; name: string } | null, loading: false } },
   dispatched: [] as { type: string; payload?: unknown }[],
@@ -27,11 +28,24 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   useAppSelector: (select: (store: unknown) => unknown) => select(state.current),
   useAppDispatch: () => (action: { type: string; payload?: unknown }) => dispatched.push(action),
   useMfeBridge: () => 'the-bridge',
+  // The shared label components' own dictionary.
+  useScreenTranslations: () => ({ isLoaded: true }),
+  useTranslation: () => ({ language: 'en', t: (key: string) => key }),
   useFormatters: () => ({ formatPercent: (value: number) => `${Math.round(value * 100)}%` }),
 }));
 vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   useWorkspace: () => workspace.current,
+  // Labels need an organization; this section is rendered without one.
+  useLabelVocabulary: () => {
+    const audit = {
+      id: 'org/audit', namespace: 'org', key: 'audit', name: 'Under audit', source: 'org', level: 'organization',
+      project_id: null, state: 'active', kind: 'flag', applies_to: ['*'], assign: 'members',
+    };
+    return labelsOn.current
+      ? { enabled: true, loading: false, error: null, entries: [audit], index: new Map([[audit.id, audit]]) }
+      : { enabled: false, loading: false, error: null, entries: [], index: new Map() };
+  },
 }));
 vi.mock('../../../../api/DocumentsApiService', () => ({ DocumentsApiService: class {} }));
 vi.mock('../../../../i18n', () => {
@@ -119,6 +133,7 @@ beforeEach(() => {
   requestOpenSpec.mockClear();
   openSourcesConnect.mockClear();
   Object.assign(translations, { isLoaded: true, error: null });
+  labelsOn.current = false;
 });
 
 describe('the Specs section', () => {
@@ -419,5 +434,24 @@ describe('the Specs section', () => {
 
     expect(await screen.findByText('review_findings 3')).toBeTruthy();
     expect(screen.queryByText('review_check_needed')).toBeNull();
+  });
+});
+
+describe('labels on the documents (ADR-0084 §3.1)', () => {
+  it('shows a Labels column with the chips of each document where the deployment uses labels', async () => {
+    labelsOn.current = true;
+    specRows.mockResolvedValue(answer([{ ...PRD, labels: ['org/audit'] }, { ...API, labels: [] }]));
+    render(<SpecsSection projectId="p-1" projectName="Billing" orgId="o-1" />);
+    expect(await screen.findByText('Under audit')).toBeTruthy();
+    expect(screen.getByText('col_labels')).toBeTruthy();
+    expect(within(rowOf('prd.md')).getByText('Under audit')).toBeTruthy();
+  });
+
+  it('has no Labels column without an organization', async () => {
+    labelsOn.current = true;
+    specRows.mockResolvedValue(answer([{ ...PRD, labels: ['org/audit'] }]));
+    renderSection();
+    await screen.findByText('prd.md');
+    expect(screen.queryByText('col_labels')).toBeNull();
   });
 });

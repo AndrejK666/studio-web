@@ -330,3 +330,31 @@ describe('footer', () => {
     expect(specsFooter(rows, false).findings).toBeNull();
   });
 });
+
+describe('labels (ADR-0084 §3.1)', () => {
+  it('carries what the server sent, and null where the deployment does not use labels', () => {
+    expect(one(dto({ labels: ['org/audit'] })).labels).toEqual(['org/audit']);
+    expect(one(dto({ labels: [] })).labels).toEqual([]);
+    expect(one(dto()).labels).toBeNull();
+  });
+
+  it('labels a bound file and a Studio document, never an unclassified or rejected file', () => {
+    expect(one(dto({ labels: [] })).labelable).toBe(true);
+    expect(one(authored({ labels: [] })).labelable).toBe(true);
+    expect(one({ ...candidate(), labels: [] }).labelable).toBe(false);
+    expect(one(dto({ labels: [], state: 'not_a_document' })).labelable).toBe(false);
+    expect(one(dto()).labelable).toBe(false);
+  });
+
+  it('keeps the rows that carry every chosen label', () => {
+    const rows = rowsOf(
+      dto({ name: 'a.md', labels: ['org/audit', 'org/stage=draft'] }),
+      dto({ name: 'b.md', labels: ['org/audit'] }),
+      dto({ name: 'c.md' })
+    );
+    const names = (labels: string[]) => filterSpecRows(rows, { ...ALL, labels }).map((r) => r.name);
+    expect(names([])).toEqual(['a.md', 'b.md', 'c.md']);
+    expect(names(['org/audit'])).toEqual(['a.md', 'b.md']);
+    expect(names(['org/audit', 'org/stage=draft'])).toEqual(['a.md']);
+  });
+});

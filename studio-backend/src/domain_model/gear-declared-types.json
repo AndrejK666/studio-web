@@ -2463,6 +2463,54 @@
   },
   {
     "declared_by": "studio-documents",
+    "id": "document-label",
+    "name": "Document Labels",
+    "description": "The labels one project put on one of its documents, from the label vocabularies.",
+    "extends": "record",
+    "bucket": "content",
+    "fields": [
+      [
+        "tenant_id",
+        "string",
+        ""
+      ],
+      [
+        "project_id",
+        "string",
+        ""
+      ],
+      [
+        "subject_kind",
+        "binding | document",
+        ""
+      ],
+      [
+        "subject_id",
+        "string",
+        ""
+      ],
+      [
+        "labels",
+        "JSON",
+        ""
+      ],
+      [
+        "label_meta",
+        "JSON",
+        ""
+      ],
+      [
+        "updated_at",
+        "timestamp",
+        ""
+      ]
+    ],
+    "relations": [],
+    "held_by": "studio-documents",
+    "searchable": false
+  },
+  {
+    "declared_by": "studio-documents",
     "id": "document-type",
     "name": "Document Type",
     "description": "A document type an organization or a workspace defines, overrides or hides.",

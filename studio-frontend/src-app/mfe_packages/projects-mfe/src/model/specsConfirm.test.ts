@@ -15,6 +15,8 @@ const row = (id: string, overrides: Partial<SpecRow> = {}): SpecRow => ({
   typeEditable: true,
   checkable: true,
   failing: false,
+  labels: null,
+  labelable: false,
   ...overrides,
 });
 

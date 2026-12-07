@@ -125,7 +125,6 @@ export function useSpecsLoad(
   const kept = useRef<{ key: string; answer: Promise<Answer> } | null>(null);
   const triggerRef = useRef<(() => void) | null>(null);
   const labelsRef = useRef(labels);
-  labelsRef.current = labels;
   const [snapshot, setSnapshot] = useState<SpecsSnapshot | null>(null);
 
   const load = useCallback(
@@ -184,15 +183,11 @@ export function useSpecsLoad(
   }, []);
 
   // Another label filter works on the rows already read.
-  const labelKey = labels.join('\n');
-  const firstLabels = useRef(true);
   useEffect(() => {
-    if (firstLabels.current) {
-      firstLabels.current = false;
-      return;
-    }
+    if (labelsRef.current === labels) return;
+    labelsRef.current = labels;
     triggerRef.current?.();
-  }, [labelKey]);
+  }, [labels]);
 
   useEffect(() => {
     const subscription = eventBus.on('mfe/projects/specs-changed', (changed) => {
