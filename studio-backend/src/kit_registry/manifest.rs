@@ -846,6 +846,13 @@ const BUILTIN_MANIFESTS: &[(&str, &str)] = &[
         "constructor-research",
         include_str!("builtin/constructor-research.kit.json"),
     ),
+    // A hosting provider's PaaS as a place products run (ADR-0083): the
+    // `virtuozzo` connection's driver and environments; opt-in, extends
+    // Delivery.
+    (
+        "virtuozzo-am",
+        include_str!("builtin/virtuozzo-am.kit.json"),
+    ),
     // Technical due diligence of an acquisition target (studio-web#1024):
     // a deal is a project of this type; its function is `src/mna`.
     ("mna", include_str!("builtin/mna.kit.json")),

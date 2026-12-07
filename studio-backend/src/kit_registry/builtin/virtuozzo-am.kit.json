@@ -1,0 +1,25 @@
+{
+  "manifest_version": "1",
+  "slug": "virtuozzo-am",
+  "icon": "lucide:cloud-cog",
+  "name": "Virtuozzo Application Management",
+  "description": "Run a project's product in Virtuozzo Application Management, the hosting provider's platform-as-a-service: a Virtuozzo connection and environments where each product is a V/AM environment of containers (ADR-0083).",
+  "publisher": "Constructor Fabric",
+  "levels": [
+    "organization"
+  ],
+  "requires": [
+    "delivery"
+  ],
+  "permissions": {
+    "reads": [
+      "GET /studio-environments/v1/environments",
+      "POST /studio-environments/v1/environments/{environment_id}/test",
+      "GET /studio-connector/v1/connections"
+    ],
+    "writes": [
+      "POST /studio-environments/v1/environments",
+      "PUT /studio-environments/v1/environments/{environment_id}"
+    ]
+  }
+}

@@ -424,6 +424,18 @@ fn environment_step(f: &PathFacts, target: Option<Uuid>) -> PathStep {
                 ))),
             });
         }
+        // Nothing to do here yet but wait: a deploy into V/AM is refused
+        // until ADR-0083 phase 2, and the path says so rather than offer it.
+        EnvironmentKind::Virtuozzo => checks.push(Check {
+            code: "VIRTUOZZO_NOT_YET",
+            text: format!(
+                "{} is a Virtuozzo Application Management environment: deploying there is not \
+                 built yet (ADR-0083 phase 2).",
+                e.env.name
+            ),
+            done: false,
+            action: None,
+        }),
     }
     for key in &e.missing_secrets {
         let mut a = with_env(PathAction::new("provide_secret", "Provide it"));

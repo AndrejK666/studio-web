@@ -19,7 +19,7 @@ use uuid::Uuid;
 use super::deploy::Rollout;
 use super::model::{
     Binding, DatabaseMode, DeployImage, Deployment, DeploymentAction, Environment,
-    EnvironmentInput, EnvironmentKind, ResearchTarget,
+    EnvironmentInput, EnvironmentKind, ResearchTarget, VirtuozzoTarget,
 };
 use super::service::{DeployRequest, EnvironmentService, PreviewAsk, Refusal};
 use crate::org_scope::OrgCtx;
@@ -113,7 +113,7 @@ pub struct EnvironmentDto {
     pub id: Uuid,
     pub name: String,
     pub description: String,
-    /// `kubernetes` | `research` (ADR-0049).
+    /// `kubernetes` | `research` (ADR-0049) | `virtuozzo` (ADR-0083).
     pub kind: String,
     /// The `kubernetes` connection the cluster is reached through, or the
     /// `research` connection Constructor Research is signed in with.
@@ -123,6 +123,13 @@ pub struct EnvironmentDto {
     pub research_project: Option<String>,
     /// The Research hardware configuration its services run on.
     pub research_hardware: Option<String>,
+    /// The V/AM region a `virtuozzo` environment's products go to; empty
+    /// for the platform's default.
+    pub virtuozzo_region: Option<String>,
+    /// The V/AM environment group they are filed under.
+    pub virtuozzo_env_group: Option<String>,
+    /// What each V/AM environment's name starts with.
+    pub virtuozzo_name_prefix: Option<String>,
     /// Image registry prefix (`ghcr.io/acme`); empty for images as generated.
     pub registry: String,
     /// The `registry` connection the cluster pulls with and a published
@@ -233,6 +240,7 @@ fn kind_str(k: EnvironmentKind) -> &'static str {
     match k {
         EnvironmentKind::Kubernetes => "kubernetes",
         EnvironmentKind::Research => "research",
+        EnvironmentKind::Virtuozzo => "virtuozzo",
     }
 }
 
@@ -258,6 +266,9 @@ fn env_dto(e: Environment) -> EnvironmentDto {
         connection_id: e.connection_id,
         research_project: e.research.as_ref().map(|r| r.project.clone()),
         research_hardware: e.research.and_then(|r| r.hardware),
+        virtuozzo_region: e.virtuozzo.as_ref().map(|v| v.region.clone()),
+        virtuozzo_env_group: e.virtuozzo.as_ref().map(|v| v.env_group.clone()),
+        virtuozzo_name_prefix: e.virtuozzo.map(|v| v.name_prefix),
         registry: e.registry,
         registry_connection_id: e.registry_connection_id,
         namespace_pattern: e.namespace_pattern,
@@ -721,7 +732,7 @@ pub struct EnvironmentRequest {
     pub name: String,
     #[serde(default)]
     pub description: String,
-    /// `kubernetes` (default) | `research`.
+    /// `kubernetes` (default) | `research` | `virtuozzo`.
     #[serde(default)]
     pub kind: Option<String>,
     #[schema(value_type = String)]
@@ -732,6 +743,16 @@ pub struct EnvironmentRequest {
     /// For `research`: the hardware configuration; default Research's.
     #[serde(default)]
     pub research_hardware: Option<String>,
+    /// For `virtuozzo`: the V/AM region; default the platform's.
+    #[serde(default)]
+    pub virtuozzo_region: Option<String>,
+    /// For `virtuozzo`: the V/AM environment group; default `Studio`.
+    #[serde(default)]
+    pub virtuozzo_env_group: Option<String>,
+    /// For `virtuozzo`: what each V/AM environment's name starts with;
+    /// default the environment's name.
+    #[serde(default)]
+    pub virtuozzo_name_prefix: Option<String>,
     #[serde(default)]
     pub registry: String,
     /// A `registry` connection the organization holds, on the prefix's host.
@@ -818,9 +839,12 @@ fn env_input(r: EnvironmentRequest) -> Result<EnvironmentInput, CanonicalError> 
     let kind = match r.kind.as_deref().map(str::trim) {
         None | Some("" | "kubernetes") => EnvironmentKind::Kubernetes,
         Some("research") => EnvironmentKind::Research,
+        Some("virtuozzo") => EnvironmentKind::Virtuozzo,
         Some(other) => {
             return Err(StudioEnvironmentsError::invalid_argument()
-                .with_constraint(format!("kind is kubernetes or research, not '{other}'"))
+                .with_constraint(format!(
+                    "kind is kubernetes, research or virtuozzo, not '{other}'"
+                ))
                 .create());
         }
     };
@@ -836,12 +860,25 @@ fn env_input(r: EnvironmentRequest) -> Result<EnvironmentInput, CanonicalError> 
         project,
         hardware: r.research_hardware,
     });
+    // A `virtuozzo` environment always has a target, each field defaulted
+    // when empty; another kind has one only when a field was sent, which the
+    // check then refuses.
+    let virtuozzo = (kind == EnvironmentKind::Virtuozzo
+        || r.virtuozzo_region.is_some()
+        || r.virtuozzo_env_group.is_some()
+        || r.virtuozzo_name_prefix.is_some())
+    .then(|| VirtuozzoTarget {
+        region: r.virtuozzo_region.unwrap_or_default(),
+        env_group: r.virtuozzo_env_group.unwrap_or_default(),
+        name_prefix: r.virtuozzo_name_prefix.unwrap_or_default(),
+    });
     Ok(EnvironmentInput {
         name: r.name,
         description: r.description,
         kind,
         connection_id: r.connection_id,
         research,
+        virtuozzo,
         registry: r.registry,
         registry_connection_id: r.registry_connection_id,
         namespace_pattern: r.namespace_pattern,

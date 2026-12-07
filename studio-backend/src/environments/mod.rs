@@ -84,6 +84,7 @@ mod secret_preflight; // a secret the description reads: made, or the deploy ref
 mod service;
 mod status_part; // its part of a project's status (ADR-0079)
 mod store;
+pub(crate) mod virtuozzo; // Virtuozzo Application Management, the virtuozzo-am kit's (ADR-0083)
 mod workflow; // the build workflow proposed to a product's repository (ADR-0048)
 
 // One module per plugin gear: `#[toolkit::gear]` aliases its dependencies at
@@ -91,6 +92,10 @@ mod workflow; // the build workflow proposed to a product's repository (ADR-0048
 /// Kubernetes — the cluster an organization's environments deploy into.
 #[path = "plugins/kubernetes/mod.rs"]
 mod kubernetes_connector_plugin;
+/// Virtuozzo Application Management -- a PaaS an organization's products run
+/// in (ADR-0083); the virtuozzo-am kit's.
+#[path = "plugins/virtuozzo/mod.rs"]
+mod virtuozzo_connector_plugin;
 
 use std::sync::{Arc, OnceLock};
 
@@ -306,6 +311,12 @@ inventory::submit! {
     crate::composition::KitGear {
         gear: "kubernetes-connector-plugin",
         kit: "delivery",
+    }
+}
+inventory::submit! {
+    crate::composition::KitGear {
+        gear: "virtuozzo-connector-plugin",
+        kit: "virtuozzo-am",
     }
 }
 inventory::submit! { crate::api_contract::ApiDomain("studio-environments") }

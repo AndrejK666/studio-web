@@ -76,6 +76,7 @@ pub const SHELF_BUILTIN: &str = "builtin";
 /// organization; until then it is in the library and applies nowhere.
 pub const OPT_IN_BUILTIN: &[&str] = &[
     CONSTRUCTOR_RESEARCH_KIT,
+    VIRTUOZZO_AM_KIT,
     GEARS_MATCHER_KIT,
     "gears-project",
     SPEC_GRAPH_KIT,
@@ -100,6 +101,14 @@ pub const VENDOR_CODE_KIT: &str = "vendor-code";
 /// Research environment is added or changed, or a build, deploy or rollback
 /// to one starts.
 pub const CONSTRUCTOR_RESEARCH_KIT: &str = "constructor-research";
+
+/// The Virtuozzo Application Management kit (ADR-0083): a hosting provider's
+/// platform-as-a-service as a place an organization's products run, through
+/// a `virtuozzo` connection (the kit's gear, virtuozzo-connector-plugin) and
+/// `virtuozzo` environments. Extends Delivery (`requires`), opt-in:
+/// studio-environments asks for it before a `virtuozzo` environment is added
+/// or changed.
+pub const VIRTUOZZO_AM_KIT: &str = "virtuozzo-am";
 
 /// The Gears matcher kit (ADR-0072): which gears cover a project's
 /// specifications, as the gears-matcher service reads them, and a product
@@ -875,6 +884,7 @@ pub const BUILTIN_ICONS: &[(&str, &str)] = &[
     ("project-product", "lucide:package"),
     ("project-domain-model", "lucide:shapes"),
     (CONSTRUCTOR_RESEARCH_KIT, "lucide:atom"),
+    (VIRTUOZZO_AM_KIT, "lucide:cloud-cog"),
     (GEARS_MATCHER_KIT, "lucide:scan-search"),
     (SPEC_GRAPH_KIT, "lucide:waypoints"),
     (SPEC_MAPPING_KIT, "lucide:git-compare-arrows"),
@@ -992,6 +1002,14 @@ pub fn builtin_catalogue() -> Vec<KitDescriptor> {
             "Constructor Research",
             "Build a project's product in Constructor Research and run it there as one of its applications: the Research projects, their hardware, and the deploys, rollbacks and addresses of what runs there. For the whole organization, or for one project.",
             &["organization", "project"],
+        ),
+        // Not a base kit by default (`OPT_IN_BUILTIN`): an organization that
+        // hosts with a Virtuozzo provider installs it (ADR-0083).
+        kit(
+            VIRTUOZZO_AM_KIT,
+            "Virtuozzo Application Management",
+            "Run a project's product in Virtuozzo Application Management, the hosting provider's platform-as-a-service: a Virtuozzo connection and environments where each product is a V/AM environment of containers.",
+            &["organization"],
         ),
         // Not a base kit by default either (ADR-0072): an organization that
         // has the gears-matcher service and wants its paid reading installs it.
@@ -1381,6 +1399,7 @@ mod tests {
                 "project-domain-model",
                 "gears-project",
                 "constructor-research",
+                "virtuozzo-am",
                 "gears-matcher",
                 "spec-mapping",
                 "spec-graph",
