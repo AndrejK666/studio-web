@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 259,
+  "open_violations": 258,
   "operations": [
     {
       "method": "DELETE",
@@ -6764,6 +6764,25 @@
     },
     {
       "method": "POST",
+      "path": "/studio-documents/v1/spec-rows/{id}/labels",
+      "operation_id": "studio_documents.label_spec_row",
+      "tag": "StudioDocuments",
+      "summary": "Add and remove labels on one of a project's documents",
+      "authenticated": true,
+      "request": "LabelSpecRowDto",
+      "responses": [
+        "SpecRowLabelsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-documents/v1/workspaces/{workspace_id}/capabilities",
       "operation_id": "studio_documents.upsert_capability",
       "tag": "StudioDocuments",
@@ -9197,7 +9216,7 @@
     {
       "method": "PUT",
       "path": "/studio-domain-model/v1/labels/{namespace}/{key}",
-      "operation_id": "studio_domain_model.put_label",
+      "operation_id": "studio_domain_model.upsert_label",
       "tag": "StudioDomainModel",
       "summary": "Add a key to a label vocabulary, or change it",
       "authenticated": true,

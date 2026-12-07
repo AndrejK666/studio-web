@@ -630,6 +630,10 @@ request	POST /studio-documents/v1/spec-model/sentences/proposals	revision	String
 request	POST /studio-documents/v1/spec-model/sentences/proposals	sentence	String	required
 request	POST /studio-documents/v1/spec-model/sentences/proposals	why	String	optional
 request	POST /studio-documents/v1/spec-pipeline/runs	project_id	String	required
+request	POST /studio-documents/v1/spec-rows/{}/labels	actor	String	optional
+request	POST /studio-documents/v1/spec-rows/{}/labels	add	Vec<String>	optional
+request	POST /studio-documents/v1/spec-rows/{}/labels	project_id	Uuid	required
+request	POST /studio-documents/v1/spec-rows/{}/labels	remove	Vec<String>	optional
 request	POST /studio-documents/v1/workspaces/{}/capabilities	contracts	Vec<String>	optional
 request	POST /studio-documents/v1/workspaces/{}/capabilities	hidden	bool	optional
 request	POST /studio-documents/v1/workspaces/{}/capabilities	key	String	required
@@ -3511,6 +3515,8 @@ response	GET /studio-documents/v1/spec-rows	items.confidence	f64	optional
 response	GET /studio-documents/v1/spec-rows	items.conforms	bool	optional
 response	GET /studio-documents/v1/spec-rows	items.findings	u32	always
 response	GET /studio-documents/v1/spec-rows	items.id	String	always
+response	GET /studio-documents/v1/spec-rows	items.label_meta	Value	optional
+response	GET /studio-documents/v1/spec-rows	items.labels	Vec<String>	optional
 response	GET /studio-documents/v1/spec-rows	items.name	String	always
 response	GET /studio-documents/v1/spec-rows	items.node_id	String	optional
 response	GET /studio-documents/v1/spec-rows	items.origin	String	always
@@ -3722,6 +3728,8 @@ response	GET /studio-documents/v1/workspaces/{}/types	items.sections.required	bo
 response	GET /studio-documents/v1/workspaces/{}/types	items.sections.title	String	always
 response	GET /studio-domain-model/v1/labels	can_manage_organization	bool	always
 response	GET /studio-domain-model/v1/labels	can_manage_project	bool	optional
+response	GET /studio-domain-model/v1/labels	items	Vec<Value>	always
+response	GET /studio-domain-model/v1/labels	total	u32	always
 response	GET /studio-domain-model/v1/model/graph	edges	Vec<{}>	always
 response	GET /studio-domain-model/v1/model/graph	edges.from	String	always
 response	GET /studio-domain-model/v1/model/graph	edges.payload	Value	always
@@ -7977,6 +7985,9 @@ response	POST /studio-documents/v1/spec-model/sentences/proposals	commit_sha	Str
 response	POST /studio-documents/v1/spec-model/sentences/proposals	path	String	always
 response	POST /studio-documents/v1/spec-model/sentences/proposals	pr_url	String	optional
 response	POST /studio-documents/v1/spec-pipeline/runs	run_id	String	always
+response	POST /studio-documents/v1/spec-rows/{}/labels	id	Uuid	always
+response	POST /studio-documents/v1/spec-rows/{}/labels	label_meta	Value	always
+response	POST /studio-documents/v1/spec-rows/{}/labels	labels	Vec<String>	always
 response	POST /studio-documents/v1/workspaces/{}/capabilities	contracts	Vec<String>	always
 response	POST /studio-documents/v1/workspaces/{}/capabilities	hidden	bool	always
 response	POST /studio-documents/v1/workspaces/{}/capabilities	key	String	always
@@ -10776,6 +10787,7 @@ route	POST /studio-documents/v1/spec-model/issues
 route	POST /studio-documents/v1/spec-model/reviews
 route	POST /studio-documents/v1/spec-model/sentences/proposals
 route	POST /studio-documents/v1/spec-pipeline/runs
+route	POST /studio-documents/v1/spec-rows/{}/labels
 route	POST /studio-documents/v1/workspaces/{}/capabilities
 route	POST /studio-documents/v1/workspaces/{}/document-bindings/classify
 route	POST /studio-documents/v1/workspaces/{}/documents
