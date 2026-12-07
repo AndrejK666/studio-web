@@ -1995,6 +1995,83 @@ export interface View {
 }
 
 /**
+ * Label.
+ * One key of a label vocabulary (ADR-0084): the organization's (`org/<key>`) or one project's (`project/<key>`), a flag or an enum with its values. Objects of every type carry the ids of the labels set on them in `_labels`.
+ * Extends `entity`.
+ */
+export interface Label {
+  /**
+   * Tenant context in which this object is produced or persisted
+   * `TenantId`, required, from `system-object`.
+   */
+  tenant_id?: string;
+  /** `EntityId`, required. */
+  id?: string;
+  /**
+   * Whose vocabulary: the organization's or the project's (the object's `_scope`).
+   * `org | project`, required.
+   */
+  namespace?: "org" | "project";
+  /**
+   * The key, lower case: `audit`, `client`.
+   * `string`, required.
+   */
+  key?: string;
+  /**
+   * What a chip shows.
+   * `string`, required.
+   */
+  name?: string;
+  /** `string`. */
+  description?: string;
+  /**
+   * `flag`: a key without a value; `enum`: one of the listed values.
+   * `flag | enum`, required.
+   */
+  kind?: "flag" | "enum";
+  /**
+   * An enum whose object carries one value at most.
+   * `boolean`.
+   */
+  exclusive?: boolean;
+  /**
+   * An enum's values: [{value, name, description, color, icon}].
+   * `JSON`.
+   */
+  values?: unknown;
+  /**
+   * A theme token name, never a hex value.
+   * `string`.
+   */
+  color?: string;
+  /**
+   * `lucide:<name>`.
+   * `string`.
+   */
+  icon?: string;
+  /**
+   * The types it may be set on, subtypes included; `*` is every type.
+   * `string[]`.
+   */
+  applies_to?: string[];
+  /**
+   * `members` (whoever may write the object) or `privilege:<name>`.
+   * `string`.
+   */
+  assign?: string;
+  /**
+   * Who last changed the entry.
+   * `string`.
+   */
+  updated_by?: string;
+  /**
+   * When, RFC 3339.
+   * `string`.
+   */
+  updated_at?: string;
+}
+
+/**
  * Sync State.
  * Synchronization status per source link answering whether Studio still matches the source.
  * Extends `record`.
@@ -4987,6 +5064,37 @@ export interface DocumentBinding {
 }
 
 /**
+ * Document Labels.
+ * The labels one project put on one of its documents, from the label vocabularies.
+ * Extends `record`.
+ */
+export interface DocumentLabel {
+  /**
+   * Tenant context in which this object is produced or persisted
+   * `TenantId`, required, from `system-object`.
+   */
+  tenant_id?: string;
+  /** `EntityId`, required, from `entity`. */
+  id?: string;
+  /** `string`, required, from `record`. */
+  record_type?: string;
+  /** `Map<string, JsonValue>`, required, from `record`. */
+  properties?: unknown;
+  /** `string`. */
+  project_id?: string;
+  /** `binding | document`. */
+  subject_kind?: "binding" | "document";
+  /** `string`. */
+  subject_id?: string;
+  /** `JSON`. */
+  labels?: unknown;
+  /** `JSON`. */
+  label_meta?: unknown;
+  /** `timestamp`. */
+  updated_at?: string;
+}
+
+/**
  * Document Type.
  * A document type an organization or a workspace defines, overrides or hides.
  * Extends `record`.
@@ -5650,6 +5758,7 @@ export interface DomainEntities {
   "managed-object": ManagedObject;
   relation: Relation;
   view: View;
+  label: Label;
   "sync-state": SyncState;
   conflict: Conflict;
   actor: Actor;
@@ -5711,6 +5820,7 @@ export interface DomainEntities {
   "delivery-scope-version": DeliveryScopeVersion;
   "document-analysis": DocumentAnalysis;
   "document-binding": DocumentBinding;
+  "document-label": DocumentLabel;
   "document-type": DocumentType;
   "fact-review": FactReview;
   "finding-decision": FindingDecision;
@@ -7169,6 +7279,38 @@ export interface DomainRelations {
     traces_to: "system-object";
     /** typed by → `object-type` (`references` edge). */
     typed_by: "object-type";
+  };
+  label: {
+    /** assigned to account → `source-account` (`references` edge). */
+    assigned_to_account: "source-account";
+    /** authored by account → `source-account` (`references` edge). */
+    authored_by_account: "source-account";
+    /** closes item → `work-item` (`references` edge). */
+    closes_item: "work-item";
+    /** comment on → `system-object` (`references` edge). */
+    comment_on: "system-object";
+    /** contains file → `repository-file` (`composes` edge). */
+    contains_file: "repository-file";
+    /** content of → `repository-file` (`references` edge). */
+    content_of: "repository-file";
+    /** decision on → `system-object` (`references` edge). */
+    decision_on: "system-object";
+    /** duplicates → `system-object` (`references` edge). */
+    duplicates: "system-object";
+    /** finding on → `system-object` (`references` edge). */
+    finding_on: "system-object";
+    /** in repository → `repository` (`references` edge). */
+    in_repository: "repository";
+    /** mentions → `system-object` (`references` edge). */
+    mentions: "system-object";
+    /** modifies file → `repository-file` (`references` edge). */
+    modifies_file: "repository-file";
+    /** part of item → `work-item` (`references` edge). */
+    part_of_item: "work-item";
+    /** reviewed by account → `source-account` (`references` edge). */
+    reviewed_by_account: "source-account";
+    /** traces to → `system-object` (`references` edge). */
+    traces_to: "system-object";
   };
   "sync-state": {
     /** assigned to account → `source-account` (`references` edge). */
@@ -9264,6 +9406,38 @@ export interface DomainRelations {
     /** traces to → `system-object` (`references` edge). */
     traces_to: "system-object";
   };
+  "document-label": {
+    /** assigned to account → `source-account` (`references` edge). */
+    assigned_to_account: "source-account";
+    /** authored by account → `source-account` (`references` edge). */
+    authored_by_account: "source-account";
+    /** closes item → `work-item` (`references` edge). */
+    closes_item: "work-item";
+    /** comment on → `system-object` (`references` edge). */
+    comment_on: "system-object";
+    /** contains file → `repository-file` (`composes` edge). */
+    contains_file: "repository-file";
+    /** content of → `repository-file` (`references` edge). */
+    content_of: "repository-file";
+    /** decision on → `system-object` (`references` edge). */
+    decision_on: "system-object";
+    /** duplicates → `system-object` (`references` edge). */
+    duplicates: "system-object";
+    /** finding on → `system-object` (`references` edge). */
+    finding_on: "system-object";
+    /** in repository → `repository` (`references` edge). */
+    in_repository: "repository";
+    /** mentions → `system-object` (`references` edge). */
+    mentions: "system-object";
+    /** modifies file → `repository-file` (`references` edge). */
+    modifies_file: "repository-file";
+    /** part of item → `work-item` (`references` edge). */
+    part_of_item: "work-item";
+    /** reviewed by account → `source-account` (`references` edge). */
+    reviewed_by_account: "source-account";
+    /** traces to → `system-object` (`references` edge). */
+    traces_to: "system-object";
+  };
   "document-type": {
     /** assigned to account → `source-account` (`references` edge). */
     assigned_to_account: "source-account";
@@ -10046,6 +10220,7 @@ export const DOMAIN_FIELDS: { readonly [E in DomainEntity]: { readonly [field: s
   "managed-object": { tenant_id: {"kind":"string"}, id: {"kind":"string"}, node_type: {"kind":"string"}, properties: {"kind":"unknown"}, scope: {"kind":"unknown"}, root_project_ref: {"kind":"string"}, access_level: {"kind":"enum","values":["public","restricted"]}, allowed_root_project_refs: {"kind":"list"}, object_type_ref: {"kind":"string"}, acquisition_mode: {"kind":"enum","values":["mirrored","linked","authored"]}, title: {"kind":"string"}, source_link_refs: {"kind":"list"}, provenance_ref: {"kind":"string"}, confidence: {"kind":"number"}, sync_state_ref: {"kind":"string"}, version: {"kind":"number"}, valid_from: {"kind":"string"}, valid_to: {"kind":"string"}, observed_at: {"kind":"string"} },
   relation: { tenant_id: {"kind":"string"}, id: {"kind":"string"}, edge_type: {"kind":"string"}, source_node_ref: {"kind":"string"}, target_node_ref: {"kind":"string"}, properties: {"kind":"unknown"}, scope: {"kind":"unknown"}, root_project_ref: {"kind":"string"}, relation_type_ref: {"kind":"string"}, source_object_ref: {"kind":"string"}, target_object_ref: {"kind":"string"}, origin: {"kind":"enum","values":["imported","asserted","inferred"]}, provenance_ref: {"kind":"string"}, confidence: {"kind":"number"}, state: {"kind":"enum","values":["proposed","confirmed","retired"]}, valid_from: {"kind":"string"}, valid_to: {"kind":"string"}, observed_at: {"kind":"string"} },
   view: { tenant_id: {"kind":"string"}, id: {"kind":"string"}, node_type: {"kind":"string"}, properties: {"kind":"unknown"}, scope: {"kind":"unknown"}, root_project_ref: {"kind":"string"}, access_level: {"kind":"enum","values":["public","restricted"]}, allowed_root_project_refs: {"kind":"list"}, object_type_ref: {"kind":"string"}, acquisition_mode: {"kind":"enum","values":["mirrored","linked","authored"]}, title: {"kind":"string"}, source_link_refs: {"kind":"list"}, provenance_ref: {"kind":"string"}, confidence: {"kind":"number"}, sync_state_ref: {"kind":"string"}, version: {"kind":"number"}, valid_from: {"kind":"string"}, valid_to: {"kind":"string"}, observed_at: {"kind":"string"}, owner_ref: {"kind":"string"}, owner_kind: {"kind":"unknown"}, name: {"kind":"string"}, view_kind: {"kind":"enum","values":["object","traceability","review","graph","insight","dashboard"]}, query: {"kind":"unknown"}, presentation: {"kind":"unknown"} },
+  label: { tenant_id: {"kind":"string"}, id: {"kind":"string"}, namespace: {"kind":"enum","values":["org","project"]}, key: {"kind":"string"}, name: {"kind":"string"}, description: {"kind":"string"}, kind: {"kind":"enum","values":["flag","enum"]}, exclusive: {"kind":"boolean"}, values: {"kind":"unknown"}, color: {"kind":"string"}, icon: {"kind":"string"}, applies_to: {"kind":"list"}, assign: {"kind":"string"}, updated_by: {"kind":"string"}, updated_at: {"kind":"string"} },
   "sync-state": { tenant_id: {"kind":"string"}, id: {"kind":"string"}, record_type: {"kind":"string"}, properties: {"kind":"unknown"}, source_link_ref: {"kind":"string"}, status: {"kind":"enum","values":["in_sync","pending","stale","conflicted","error","paused"]}, last_checked_at: {"kind":"string"}, message: {"kind":"string"} },
   conflict: { tenant_id: {"kind":"string"}, id: {"kind":"string"}, record_type: {"kind":"string"}, properties: {"kind":"unknown"}, managed_object_ref: {"kind":"string"}, source_link_refs: {"kind":"list"}, kind: {"kind":"enum","values":["field","identity","relation","authority","deletion"]}, status: {"kind":"enum","values":["detected","assigned","resolved","accepted"]}, resolution_ref: {"kind":"string"} },
   actor: { tenant_id: {"kind":"string"}, id: {"kind":"string"}, record_type: {"kind":"string"}, properties: {"kind":"unknown"}, actor_kind: {"kind":"enum","values":["member","agent","external_system","pipeline"]}, principal_ref: {"kind":"string"}, autonomy_level: {"kind":"enum","values":["none","suggest","prepare","apply_graph"]}, reach: {"kind":"enum","values":["draft","graph","write_back"]} },
@@ -10107,6 +10282,7 @@ export const DOMAIN_FIELDS: { readonly [E in DomainEntity]: { readonly [field: s
   "delivery-scope-version": { tenant_id: {"kind":"string"}, id: {"kind":"string"}, record_type: {"kind":"string"}, properties: {"kind":"unknown"}, scope_id: {"kind":"string"}, snapshot: {"kind":"unknown"}, changed_by: {"kind":"string"}, changed_at: {"kind":"string"} },
   "document-analysis": { tenant_id: {"kind":"string"}, id: {"kind":"string"}, record_type: {"kind":"string"}, properties: {"kind":"unknown"}, document_id: {"kind":"string"}, binding_id: {"kind":"string"}, detector: {"kind":"string"}, state: {"kind":"enum","values":["pending","passed","failed"]}, task_id: {"kind":"string"}, summary: {"kind":"string"}, created_at: {"kind":"string"}, updated_at: {"kind":"string"} },
   "document-binding": { tenant_id: {"kind":"string"}, id: {"kind":"string"}, record_type: {"kind":"string"}, properties: {"kind":"unknown"}, project_id: {"kind":"string"}, node_id: {"kind":"string"}, path: {"kind":"string"}, type_key: {"kind":"string"}, state: {"kind":"enum","values":["detected","confirmed","manual","unknown","not_a_document"]}, confidence: {"kind":"number"}, source: {"kind":"string"}, candidates: {"kind":"unknown"}, conforms: {"kind":"boolean"}, validation: {"kind":"unknown"}, capabilities: {"kind":"unknown"}, requirements: {"kind":"unknown"}, inferred_capabilities: {"kind":"unknown"}, content_sha: {"kind":"string"}, created_at: {"kind":"string"}, updated_at: {"kind":"string"} },
+  "document-label": { tenant_id: {"kind":"string"}, id: {"kind":"string"}, record_type: {"kind":"string"}, properties: {"kind":"unknown"}, project_id: {"kind":"string"}, subject_kind: {"kind":"enum","values":["binding","document"]}, subject_id: {"kind":"string"}, labels: {"kind":"unknown"}, label_meta: {"kind":"unknown"}, updated_at: {"kind":"string"} },
   "document-type": { tenant_id: {"kind":"string"}, id: {"kind":"string"}, record_type: {"kind":"string"}, properties: {"kind":"unknown"}, key: {"kind":"string"}, name: {"kind":"string"}, description: {"kind":"string"}, gts_type_id: {"kind":"string"}, template: {"kind":"string"}, hidden: {"kind":"boolean"}, created_at: {"kind":"string"}, updated_at: {"kind":"string"} },
   "fact-review": { tenant_id: {"kind":"string"}, id: {"kind":"string"}, record_type: {"kind":"string"}, properties: {"kind":"unknown"}, project_id: {"kind":"string"}, fact_key: {"kind":"string"}, state: {"kind":"enum","values":["accepted","rejected"]}, path: {"kind":"string"}, revision: {"kind":"string"}, note: {"kind":"string"}, value: {"kind":"string"}, decided_by: {"kind":"string"}, decided_at: {"kind":"string"} },
   "finding-decision": { tenant_id: {"kind":"string"}, id: {"kind":"string"}, record_type: {"kind":"string"}, properties: {"kind":"unknown"}, project_id: {"kind":"string"}, fingerprint: {"kind":"string"}, decision: {"kind":"enum","values":["confirmed","dismissed"]}, decided_by: {"kind":"string"}, decided_at: {"kind":"string"}, note: {"kind":"string"}, snapshot: {"kind":"unknown"} },
@@ -10171,6 +10347,7 @@ export const DOMAIN_RELATION_TARGETS: { readonly [E in DomainEntity]: { readonly
   "managed-object": { assigned_to_account: "source-account", authored_by_account: "source-account", closes_item: "work-item", comment_on: "system-object", contains_file: "repository-file", content_of: "repository-file", decision_on: "system-object", duplicates: "system-object", finding_on: "system-object", in_repository: "repository", mentions: "system-object", modifies_file: "repository-file", part_of_item: "work-item", records: "transition", reviewed_by_account: "source-account", traces_to: "system-object", typed_by: "object-type" },
   relation: { assigned_to_account: "source-account", authored_by_account: "source-account", closes_item: "work-item", comment_on: "system-object", contains_file: "repository-file", content_of: "repository-file", decision_on: "system-object", duplicates: "system-object", finding_on: "system-object", in_repository: "repository", mentions: "system-object", modifies_file: "repository-file", part_of_item: "work-item", reviewed_by_account: "source-account", source_endpoint: "managed-object", target_endpoint: "managed-object", traces_to: "system-object" },
   view: { assigned_to_account: "source-account", authored_by_account: "source-account", closes_item: "work-item", comment_on: "system-object", contains_file: "repository-file", content_of: "repository-file", decision_on: "system-object", duplicates: "system-object", finding_on: "system-object", in_repository: "repository", mentions: "system-object", modifies_file: "repository-file", part_of_item: "work-item", records: "transition", reviewed_by_account: "source-account", traces_to: "system-object", typed_by: "object-type" },
+  label: { assigned_to_account: "source-account", authored_by_account: "source-account", closes_item: "work-item", comment_on: "system-object", contains_file: "repository-file", content_of: "repository-file", decision_on: "system-object", duplicates: "system-object", finding_on: "system-object", in_repository: "repository", mentions: "system-object", modifies_file: "repository-file", part_of_item: "work-item", reviewed_by_account: "source-account", traces_to: "system-object" },
   "sync-state": { assigned_to_account: "source-account", authored_by_account: "source-account", closes_item: "work-item", comment_on: "system-object", contains_file: "repository-file", content_of: "repository-file", decision_on: "system-object", duplicates: "system-object", finding_on: "system-object", in_repository: "repository", mentions: "system-object", modifies_file: "repository-file", part_of_item: "work-item", reviewed_by_account: "source-account", traces_to: "system-object" },
   conflict: { assigned_to_account: "source-account", authored_by_account: "source-account", closes_item: "work-item", comment_on: "system-object", concerns: "managed-object", contains_file: "repository-file", content_of: "repository-file", decision_on: "system-object", duplicates: "system-object", finding_on: "system-object", in_repository: "repository", mentions: "system-object", modifies_file: "repository-file", part_of_item: "work-item", reviewed_by_account: "source-account", traces_to: "system-object" },
   actor: { assigned_to_account: "source-account", authored_by_account: "source-account", authors: "comment", closes_item: "work-item", comment_on: "system-object", contains_file: "repository-file", content_of: "repository-file", decision_on: "system-object", duplicates: "system-object", finding_on: "system-object", in_repository: "repository", mentions: "system-object", modifies_file: "repository-file", part_of_item: "work-item", reviewed_by_account: "source-account", traces_to: "system-object" },
@@ -10232,6 +10409,7 @@ export const DOMAIN_RELATION_TARGETS: { readonly [E in DomainEntity]: { readonly
   "delivery-scope-version": { assigned_to_account: "source-account", authored_by_account: "source-account", closes_item: "work-item", comment_on: "system-object", contains_file: "repository-file", content_of: "repository-file", decision_on: "system-object", duplicates: "system-object", finding_on: "system-object", in_repository: "repository", mentions: "system-object", modifies_file: "repository-file", part_of_item: "work-item", reviewed_by_account: "source-account", traces_to: "system-object" },
   "document-analysis": { assigned_to_account: "source-account", authored_by_account: "source-account", closes_item: "work-item", comment_on: "system-object", contains_file: "repository-file", content_of: "repository-file", decision_on: "system-object", duplicates: "system-object", finding_on: "system-object", in_repository: "repository", mentions: "system-object", modifies_file: "repository-file", part_of_item: "work-item", reviewed_by_account: "source-account", traces_to: "system-object" },
   "document-binding": { assigned_to_account: "source-account", authored_by_account: "source-account", closes_item: "work-item", comment_on: "system-object", contains_file: "repository-file", content_of: "repository-file", decision_on: "system-object", duplicates: "system-object", finding_on: "system-object", in_repository: "repository", mentions: "system-object", modifies_file: "repository-file", part_of_item: "work-item", reviewed_by_account: "source-account", traces_to: "system-object" },
+  "document-label": { assigned_to_account: "source-account", authored_by_account: "source-account", closes_item: "work-item", comment_on: "system-object", contains_file: "repository-file", content_of: "repository-file", decision_on: "system-object", duplicates: "system-object", finding_on: "system-object", in_repository: "repository", mentions: "system-object", modifies_file: "repository-file", part_of_item: "work-item", reviewed_by_account: "source-account", traces_to: "system-object" },
   "document-type": { assigned_to_account: "source-account", authored_by_account: "source-account", closes_item: "work-item", comment_on: "system-object", contains_file: "repository-file", content_of: "repository-file", decision_on: "system-object", duplicates: "system-object", finding_on: "system-object", in_repository: "repository", mentions: "system-object", modifies_file: "repository-file", part_of_item: "work-item", reviewed_by_account: "source-account", traces_to: "system-object" },
   "fact-review": { assigned_to_account: "source-account", authored_by_account: "source-account", closes_item: "work-item", comment_on: "system-object", contains_file: "repository-file", content_of: "repository-file", decision_on: "system-object", duplicates: "system-object", finding_on: "system-object", in_repository: "repository", mentions: "system-object", modifies_file: "repository-file", part_of_item: "work-item", reviewed_by_account: "source-account", traces_to: "system-object" },
   "finding-decision": { assigned_to_account: "source-account", authored_by_account: "source-account", closes_item: "work-item", comment_on: "system-object", contains_file: "repository-file", content_of: "repository-file", decision_on: "system-object", duplicates: "system-object", finding_on: "system-object", in_repository: "repository", mentions: "system-object", modifies_file: "repository-file", part_of_item: "work-item", reviewed_by_account: "source-account", traces_to: "system-object" },
@@ -10296,6 +10474,7 @@ export const DOMAIN_BUCKETS: { readonly [E in DomainEntity]: string } = {
   "managed-object": "graph",
   relation: "graph",
   view: "planning",
+  label: "governance",
   "sync-state": "connectors",
   conflict: "connectors",
   actor: "automation",
@@ -10357,6 +10536,7 @@ export const DOMAIN_BUCKETS: { readonly [E in DomainEntity]: string } = {
   "delivery-scope-version": "content",
   "document-analysis": "content",
   "document-binding": "content",
+  "document-label": "content",
   "document-type": "content",
   "fact-review": "content",
   "finding-decision": "content",
@@ -10421,6 +10601,7 @@ export const DOMAIN_ENTITIES = [
   "managed-object",
   "relation",
   "view",
+  "label",
   "sync-state",
   "conflict",
   "actor",
@@ -10482,6 +10663,7 @@ export const DOMAIN_ENTITIES = [
   "delivery-scope-version",
   "document-analysis",
   "document-binding",
+  "document-label",
   "document-type",
   "fact-review",
   "finding-decision",
