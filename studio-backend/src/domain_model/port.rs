@@ -34,7 +34,7 @@ pub use super::labels::record_labels_for_tests;
 /// Labels on records another gear keeps (ADR-0084 §3.1): the documents gear
 /// checks a project's spec documents' labels against the vocabularies here.
 pub use super::labels::{
-    DOCUMENT_ENTITY, LabelChange, LabelError, LabelSource, RecordLabels, label_error,
+    DOCUMENT_ENTITY, LabelError, LabelSource, RecordLabels, label_error,
     require_on as require_labels_on,
 };
 use super::service::{DomainModelService, WriteOptions};

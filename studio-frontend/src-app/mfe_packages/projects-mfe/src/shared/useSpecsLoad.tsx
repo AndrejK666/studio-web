@@ -59,6 +59,8 @@ interface Answer {
   types: DocumentTypeDto[];
 }
 
+const NO_LABELS: readonly string[] = [];
+
 const NO_SOURCES: SpecRowsSourcesDto = {
   files_known: true,
   reviews_known: true,
@@ -114,9 +116,16 @@ const ReloadBridge: React.FC<{ triggerRef: React.RefObject<(() => void) | null> 
  * it. A load whose signal was aborted throws instead of returning, which keeps
  * a superseded result out of the grid: it has no stale-response guard.
  */
-export function useSpecsLoad(projectId: string, workspaceId: string): SpecsLoad {
+export function useSpecsLoad(
+  projectId: string,
+  workspaceId: string,
+  /** Label ids a row must carry (ADR-0084 §3.1): filtered here, as the queues are. */
+  labels: readonly string[] = NO_LABELS
+): SpecsLoad {
   const kept = useRef<{ key: string; answer: Promise<Answer> } | null>(null);
   const triggerRef = useRef<(() => void) | null>(null);
+  const labelsRef = useRef(labels);
+  labelsRef.current = labels;
   const [snapshot, setSnapshot] = useState<SpecsSnapshot | null>(null);
 
   const load = useCallback(
@@ -152,7 +161,7 @@ export function useSpecsLoad(projectId: string, workspaceId: string): SpecsLoad 
         context.signal?.throwIfAborted();
       }
 
-      const query = queryOf(context.filters);
+      const query = { ...queryOf(context.filters), labels: labelsRef.current };
       const shown = sortSpecRows(filterSpecRows(answer.rows, query), context.order?.[0]);
       setSnapshot({
         rows: answer.rows,
@@ -173,6 +182,17 @@ export function useSpecsLoad(projectId: string, workspaceId: string): SpecsLoad 
     kept.current = null;
     triggerRef.current?.();
   }, []);
+
+  // Another label filter works on the rows already read.
+  const labelKey = labels.join('\n');
+  const firstLabels = useRef(true);
+  useEffect(() => {
+    if (firstLabels.current) {
+      firstLabels.current = false;
+      return;
+    }
+    triggerRef.current?.();
+  }, [labelKey]);
 
   useEffect(() => {
     const subscription = eventBus.on('mfe/projects/specs-changed', (changed) => {

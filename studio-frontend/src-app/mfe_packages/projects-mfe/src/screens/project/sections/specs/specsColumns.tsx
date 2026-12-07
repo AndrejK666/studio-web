@@ -5,6 +5,7 @@ import type { DocumentTypeDto } from '../../../../api/documentTypes';
 import type { SpecRow } from '../../../../model/specRows';
 import { useSpecsText } from '../../../../i18n';
 import { NameCell } from '@constructor-studio/mfe-shared/grid';
+import { LabelChips, LabelPicker, type LabelApply, type LabelEntry } from '@constructor-studio/mfe-shared';
 import { TypeCell } from './TypeCell';
 import styles from './SpecsTable.module.css';
 
@@ -17,6 +18,16 @@ export interface SpecsCells {
   /** The themed root the Type menu portals into. */
   container: HTMLElement | null;
   open: (row: SpecRow) => void;
+  /** Labels on the documents (ADR-0084 §3.1); null where the deployment does not use them. */
+  labels: SpecsLabels | null;
+}
+
+/** What the Labels column needs: the vocabulary, narrowed to what applies to documents, and the write. */
+export interface SpecsLabels {
+  orgId: string;
+  vocabulary: { enabled: boolean | null; entries: LabelEntry[]; index: ReadonlyMap<string, LabelEntry> };
+  apply: LabelApply;
+  onApplied: () => void;
 }
 
 export const SpecsCellsContext = createContext<SpecsCells | null>(null);
@@ -62,6 +73,26 @@ const TypeColumnCell: React.FC<CellProps> = ({ item }) => {
   );
 };
 
+const LabelsCell: React.FC<CellProps> = ({ item }) => {
+  const { labels, container } = useCells();
+  if (!labels || item.labels === null) return null;
+  return (
+    <span className={styles.labels}>
+      <LabelChips vocabulary={labels.vocabulary} ids={item.labels} />
+      {item.labelable && (
+        <LabelPicker
+          orgId={labels.orgId}
+          vocabulary={labels.vocabulary}
+          objects={[{ id: item.id, labels: item.labels, type: null }]}
+          apply={labels.apply}
+          onApplied={labels.onApplied}
+          container={container}
+        />
+      )}
+    </span>
+  );
+};
+
 const ReviewCell: React.FC<CellProps> = ({ item: { review } }) => {
   const t = useSpecsText();
   switch (review.kind) {
@@ -98,12 +129,18 @@ const SourceCell: React.FC<CellProps> = ({ item: { source } }) => {
 };
 
 /** The ids are #689's order keys (`SORT_KEYS` in `model/specRows.ts`), which the order plugin hands to `load`. */
-export function specsColumns(t: ReturnType<typeof useSpecsText>): DataGridTableColumn<SpecRow>[] {
-  return [
+export function specsColumns(
+  t: ReturnType<typeof useSpecsText>,
+  withLabels = false
+): DataGridTableColumn<SpecRow>[] {
+  const columns: DataGridTableColumn<SpecRow>[] = [
     { id: 'document', label: t('col_document'), component: DocumentCell },
     // Room for "Architecture Decision Record" and the menu's chevron on one line; a proposed type wraps.
     { id: 'type', label: t('col_type'), component: TypeColumnCell, width: 260 },
     { id: 'review', label: t('col_review'), component: ReviewCell, width: 140 },
     { id: 'source', label: t('col_source'), component: SourceCell },
   ];
+  // Labels are not an order key: the column takes no sort.
+  if (withLabels) columns.splice(3, 0, { id: 'labels', label: t('col_labels'), component: LabelsCell });
+  return columns;
 }

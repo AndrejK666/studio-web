@@ -28,3 +28,15 @@
 }
 
 /* The empty state, the failed read and the footer are mfe-shared's `GridEmpty`, `GridFailed` and `GridFooter`. */
+
+.labels {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.labelFilter {
+  display: flex;
+  justify-content: flex-end;
+}

@@ -170,6 +170,27 @@ export interface SpecRowDto {
   findings: number;
   /** Out of `not-scanned`, `needs-review`, `bound`, `not-documents`. */
   queues: string[];
+  /**
+   * The labels the project put on this document (ADR-0084 §3.1). Absent when
+   * the deployment does not use labels; empty when it has none.
+   */
+  labels?: string[] | null;
+  /** Who set each label: `{ id: { source, by, at } }`. */
+  label_meta?: Record<string, unknown> | null;
+}
+
+/** Mirrors `LabelSpecRowDto`: labels to add to and remove from one document. */
+export interface LabelSpecRowDto {
+  project_id: string;
+  add: readonly string[];
+  remove: readonly string[];
+}
+
+/** Mirrors `SpecRowLabelsDto`. */
+export interface SpecRowLabelsDto {
+  id: string;
+  labels: string[];
+  label_meta: Record<string, unknown>;
 }
 
 /** Mirrors `SpecCountDto`. */

@@ -145,7 +145,7 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
       case 'artifacts':
         return <ArtifactsSection projectId={projectId} projectName={project.name} />;
       case 'specs':
-        return <SpecsSection projectId={projectId} projectName={project.name} />;
+        return <SpecsSection projectId={projectId} projectName={project.name} orgId={org?.id ?? null} />;
       case 'sources':
         return <SourcesSection projectId={projectId} projectName={project.name} />;
       case 'settings':

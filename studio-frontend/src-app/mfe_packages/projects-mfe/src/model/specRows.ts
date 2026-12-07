@@ -65,6 +65,10 @@ export interface SpecRow {
   checkable: boolean;
   /** Its last validation verdict says it does not conform: what the Overview and the projects table count as failing. */
   failing: boolean;
+  /** The labels the project put on it (ADR-0084 §3.1); null where the deployment does not use labels. */
+  labels: string[] | null;
+  /** A document the project can label: a bound file or a Studio document, not one ruled out or never classified. */
+  labelable: boolean;
 }
 
 function folderOf(path: string): string {
@@ -132,6 +136,11 @@ export function buildSpecRows(
         row.state !== 'not_a_document' &&
         (row.origin === 'authored' || typeEditable),
       failing: row.conforms === false,
+      labels: row.labels ?? null,
+      labelable:
+        row.labels != null &&
+        row.state !== 'not_a_document' &&
+        (row.origin === 'authored' || typeEditable),
     };
   });
 }
@@ -168,6 +177,15 @@ export interface SpecsQuery {
   filter: SpecsFilter;
   documentType: string | null;
   search: string;
+  /** Label ids a row must carry, every one of them (ADR-0084 §3.1). */
+  labels?: readonly string[];
+}
+
+/** Whether a row carries every one of `ids`. */
+export function carriesLabels(row: SpecRow, ids: readonly string[] | undefined): boolean {
+  if (!ids || ids.length === 0) return true;
+  const own = row.labels ?? [];
+  return ids.every((id) => own.includes(id));
 }
 
 export function filterSpecRows(rows: readonly SpecRow[], query: SpecsQuery): SpecRow[] {
@@ -176,6 +194,7 @@ export function filterSpecRows(rows: readonly SpecRow[], query: SpecsQuery): Spe
     (row) =>
       keptBy(query.filter, row) &&
       (query.documentType === null || row.type?.key === query.documentType) &&
+      carriesLabels(row, query.labels) &&
       (!needle ||
         row.name.toLowerCase().includes(needle) ||
         row.location.toLowerCase().includes(needle))

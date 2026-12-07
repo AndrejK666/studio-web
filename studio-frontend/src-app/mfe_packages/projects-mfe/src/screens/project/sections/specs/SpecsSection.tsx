@@ -7,9 +7,10 @@ import { useTypeDecisionRefusals } from './useTypeDecisionRefusals';
 import { SpecsTable } from './SpecsTable';
 import { SpecPipeline } from './SpecPipeline';
 
-export const SpecsSection: React.FC<{ projectId: string; projectName: string }> = ({
+export const SpecsSection: React.FC<{ projectId: string; projectName: string; orgId?: string | null }> = ({
   projectId,
   projectName,
+  orgId = null,
 }) => {
   const { isLoaded, error } = useSpecsSectionTranslations();
   useTypeDecisionRefusals(projectId);
@@ -33,6 +34,7 @@ export const SpecsSection: React.FC<{ projectId: string; projectName: string }> 
       // The grid keeps `load` in a ref, so another project or workspace needs another grid.
       key={`${projectId}/${workspace.id}/${attempt}`}
       projectId={projectId}
+      orgId={orgId}
       projectName={projectName}
       workspaceId={workspace.id}
       onRetry={() => setAttempt((count) => count + 1)}

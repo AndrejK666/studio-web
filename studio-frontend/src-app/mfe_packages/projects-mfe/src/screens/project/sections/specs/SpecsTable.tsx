@@ -1,5 +1,8 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useAppDispatch, useAppSelector, useMfeBridge } from '@gears-frontx/react';
+import { apiRegistry, eventBus, useAppDispatch, useAppSelector, useMfeBridge } from '@gears-frontx/react';
+import { LabelFilter, useLabelVocabulary, type LabelApply } from '@constructor-studio/mfe-shared';
+import { DocumentsApiService } from '../../../../api/DocumentsApiService';
+import { documentLabelEntries } from '../../../../model/specLabels';
 import {
   Alert,
   AlertDescription,
@@ -43,7 +46,7 @@ import {
 import { UploadDocumentsButton } from '../../upload/UploadDocumentsButton';
 import { screenView } from '@constructor-studio/mfe-shared';
 import { UploadPanel } from '../../upload/UploadPanel';
-import { SpecsCellsContext, specsColumns, type SpecsCells } from './specsColumns';
+import { SpecsCellsContext, specsColumns, type SpecsCells, type SpecsLabels } from './specsColumns';
 import styles from './SpecsTable.module.css';
 
 /** Only a row Check can send gets a checkbox (#879). */
@@ -121,6 +124,8 @@ const SpecsEmpty: React.FC = () => {
 
 interface SpecsTableProps {
   projectId: string;
+  /** The organization whose label vocabularies the documents use; null hides labels. */
+  orgId?: string | null;
   projectName: string;
   workspaceId: string;
   /** Starts the table over: a new grid and a new read. */
@@ -130,6 +135,7 @@ interface SpecsTableProps {
 /** The Specs list (#692) on the kit's DataGrid, over #689's `load`. */
 export const SpecsTable: React.FC<SpecsTableProps> = ({
   projectId,
+  orgId = null,
   projectName,
   workspaceId,
   onRetry,
@@ -138,8 +144,32 @@ export const SpecsTable: React.FC<SpecsTableProps> = ({
   const bridge = useMfeBridge();
   const dispatch = useAppDispatch();
   const [container, findThemedRoot] = useThemedRoot();
-  const { load, snapshot, reloadBridge } = useSpecsLoad(projectId, workspaceId);
-  const columns = useMemo(() => specsColumns(t), [t]);
+  // Labels on the documents (ADR-0084 §3.1): the project's vocabulary, narrowed to what applies to documents.
+  const vocabulary = useLabelVocabulary(orgId, projectId);
+  const [labelFilter, setLabelFilter] = useState<string[]>([]);
+  const { load, snapshot, reloadBridge } = useSpecsLoad(projectId, workspaceId, labelFilter);
+  const labelsOn = !!orgId && vocabulary.enabled === true;
+  const columns = useMemo(() => specsColumns(t, labelsOn), [t, labelsOn]);
+  const documentEntries = useMemo(() => documentLabelEntries(vocabulary.entries), [vocabulary.entries]);
+  const labels = useMemo<SpecsLabels | null>(() => {
+    if (!labelsOn || !orgId) return null;
+    const apply: LabelApply = (ids, change) => {
+      const documents = apiRegistry.getService(DocumentsApiService);
+      return Promise.all(
+        ids.map((id) =>
+          documents
+            .labelSpecRow(id)
+            .fetch({ project_id: projectId, add: change.add, remove: change.remove })
+        )
+      );
+    };
+    return {
+      orgId,
+      vocabulary: { enabled: vocabulary.enabled, entries: documentEntries, index: vocabulary.index },
+      apply,
+      onApplied: () => eventBus.emit('mfe/projects/specs-changed', { projectId }),
+    };
+  }, [labelsOn, orgId, projectId, vocabulary.enabled, vocabulary.index, documentEntries]);
   const rows = snapshot?.rows;
   const filterEntities = useMemo(
     () => [
@@ -197,8 +227,9 @@ export const SpecsTable: React.FC<SpecsTableProps> = ({
       types: types ?? [],
       container,
       open: (row) => requestOpenSpec(bridge, projectId, row),
+      labels,
     }),
-    [projectId, workspaceId, types, container, bridge]
+    [projectId, workspaceId, types, container, bridge, labels]
   );
 
   // The kit's own error view is English and has no retry, and a failed reload has none at all.
@@ -215,6 +246,16 @@ export const SpecsTable: React.FC<SpecsTableProps> = ({
         <Alert className={styles.notice}>
           <AlertDescription>{t('files_unknown')}</AlertDescription>
         </Alert>
+      )}
+      {labels && (
+        <div className={styles.labelFilter}>
+          <LabelFilter
+            vocabulary={labels.vocabulary}
+            value={labelFilter}
+            onChange={setLabelFilter}
+            container={container}
+          />
+        </div>
       )}
       <SpecsCellsContext.Provider value={cells}>
         <DataGrid

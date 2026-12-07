@@ -11,6 +11,8 @@
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
 import type {
+  LabelSpecRowDto,
+  SpecRowLabelsDto,
   AnalyzeBindingsRequest,
   AnalyzeEnqueuedDto,
   ConfirmTypesDto,
@@ -142,6 +144,14 @@ export class DocumentsApiService extends BaseApiService {
     return this.protocol(RestEndpointProtocol).mutation<DocumentBindingDto, DecideBindingDto>(
       'PUT',
       `/workspaces/${workspaceId}/document-bindings/${bindingId}`
+    );
+  }
+
+  /** Adds and removes labels on one of a project's documents (ADR-0084 §3.1). */
+  labelSpecRow(id: string) {
+    return this.protocol(RestEndpointProtocol).mutation<SpecRowLabelsDto, LabelSpecRowDto>(
+      'POST',
+      `/spec-rows/${encodeURIComponent(id)}/labels`
     );
   }
 
