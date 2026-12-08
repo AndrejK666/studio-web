@@ -15,6 +15,16 @@
 //! 403 `DEVICE_NOT_TRUSTED` before the session is even looked up — so a session
 //! link copied into another browser does not open the IDE. A demo-grade check:
 //! the User-Agent is spoofable (see `device.rs`).
+//!
+//! One request is let past that check: `GET webview/service-worker.js`
+//! ([`device_check_exempt`]). Android WebView — what the mobile Construct
+//! Browser is — sends the app's `Construct/<version>` User-Agent only for
+//! requests of a page; a service worker has no WebView of its own, so its
+//! script is fetched with the system's default User-Agent, which carries no
+//! such token. Refusing it here left every Theia webview (the OpenChamber chat
+//! among them) waiting forever on a worker that never registered. The file is
+//! Theia's own static shell, the same bytes in every session and public in the
+//! npm package, and the session's gate still decides whether it is served.
 
 use axum::body::Body;
 use axum::extract::{Extension, Path, Request};
@@ -64,6 +74,14 @@ pub async fn ide_proxy_rest(
     proxy(ext, id, rest, req).await
 }
 
+/// Whether a request under an IDE session skips the Construct Browser check:
+/// only the script of Theia's webview service worker, which Android WebView
+/// fetches without the app's User-Agent (see the module's documentation).
+/// `rest` is the path under `/studio-session/v1/ide/{id}/`, without a query.
+fn device_check_exempt(method: &axum::http::Method, rest: &str) -> bool {
+    method == axum::http::Method::GET && rest == "webview/service-worker.js"
+}
+
 async fn proxy(
     Extension(sessions): Extension<Sessions>,
     id: Uuid,
@@ -73,7 +91,9 @@ async fn proxy(
     let Some(svc) = sessions.service.as_ref() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "IDE sessions disabled").into_response();
     };
-    if let Err(refused) = super::rest::check_device(svc, req.headers()) {
+    if !device_check_exempt(req.method(), &rest)
+        && let Err(refused) = super::rest::check_device(svc, req.headers())
+    {
         return refused.into_response();
     }
     // Only Kubernetes (Service) sessions are proxied; a Docker (Loopback)
@@ -193,4 +213,26 @@ async fn proxy(
     // Plain HTTP: strip hop-by-hop from the response and pass it through.
     strip_hop_by_hop(upstream_resp.headers_mut());
     upstream_resp.into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::device_check_exempt;
+    use axum::http::Method;
+
+    #[test]
+    fn only_the_webview_worker_script_skips_the_device_check() {
+        let worker = "webview/service-worker.js";
+        assert!(device_check_exempt(&Method::GET, worker));
+        assert!(!device_check_exempt(&Method::POST, worker));
+        for rest in [
+            "",
+            "webview/index.html",
+            "webview/theia-resource/etc/passwd",
+            "x/webview/service-worker.js",
+            "webview/service-worker.js/x",
+        ] {
+            assert!(!device_check_exempt(&Method::GET, rest), "{rest}");
+        }
+    }
 }
