@@ -35,6 +35,11 @@ my-kit/
 Its `vite.config.ts` has the build every kit uses. `kits/vendor-code` has the
 same layout inside this repository.
 
+To start a new kit, copy `studio-frontend/examples/kits/kit-template`: one
+project tab, a publish workflow, and a README with the steps below. Point its
+`mfe/package.json` at an SDK with
+`node scripts/kit-template-sync.mjs --sdk <kit-sdk.json> --dir <kit> [--tarballs <dir or URL prefix>]`.
+
 What `kit.json` says beyond a built-in kit's:
 
 | Field | Meaning |
@@ -154,10 +159,10 @@ Built-in kits keep their own rule: none named means `studio` only.
 
 | When | What |
 |---|---|
-| pack | `kit.json` reads; bundle names, files and sizes |
+| pack | `kit.json` reads; bundle names, files and sizes; records `kit_shared`, the shared module versions each bundle was built against |
 | add / refresh | the manifest checks; the slug is not one the library or the platform shelf has (`KIT_SLUG_TAKEN`); the edition; `kit_api` ≤ Studio's `KIT_API`; claims (`KIT_MODEL_CONFLICT`) |
 | install | levels, `requires`, the model overlay, the edition |
-| load | the shell's checks on a runtime package (docs/design/studio-kits.md §3.12) |
+| load | the shell's checks on a runtime package (docs/design/studio-kits.md §3.12), including `kit_shared` against the shell's own versions: another major (for 0.x, another minor) is refused |
 
 ## 7. Open
 
