@@ -251,7 +251,7 @@ export const IdeKits: React.FC<{ projectId: string; shelf?: KitDetail[]; t: Text
                 <div className={styles.addFields}>
                   <label>
                     {t('ide_version')}
-                    {kit.shelf === 'organization' ? (
+                    {kit.shelf === 'organization' || kit.shelf === 'platform' ? (
                       <select
                         value={versionOf(kit)}
                         onChange={(e) => setVersions((current) => ({ ...current, [kit.slug]: e.target.value }))}
