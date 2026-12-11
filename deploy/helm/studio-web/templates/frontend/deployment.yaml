@@ -72,6 +72,10 @@ spec:
             - name: STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL
               value: {{ $requiredBrowserUrl | quote }}
             {{- end }}
+            {{- if eq (toString .Values.frontend.githubSignIn) "false" }}
+            - name: STUDIO_GITHUB_SIGN_IN
+              value: "false"
+            {{- end }}
             {{- with .Values.frontend.signInProviders }}
             - name: STUDIO_SIGN_IN_PROVIDERS
               value: {{ join "," . | quote }}
