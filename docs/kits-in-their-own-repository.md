@@ -137,6 +137,30 @@ Organizations that installed it keep it at their version.
 The MCP tools are `kits_platform_shelf` and
 `kit_platform_shelf_preview|add|refresh|remove`.
 
+### From configuration
+
+A fresh installation can come up with its platform shelf kits, nobody
+clicking. Name them in `STUDIO_KIT_PLATFORM_SOURCES` (Helm
+`backend.kitPlatformSources`): a JSON array of the same body, plus `base`.
+
+```json
+[{"connection_id": "…", "repository": "acme/studio-kit-ops",
+  "path": "", "ref": "kit-dist", "base": true}]
+```
+
+After start, in the background, Studio adds each source that is not on the
+shelf yet. With `base: true` it also installs the kit as a base kit, unless
+the root already records it. A kit already on the shelf is left alone: no
+refresh, so moving it on stays a refresh by hand. The connection must be one
+the platform root holds and shares.
+
+A source that cannot be read yet is logged and tried again a few times. It
+never stops the backend. A value that is not such an array stops the backend
+at start. Unset or `[]` adds nothing.
+
+A kit taken off the shelf by hand comes back at the next start while the
+variable still names it.
+
 ## 5. Editions
 
 A shelf kit's `editions` follow the deployment's edition

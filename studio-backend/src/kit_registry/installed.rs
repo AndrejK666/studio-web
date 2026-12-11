@@ -726,6 +726,19 @@ impl KitInstaller {
     ) -> Result<InstalledKit, Refusal> {
         let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
         self.require_platform_admin(ctx).await?;
+        self.record_base(ctx, &slug, version).await
+    }
+
+    /// Record `slug` as a base kit, the caller's authority already settled:
+    /// a platform administrator's by [`Self::install_base_one`], the gear's
+    /// own by [`Self::install_base_as_gear`].
+    async fn record_base(
+        &self,
+        ctx: &SecurityContext,
+        slug: &str,
+        version: Option<&str>,
+    ) -> Result<InstalledKit, Refusal> {
+        let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
         // The shared library, then the platform's shelf (#1156).
         let kit = self.kit_for(PLATFORM_TENANT, &slug).await?;
         if kit.shelf == SHELF_ORGANIZATION {
@@ -1020,6 +1033,25 @@ impl KitInstaller {
                 .await;
         }
         last.ok_or_else(|| Refusal::Internal(anyhow!("nothing to install")))
+    }
+
+    /// Install `slug` as a base kit at its default version, as the gear
+    /// itself (`STUDIO_KIT_PLATFORM_SOURCES`, [`super::platform_sources`]),
+    /// unless the root already records it. `None` when it did. No person is
+    /// checked: nothing a request reaches calls this.
+    pub(super) async fn install_base_as_gear(
+        &self,
+        slug: &str,
+    ) -> Result<Option<InstalledKit>, Refusal> {
+        let ctx = service_context(PLATFORM_TENANT)?;
+        let root = self.store.read(&ctx, PLATFORM_TENANT).await?;
+        if root.kits.iter().any(|r| r.kit_slug == slug) {
+            return Ok(None);
+        }
+        let installed = self.record_base(&ctx, slug, None).await?;
+        self.audit(&ctx, PLATFORM_TENANT, "kit.installed", slug, None)
+            .await;
+        Ok(Some(installed))
     }
 
     /// Stop `slug` being a base kit.
