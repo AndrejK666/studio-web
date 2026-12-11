@@ -76,6 +76,21 @@
   grid-column: 3;
   grid-row: 1;
   padding-top: 52px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* The kicker keeps its own spacing above the first provider. */
+.auth-federated .auth-kicker {
+  margin-bottom: 2px;
+}
+/* No federated provider at all: the form alone, without the rule. */
+.auth-panel-solo {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 404px;
+}
+.auth-panel-solo::before {
+  display: none;
 }
 
 .auth-tabs {
@@ -204,6 +219,16 @@
 }
 .auth-shell .auth-provider:hover:not(:disabled) {
   border-color: rgb(255 255 255 / 0.45);
+}
+/* A provider shown switched off until the installation brokers it. */
+.auth-shell .auth-soon {
+  margin-left: 4px;
+  padding: 1px 6px;
+  border: 1px solid var(--auth-line);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 500;
+  color: rgb(255 255 255 / 0.7);
 }
 .auth-shell button:disabled {
   opacity: 0.6;

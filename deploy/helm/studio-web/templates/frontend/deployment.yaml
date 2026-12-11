@@ -65,6 +65,14 @@ spec:
             - name: STUDIO_GITLAB_SIGN_IN
               value: "true"
             {{- end }}
+            {{- if eq (toString .Values.frontend.githubSignIn) "false" }}
+            - name: STUDIO_GITHUB_SIGN_IN
+              value: "false"
+            {{- end }}
+            {{- with .Values.frontend.signInProviders }}
+            - name: STUDIO_SIGN_IN_PROVIDERS
+              value: {{ join "," . | quote }}
+            {{- end }}
           # The same deregistration pause the backend takes, and for the same
           # reason: endpoint removal and container shutdown are concurrent, so
           # without it a rollout serves 502s for whatever kube-proxy routed

@@ -157,5 +157,10 @@
   "login_constructor": "Constructor",
   "login_constructor_title": "Аккаунт Constructor (через федерацию удостоверений Keycloak)",
   "login_gitlab": "GitLab",
-  "login_gitlab_title": "Аккаунт GitLab (через федерацию удостоверений Keycloak)"
+  "login_gitlab_title": "Аккаунт GitLab (через федерацию удостоверений Keycloak)",
+  "login_social_title": "Аккаунт {provider} (через федерацию удостоверений Keycloak)",
+  "login_soon_title": "Скоро: вход через {provider} на этой установке ещё не настроен",
+  "login_soon": "Скоро",
+  "login_create_copy": "Аккаунт Studio создаётся при первом входе через {provider}. Затем владелец организации приглашает вас в её рабочие пространства.",
+  "login_create_copy_any": "Аккаунт Studio создаётся при первом входе. Затем владелец организации приглашает вас в её рабочие пространства."
 }

@@ -155,5 +155,10 @@
   "login_constructor": "Constructor",
   "login_constructor_title": "Constructor account (via Keycloak identity federation)",
   "login_gitlab": "GitLab",
-  "login_gitlab_title": "GitLab account (via Keycloak identity federation)"
+  "login_gitlab_title": "GitLab account (via Keycloak identity federation)",
+  "login_social_title": "{provider} account (via Keycloak identity federation)",
+  "login_soon_title": "Coming soon: signing in with {provider} is not set up on this installation yet",
+  "login_soon": "Coming soon",
+  "login_create_copy": "Your Studio account is created the first time you sign in with {provider}. An organization owner then invites you to its workspaces.",
+  "login_create_copy_any": "Your Studio account is created the first time you sign in. An organization owner then invites you to its workspaces."
 }
