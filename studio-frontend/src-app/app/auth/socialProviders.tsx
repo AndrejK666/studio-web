@@ -1,11 +1,11 @@
 /**
  * The social sign-in brokers the screen can offer beside GitHub, GitLab and
- * Constructor: Keycloak's built-in identity providers, each under the realm
- * alias its `kc_idp_hint` names. Which of them an installation shows, and
- * whether as a working button or as "coming soon", is the deployment's word
- * (`env.signInProviders`, Helm `frontend.signInProviders`): nothing the browser
- * can ask before sign-in lists a realm's brokers, and a hint naming a broker the
- * realm lacks ends on a Keycloak error page.
+ * Constructor: Keycloak's built-in identity providers, each a brand with its
+ * glyph. Which of them an installation shows, under which realm alias
+ * (`kc_idp_hint`), and whether as a working button or as "coming soon", is the
+ * deployment's word (`env.signInProviders`, Helm `frontend.signInProviders`):
+ * nothing the browser can ask before sign-in lists a realm's brokers, and a
+ * hint naming a broker the realm lacks ends on a Keycloak error page.
  */
 
 import React from 'react';
@@ -77,8 +77,11 @@ const BitbucketGlyph: React.FC = () => (
 );
 
 export interface SocialProvider {
-  /** The realm's broker alias, sent as `kc_idp_hint`. */
-  alias: string;
+  /**
+   * The brand's name in `SIGN_IN_PROVIDERS`, and the realm alias the hint
+   * names unless the entry gives another (`microsoft=entra`).
+   */
+  id: string;
   /** Shown on the button: a brand name, never translated. */
   label: string;
   Glyph: React.FC;
@@ -86,11 +89,11 @@ export interface SocialProvider {
 
 /** In the order the screen lists them. */
 export const SOCIAL_PROVIDERS: readonly SocialProvider[] = [
-  { alias: 'google', label: 'Google', Glyph: GoogleGlyph },
-  { alias: 'microsoft', label: 'Microsoft', Glyph: MicrosoftGlyph },
-  { alias: 'linkedin', label: 'LinkedIn', Glyph: LinkedInGlyph },
-  { alias: 'facebook', label: 'Facebook', Glyph: FacebookGlyph },
-  { alias: 'twitter', label: 'X', Glyph: XGlyph },
-  { alias: 'bitbucket', label: 'Bitbucket', Glyph: BitbucketGlyph },
-  { alias: 'apple', label: 'Apple', Glyph: AppleGlyph },
+  { id: 'google', label: 'Google', Glyph: GoogleGlyph },
+  { id: 'microsoft', label: 'Microsoft', Glyph: MicrosoftGlyph },
+  { id: 'linkedin', label: 'LinkedIn', Glyph: LinkedInGlyph },
+  { id: 'facebook', label: 'Facebook', Glyph: FacebookGlyph },
+  { id: 'twitter', label: 'X', Glyph: XGlyph },
+  { id: 'bitbucket', label: 'Bitbucket', Glyph: BitbucketGlyph },
+  { id: 'apple', label: 'Apple', Glyph: AppleGlyph },
 ];

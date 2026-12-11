@@ -57,8 +57,14 @@ js_escape() {
     ''|false|0) ;;
     *) echo "  GITLAB_SIGN_IN: \"true\"," ;;
   esac
-  # The social brokers the realm has (auth/socialProviders.tsx): a
-  # comma-separated list of aliases, `alias:soon` for one shown switched off.
+  # GitHub is offered unless said off: only false or 0 hides it, for a realm
+  # with no `github` broker.
+  case "$(printf '%s' "${STUDIO_GITHUB_SIGN_IN:-}" | tr 'A-Z' 'a-z')" in
+    false|0) echo "  GITHUB_SIGN_IN: \"false\"," ;;
+  esac
+  # The social brokers the realm has (src-app/app/auth/socialProviders.tsx):
+  # comma-separated `provider` or `provider=alias`, `:soon` for one shown
+  # switched off, e.g. "google,microsoft=entra,apple:soon".
   [ -n "${STUDIO_SIGN_IN_PROVIDERS:-}" ] && echo "  SIGN_IN_PROVIDERS: \"$(js_escape "$STUDIO_SIGN_IN_PROVIDERS")\","
   echo "};"
 } > "$HTML_DIR/env.js"

@@ -2,16 +2,19 @@
  * Sign-in screen — the prototype's front door, carried over (ADR-0069).
  *
  * One centred column on a dark field: the mark, the headline, and a panel
- * with e-mail and password on the left and GitHub on the right. The password
- * goes from here to the IdP's token endpoint (`login({ type: 'password' })`);
- * whatever that grant cannot finish continues on the IdP's own page with the
- * e-mail filled in. GitHub goes through Keycloak with `kc_idp_hint`, so no
+ * with e-mail and password on the left and the federated providers on the
+ * right. The password goes from here to the IdP's token endpoint
+ * (`login({ type: 'password' })`); whatever that grant cannot finish continues
+ * on the IdP's own page with the e-mail filled in. GitHub goes through Keycloak with `kc_idp_hint`, so no
  * Keycloak page is drawn on the way. Constructor (the IdP behind Constructor
  * Research, keycloak/CONSTRUCTOR_SSO.md) goes the same way beside it, but only
  * where the deployment says its realm brokers it (`env.constructorSignIn`):
  * a hint naming a broker the realm does not have ends on a Keycloak error page.
  * GitLab (gitlab.com or a self-hosted one, keycloak/GITLAB_SSO.md) follows the
- * same rule (`env.gitlabSignIn`).
+ * same rule (`env.gitlabSignIn`), and so do the social brokers
+ * (`env.signInProviders`, auth/socialProviders.tsx: Google, Microsoft, …, each
+ * under the realm alias the deployment names). GitHub is offered unless the
+ * deployment says the realm has no `github` broker (`env.githubSignIn`).
  *
  * Lives in the light DOM with its own stylesheet: the art is literal colours
  * for the dark field in both themes (see LoginScreen.css).
@@ -68,6 +71,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
   const t = useShellText();
   const constructorOffered = env.constructorSignIn;
   const gitlabOffered = env.gitlabSignIn;
+  const githubOffered = env.githubSignIn;
   const offered = env.signInProviders;
   const [error, setError] = useState<string | undefined>(
     initialError ?? (sessionExpired ? t('login_session_expired') : undefined)
@@ -135,7 +139,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
     }
   };
 
-  const githubButton = (
+  const githubButton = githubOffered ? (
     <button
       type="button"
       className="auth-provider"
@@ -146,7 +150,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
       <GitHubGlyph />
       GitHub
     </button>
-  );
+  ) : null;
 
   const constructorButton = constructorOffered ? (
     <button
@@ -161,28 +165,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
     </button>
   ) : null;
 
-  // The social brokers the deployment names, in SOCIAL_PROVIDERS' order; one
+  // The social brokers the deployment names, in SOCIAL_PROVIDERS' order, each
+  // under its realm alias (`microsoft=entra` sends `kc_idp_hint=entra`). One
   // marked `soon` is shown switched off (e.g. Apple before the installation
-  // has an Apple Developer membership).
-  const socialButtons = SOCIAL_PROVIDERS.filter(({ alias }) => offered.has(alias)).map(
-    ({ alias, label, Glyph }) => {
-      const soon = offered.get(alias) === 'soon';
-      return (
-        <button
-          key={alias}
-          type="button"
-          className="auth-provider"
-          title={t(soon ? 'login_soon_title' : 'login_social_title', { provider: label })}
-          disabled={busy || soon}
-          onClick={() => void run({ type: 'oauth', payload: { idpHint: alias } })}
-        >
-          <Glyph />
-          {label}
-          {soon && <span className="auth-soon">{t('login_soon')}</span>}
-        </button>
-      );
-    },
-  );
+  // has an Apple Developer membership); a provider the table lacks is ignored.
+  const socialOffered = SOCIAL_PROVIDERS.flatMap((provider) => {
+    const entry = offered.get(provider.id);
+    return entry ? [{ ...provider, ...entry }] : [];
+  });
+  const socialButtons = socialOffered.map(({ id, alias, soon, label, Glyph }) => (
+    <button
+      key={id}
+      type="button"
+      className="auth-provider"
+      title={t(soon ? 'login_soon_title' : 'login_social_title', { provider: label })}
+      disabled={busy || soon}
+      onClick={() => void run({ type: 'oauth', payload: { idpHint: alias } })}
+    >
+      <Glyph />
+      {label}
+      {soon && <span className="auth-soon">{t('login_soon')}</span>}
+    </button>
+  ));
 
   const gitlabButton = gitlabOffered ? (
     <button
@@ -196,6 +200,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
       {t('login_gitlab')}
     </button>
   ) : null;
+
+  // The provider whose first sign-in opens the account, named on the
+  // "Create account" tab: the first one the screen offers that works.
+  const firstProvider = githubOffered
+    ? 'GitHub'
+    : (socialOffered.find(({ soon }) => !soon)?.label ??
+      (gitlabOffered ? t('login_gitlab') : constructorOffered ? t('login_constructor') : undefined));
+  const anyFederated = firstProvider !== undefined || socialOffered.length > 0;
 
   // The accent sits wherever the language puts it in the first line.
   const [headlineBefore, headlineAfter = ''] = t('login_headline_line1', {
@@ -216,7 +228,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
           {t('login_headline_line2')}
         </h1>
 
-        <div className="auth-panel">
+        <div className={anyFederated ? 'auth-panel' : 'auth-panel auth-panel-solo'}>
           <div className="auth-local">
             <div className="auth-tabs" role="tablist">
               <button
@@ -297,12 +309,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
                 </button>
               </form>
             ) : (
-              // Studio accounts are not opened from a form: the first GitHub
+              // Studio accounts are not opened from a form: the first federated
               // sign-in creates the identity, and an organization owner then
               // lets it in. Saying so beats a form that ends in a refusal.
               <div className="auth-form">
                 <p className="auth-copy">
-                  {t('login_create_copy')}
+                  {firstProvider
+                    ? t('login_create_copy', { provider: firstProvider })
+                    : t('login_create_copy_any')}
                 </p>
                 {githubButton}
                 {socialButtons}
@@ -334,13 +348,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
             )}
           </div>
 
-          <div className="auth-federated">
-            <p className="auth-kicker">{t('login_or_continue')}</p>
-            {githubButton}
-            {socialButtons}
-            {gitlabButton}
-            {constructorButton}
-          </div>
+          {anyFederated && (
+            <div className="auth-federated">
+              <p className="auth-kicker">{t('login_or_continue')}</p>
+              {githubButton}
+              {socialButtons}
+              {gitlabButton}
+              {constructorButton}
+            </div>
+          )}
         </div>
       </div>
     </div>
