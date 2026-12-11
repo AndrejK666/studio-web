@@ -204,6 +204,7 @@ export {
   screenText,
   type ScreenText,
 } from './i18n/screenText';
+export { useScreenLanguage } from './i18n/screenLanguage';
 export { errorMessage } from './errors/message';
 export { typeAbsence, type TypeAbsence } from './errors/typeAbsent';
 export { kitAbsent, KIT_NOT_INSTALLED, type KitAbsence } from './errors/kitAbsent';

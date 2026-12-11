@@ -17,9 +17,11 @@ import { KitSlot } from '@/app/layout/KitSlot';
 import { SHELL_SLOTS } from './slots';
 import { MfeContentSlots } from './MfeContentSlots';
 import type { MfeBootstrapStatus } from '@/app/slices/mfeBootstrapSlice';
+import { useShellText } from '@/app/i18n/shellTranslations';
 
 export function MfeScreenContainer() {
   const app = useFrontX();
+  const t = useShellText();
   const bootstrappedRef = useRef(false);
   const screens = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<MfeBootstrapStatus>('pending');
@@ -49,7 +51,7 @@ export function MfeScreenContainer() {
       <MfeContentSlots screens={screens} />
       {status === 'failed' ? (
         <div className="p-6 text-label text-muted-foreground" role="alert" data-mfe-bootstrap-failed>
-          Screens could not be loaded. Check the console for the manifest error.
+          {t('mfe_bootstrap_failed')}
         </div>
       ) : status === 'ready' && app.mfeRegistry ? (
         <>

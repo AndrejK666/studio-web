@@ -16,6 +16,7 @@ import {
   type OpenPullRequest,
   STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
   StudioMfeLifecycle,
+  useScreenLanguage,
 } from '@constructor-studio/mfe-shared';
 import kitTheme from '@gears-frontx/ui-kit/theme.css?inline';
 import { ActivityApiService } from './api/ActivityApiService';
@@ -49,6 +50,7 @@ function KindIcon({ kind }: { kind: ActivityEvent['kind'] }) {
 export function RecentActivity({ projectId }: { projectId: string }) {
   const bridge = useMfeBridge();
   const { t, loading } = useActivityTranslations();
+  const language = useScreenLanguage();
   const feed = useApiQuery(apiRegistry.getService(ActivityApiService).activity({ projectId }), { staleTime: 60_000 });
   if (loading || feed.isLoading) return <Skeleton />;
   if (feed.isError || !feed.data?.items?.length) return null;
@@ -61,7 +63,7 @@ export function RecentActivity({ projectId }: { projectId: string }) {
       <CardContent className={styles.body}>
         <ul className={styles.list}>
           {feed.data.items.slice(0, RECENT_COUNT).map((item) => {
-            const ago = agoText(item.recorded);
+            const ago = agoText(item.recorded, undefined, language);
             return (
               <li key={item.id} className={styles.item} data-activity-item={item.id}>
                 <KindIcon kind={item.kind} />

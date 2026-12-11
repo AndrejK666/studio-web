@@ -19,6 +19,7 @@ import { placementOf, type StudioScreenExtension } from '@/app/mfe/screenLevels'
 import { EditorActions, useEditorShown } from '@/app/mfe/EditorActions';
 import { cn } from '@/app/lib/utils';
 import { useShellText } from '@/app/i18n/shellTranslations';
+import { useScreenLabel } from '@/app/i18n/screenLabel';
 import { ProjectStatusSlot } from '../KitSlot';
 import { LevelTabActions } from '../LevelTabs';
 import { useScreenLevel } from '../useScreenLevel';
@@ -173,6 +174,7 @@ export interface ScreenBarProps {
 /** The bar over the screen in the sidebar layout. */
 export const ScreenBar: React.FC<ScreenBarProps> = ({ narrow, drawerOpen, onOpenDrawer, withScreen }) => {
   const t = useShellText();
+  const screenLabel = useScreenLabel();
   const level = useScreenLevel();
   const model = useLevelTabs(level);
   const search = useSearchEntry();
@@ -193,7 +195,7 @@ export const ScreenBar: React.FC<ScreenBarProps> = ({ narrow, drawerOpen, onOpen
             level === 'workspace' || level === 'project' ? context?.workspace?.name : undefined,
             level === 'project' ? context?.project?.name : undefined,
           ].filter((name): name is string => !!name);
-  const name = product ? mounted?.presentation?.label : (model.active?.presentation?.label ?? '');
+  const name = screenLabel(product ? mounted?.presentation?.label : model.active?.presentation?.label);
 
   return (
     <div className={cn(styles.screenBar, editor && styles.screenBarSlim)} data-screen-bar data-slim={editor || undefined}>

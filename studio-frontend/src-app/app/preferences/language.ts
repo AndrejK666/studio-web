@@ -1,8 +1,8 @@
 /**
  * The person's language: one of their preferences (`app.language` in
  * `/me/ui-preferences`), applied when they sign in, on any device, and chosen
- * in the user menu beside the theme. Only the languages whose dictionaries are
- * kept complete are offered (the locale parity check keeps en and ru whole).
+ * in the user menu beside the theme. The locale parity check keeps every
+ * offered language's dictionaries whole.
  */
 
 import { useCallback, useEffect } from 'react';
@@ -11,11 +11,23 @@ import { usePreference } from './uiPreferences';
 
 export const LANGUAGE_PREFERENCE = 'app.language';
 
-/** The languages offered, each in its own words. */
+/**
+ * The languages offered, each in its own words and in English (`english`, so
+ * someone who landed in a language they cannot read still finds their own),
+ * with its text direction. To add one: its `<code>.json` beside every
+ * `en.json` (a missing key shows the English one), then a line here. English
+ * is the base every dictionary has.
+ */
 export const LANGUAGE_CHOICES = [
-  { value: 'en', label: 'English' },
-  { value: 'ru', label: 'Русский' },
+  { value: 'en', label: 'English', english: 'English', dir: 'ltr' },
+  { value: 'ru', label: 'Русский', english: 'Russian', dir: 'ltr' },
+  { value: 'ar', label: 'العربية', english: 'Arabic', dir: 'rtl' },
 ] as const;
+
+/** The offered entry for a choice. */
+export function languageEntry(choice: string) {
+  return LANGUAGE_CHOICES.find((entry) => entry.value === choice) ?? LANGUAGE_CHOICES[0];
+}
 
 export type LanguageChoice = (typeof LANGUAGE_CHOICES)[number]['value'];
 
