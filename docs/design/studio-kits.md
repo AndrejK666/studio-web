@@ -1093,6 +1093,30 @@ Deal; the deal lead who signs off is the project's owner. The design, the
 evidence summary and the follow-ups: [`mna-kit.md`](mna-kit.md)
 (`cpt-studio-design-kits-mna`).
 
+### 3.17 Kits from their own repository
+
+Issue #1153. A kit kept outside this repository reaches Studio as a commit
+of its repository's `kit-dist` branch: `kit.json` plus the built bundles
+`mfe/<package>/`. The kit's CI writes it with `scripts/kit-pack.mjs` and
+`scripts/kit-publish.sh`, through the reusable workflow `kit-publish.yml`.
+The shelves read it as they read any source, and the pinned commit stands in
+for a digest until #1159. Three additions make that usable:
+
+- **The platform shelf** (#1156): §3.9's source on the platform root's
+  document, `shelf` = `platform`. Every organization is offered it. It
+  installs as a base kit or by an organization, and is read through the
+  platform's connection. Versions it replaces or removes are kept for
+  installations elsewhere.
+- **Editions** (#1157): a shelf kit's `editions` are held against the
+  deployment's (ADR-0079 §5). A kit that names none runs everywhere.
+  Otherwise it is refused (`KIT_NOT_IN_EDITION`), not listed and not loaded.
+- **The kit API** (#1155): `kit_api` in `kit.json`, against the backend's
+  `KIT_API`. `scripts/kit-sdk-pack.mjs` writes the SDK a kit builds against:
+  `mfe-shared`, the build plugin, and `kit-sdk.json` with the shared modules'
+  versions.
+
+The guide is `docs/kits-in-their-own-repository.md`.
+
 ## 4. Additional context
 
 [`docs/kit-registry-prototype.md`](../kit-registry-prototype.md) is the

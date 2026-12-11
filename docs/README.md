@@ -59,6 +59,7 @@ repository.
 - [roadmap-alignment.md](roadmap-alignment.md) — the Q3 roadmap against what the prototype has de-risked.
 - [gear-intelligence-sync.md](gear-intelligence-sync.md) — importing delivery evidence for the gear catalogue.
 - [kit-registry-prototype.md](kit-registry-prototype.md) — the kit registry's prototype slice.
+- [kits-in-their-own-repository.md](kits-in-their-own-repository.md) — a kit kept in its own repository: the SDK, build, pack and publish to `kit-dist`, the organization and platform shelves, editions (#1153).
 - [rendered-markdown-diff.md](rendered-markdown-diff.md) — two versions of a document rendered side by side: where it opens from, how it compares, how other extensions call it.
 - [project-and-product.md](project-and-product.md) — a proposal: a project, the product it makes, the links between them, and the documents checked against the product.
 - [project-domain-model.md](project-domain-model.md) — a proposal: the project domain model (what a project's documents say; not the Studio domain model), and where the documents disagree about it.
