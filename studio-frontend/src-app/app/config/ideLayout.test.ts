@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ideUrlFor } from './ideLayout';
 
-const SESSION = '/studio-session/v1/ide/s-1/?token=abc';
+const SESSION = '/session/ide/s-1/?token=abc';
 
 describe("the IDE's address per edition", () => {
   it('asks for the Glasshouse layout on that edition, the token kept', () => {
     expect(ideUrlFor(SESSION, 'glasshouse')).toBe(
-      '/studio-session/v1/ide/s-1/?token=abc&studioLayout=glasshouse'
+      '/session/ide/s-1/?token=abc&studioLayout=glasshouse'
     );
     expect(ideUrlFor(SESSION, ' GlassHouse ')).toContain('studioLayout=glasshouse');
   });
@@ -18,17 +18,17 @@ describe("the IDE's address per edition", () => {
   });
 
   it('keeps every other parameter and the fragment, on an absolute address too', () => {
-    const url = 'https://studio.example/studio-session/v1/ide/s-1/?token=a%2Bb&x=1#/workspace';
+    const url = 'https://studio.example/session/ide/s-1/?token=a%2Bb&x=1#/workspace';
     const out = ideUrlFor(url, 'glasshouse');
     expect(out).toBe(
-      'https://studio.example/studio-session/v1/ide/s-1/?token=a%2Bb&x=1&studioLayout=glasshouse#/workspace'
+      'https://studio.example/session/ide/s-1/?token=a%2Bb&x=1&studioLayout=glasshouse#/workspace'
     );
     expect(new URL(out).searchParams.get('token')).toBe('a+b');
   });
 
   it('adds the parameter to an address with no query', () => {
-    expect(ideUrlFor('/studio-session/v1/ide/s-1/', 'glasshouse')).toBe(
-      '/studio-session/v1/ide/s-1/?studioLayout=glasshouse'
+    expect(ideUrlFor('/session/ide/s-1/', 'glasshouse')).toBe(
+      '/session/ide/s-1/?studioLayout=glasshouse'
     );
   });
 
