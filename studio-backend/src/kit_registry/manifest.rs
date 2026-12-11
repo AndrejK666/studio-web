@@ -44,6 +44,16 @@ pub const ORGANIZATION_LEVELS: [&str; 3] = ["organization", "workspace", "projec
 /// The most a manifest file may weigh: a description, not a payload.
 pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 
+/// The kit API this Studio offers a kit loaded at run time (#1155): the
+/// shell's contract with a kit's bundles (the shared modules the shell
+/// provides, the shared properties and slots it passes) and the manifest
+/// sections it reads. A kit names the version it was built for
+/// (`kit_api`); one built for a newer API than this is refused, since its
+/// bundle may import what this shell does not provide. Raise it when that
+/// contract changes in a way an older kit still works with; a change an
+/// older kit would break on needs a new major of the shell's packages.
+pub const KIT_API: u32 = 1;
+
 /// What a `kit.json` says, as written. Also what an organization's shelf
 /// keeps of a kit: the manifest at the pinned commit, so describing the kit
 /// later reads nothing.
@@ -70,6 +80,9 @@ pub struct KitManifest {
     /// ([`KitManifest::editions`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub editions: Vec<String>,
+    /// The kit API it was built for ([`KIT_API`]); absent reads as 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kit_api: Option<u32>,
     /// Says the kit is a project type. Only a cache: a kit is a project type
     /// when its `model` derives a type of its own from the core Project type
     /// (ADR-0073, [`KitManifest::project_subtype`]), and a manifest that says
@@ -983,6 +996,14 @@ fn check(m: &KitManifest, shelf: Shelf) -> Result<(), String> {
     {
         return Err(format!(
             "{KIT_JSON}: manifest_version {v} is not one this Studio reads (1)"
+        ));
+    }
+    if let Some(api) = m.kit_api
+        && (api == 0 || api > KIT_API)
+    {
+        return Err(format!(
+            "{KIT_JSON}: kit_api {api} is not one this Studio offers (1..={KIT_API}): the kit \
+             was built for a newer Studio"
         ));
     }
     let slug = normalize_slug(&m.slug).map_err(|e| format!("{KIT_JSON}: {e}"))?;

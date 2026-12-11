@@ -246,6 +246,7 @@ pub fn from_vendor(section: Option<&Value>) -> Result<Composition> {
 }
 
 static CHOSEN: OnceLock<Composition> = OnceLock::new();
+static CHOSEN_EDITION: OnceLock<String> = OnceLock::new();
 
 /// Fix the composition for this process from its configuration, before any
 /// gear starts. A second call keeps the first answer.
@@ -260,6 +261,7 @@ pub fn configure(config: &toolkit::bootstrap::AppConfig) -> Result<()> {
         tracing::info!(edition, off = ?off, "kits: switched off by vendor.{VENDOR}.kits");
     }
     let _ = CHOSEN.set(composition);
+    let _ = CHOSEN_EDITION.set(edition);
     Ok(())
 }
 
@@ -288,6 +290,51 @@ fn current_kit_on(slug: &str) -> bool {
         return on;
     }
     CHOSEN.get().is_none_or(|c| c.kit_on(slug))
+}
+
+#[cfg(test)]
+thread_local! {
+    static EDITION_OVERRIDE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Puts the process's edition back on this thread when dropped.
+#[cfg(test)]
+pub struct EditionReset;
+
+#[cfg(test)]
+impl Drop for EditionReset {
+    fn drop(&mut self) {
+        EDITION_OVERRIDE.with(|o| *o.borrow_mut() = None);
+    }
+}
+
+/// Use `edition` in place of the process's on this thread until the answer
+/// is dropped: across the awaits of a current-thread test runtime too.
+#[cfg(test)]
+pub fn edition_for_test(edition: &str) -> EditionReset {
+    EDITION_OVERRIDE.with(|o| *o.borrow_mut() = Some(edition.to_owned()));
+    EditionReset
+}
+
+/// The edition this deployment runs: `studio` until [`configure`] names
+/// another.
+pub fn edition() -> String {
+    #[cfg(test)]
+    if let Some(e) = EDITION_OVERRIDE.with(|o| o.borrow().clone()) {
+        return e;
+    }
+    CHOSEN_EDITION
+        .get()
+        .cloned()
+        .unwrap_or_else(|| EDITION_STUDIO.to_owned())
+}
+
+/// Whether a kit loaded at run time (a shelf kit) that declares `editions`
+/// belongs in this deployment: one that declares none runs in every edition,
+/// so an organization's kit written before editions is offered as before.
+/// A built-in kit is governed by [`kit_on`] instead.
+pub fn edition_admits(editions: &[String]) -> bool {
+    editions.is_empty() || editions.contains(&edition())
 }
 
 /// Whether kit `slug` runs in this deployment.

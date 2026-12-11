@@ -34,7 +34,7 @@ use super::installed::{KitInstaller, LEVEL_PROJECT, PLATFORM_TENANT, Refusal};
 use super::manifest::{
     INBOX_KIND_ENDPOINT, INBOX_KIND_STUDIO, ManifestInboxSource, builtin_manifest,
 };
-use super::service::{SHELF_BUILTIN, SHELF_ORGANIZATION};
+use super::service::{SHELF_BUILTIN, is_shelf_kit};
 
 /// One source, with the kit it comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,7 +70,7 @@ impl KitInstaller {
             };
             let manifest = match descriptor.shelf.as_str() {
                 SHELF_BUILTIN => builtin_manifest(&kit.kit_slug),
-                SHELF_ORGANIZATION => {
+                shelf if is_shelf_kit(shelf) => {
                     self.pinned_manifest(org, &kit.kit_slug, &kit.version)
                         .await?
                 }

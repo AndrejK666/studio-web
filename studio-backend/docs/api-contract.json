@@ -392,6 +392,21 @@
     },
     {
       "method": "DELETE",
+      "path": "/studio-kits/v1/platform-shelf/{kit_slug}",
+      "operation_id": "studio_kits.delete_platform_shelf_kit",
+      "tag": "StudioKits",
+      "summary": "Take a kit off the platform's shelf",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/studio-kits/v1/project-kits/{kit_slug}",
       "operation_id": "studio_kits.delete_project_kit",
       "tag": "StudioKits",
@@ -3545,6 +3560,21 @@
       "errors": [
         "401",
         "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/platform-shelf",
+      "operation_id": "studio_kits.list_platform_shelf",
+      "tag": "StudioKits",
+      "summary": "The kits the platform added from repositories for every organization",
+      "authenticated": true,
+      "responses": [
+        "ShelfListDto"
+      ],
+      "errors": [
+        "401",
         "500"
       ]
     },
@@ -7576,6 +7606,60 @@
       "operation_id": "studio_kits.sync_organization_shelf_kit",
       "tag": "StudioKits",
       "summary": "Read a shelf kit again at its ref and re-pin it",
+      "authenticated": true,
+      "responses": [
+        "KitDetailDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-kits/v1/platform-shelf",
+      "operation_id": "studio_kits.create_platform_shelf_kit",
+      "tag": "StudioKits",
+      "summary": "Add a kit from a repository to the platform's shelf",
+      "authenticated": true,
+      "request": "ShelfSourceDto",
+      "responses": [
+        "KitDetailDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-kits/v1/platform-shelf/preview",
+      "operation_id": "studio_kits.probe_platform_shelf_kit",
+      "tag": "StudioKits",
+      "summary": "Read a kit for the platform's shelf without adding it",
+      "authenticated": true,
+      "request": "ShelfSourceDto",
+      "responses": [
+        "KitDetailDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-kits/v1/platform-shelf/{kit_slug}/refresh",
+      "operation_id": "studio_kits.sync_platform_shelf_kit",
+      "tag": "StudioKits",
+      "summary": "Read a platform shelf kit again at its ref and re-pin it",
       "authenticated": true,
       "responses": [
         "KitDetailDto"

@@ -49,7 +49,7 @@ pub struct KitDescriptor {
     #[serde(default = "default_manifest_path")]
     pub manifest_path: String,
     /// The library shelf the kit is on (ADR-0068 §4): [`SHELF_BUILTIN`],
-    /// [`SHELF_OFFICIAL`] or [`SHELF_ORGANIZATION`]. A deployment's
+    /// [`SHELF_OFFICIAL`], [`SHELF_ORGANIZATION`] or [`SHELF_PLATFORM`]. A deployment's
     /// `STUDIO_KIT_CATALOGUE` names official kits only, so it defaults to that.
     #[serde(default = "default_shelf")]
     pub shelf: String,
@@ -142,6 +142,17 @@ pub fn is_opt_in_builtin(slug: &str) -> bool {
 pub const SHELF_OFFICIAL: &str = "official";
 /// A kit an organization publishes for itself (ADR-0068 phase 7).
 pub const SHELF_ORGANIZATION: &str = "organization";
+/// A kit a platform administrator adds from a repository for every
+/// organization (#1156): kept on the platform root's document, offered in
+/// every organization's library, installed as a base kit or by an
+/// organization.
+pub const SHELF_PLATFORM: &str = "platform";
+
+/// Whether a kit of `shelf` was read from a repository and is kept, manifest
+/// and all, on a shelf document: an organization's own or the platform's.
+pub fn is_shelf_kit(shelf: &str) -> bool {
+    shelf == SHELF_ORGANIZATION || shelf == SHELF_PLATFORM
+}
 
 fn default_shelf() -> String {
     SHELF_OFFICIAL.to_owned()
