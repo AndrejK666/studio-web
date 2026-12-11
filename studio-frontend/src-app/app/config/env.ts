@@ -21,6 +21,48 @@ export interface StudioRuntimeEnv {
   CONSTRUCTOR_SIGN_IN?: string;
   /** `"true"` where the realm brokers GitLab (alias `gitlab`), for the same reason. */
   GITLAB_SIGN_IN?: string;
+  /**
+   * The social brokers the sign-in screen offers, comma-separated realm
+   * aliases (`google,microsoft,linkedin`); `alias:soon` shows one switched off
+   * as coming soon. Unknown aliases are ignored (auth/socialProviders.tsx).
+   */
+  SIGN_IN_PROVIDERS?: string;
+  /**
+   * The installation's edition, as the backend's `STUDIO_EDITION`
+   * (`studio`, `glasshouse`): it names the product in the top bar, the
+   * sign-in screen and the browser tab.
+   */
+  EDITION?: string;
+  /**
+   * `"true"` where the backend opens an IDE only in Construct Browser
+   * (`STUDIO_IDE_REQUIRES_CONSTRUCT`, `studio_session/device.rs`): the portal
+   * then offers no Open IDE in another browser instead of failing on the click.
+   */
+  IDE_REQUIRES_CONSTRUCT?: string;
+  /** `"true"` shows FrontX's developer panel in a production build (`STUDIO_DEV_OVERLAY`). */
+  DEV_OVERLAY?: string;
+  /**
+   * The browser the installation opens an IDE in, by name
+   * (`STUDIO_REQUIRED_BROWSER_NAME`, set by the edition's values): the IDE tab
+   * names it to a browser that is not it. Unset: a neutral wording.
+   */
+  REQUIRED_BROWSER_NAME?: string;
+  /**
+   * Where that browser is downloaded from (`STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL`,
+   * or the deprecated `STUDIO_CONSTRUCT_DOWNLOAD_URL`). Unset: no download button.
+   */
+  REQUIRED_BROWSER_DOWNLOAD_URL?: string;
+}
+
+/** The product's name per edition; an edition with none is Constructor Studio. */
+const PRODUCT_NAMES: Readonly<Record<string, string>> = {
+  studio: 'Constructor Studio',
+  glasshouse: 'Glasshouse',
+};
+
+/** The product's name for `edition`. */
+export function productNameOf(edition: string | undefined): string {
+  return PRODUCT_NAMES[(edition ?? '').trim().toLowerCase()] ?? PRODUCT_NAMES.studio;
 }
 
 declare global {
@@ -50,10 +92,56 @@ export const env = {
       (import.meta.env.VITE_CONSTRUCTOR_SIGN_IN as string | undefined);
     return raw?.trim().toLowerCase() === 'true';
   },
+  /** The installation's edition (`studio` unless said). */
+  get edition(): string {
+    return runtime().EDITION || (import.meta.env.VITE_EDITION as string | undefined) || 'studio';
+  },
+  /** The product's name: "Constructor Studio", or "Glasshouse" on that edition. */
+  get productName(): string {
+    return productNameOf(this.edition);
+  },
+  /** Whether a production build shows FrontX's developer panel. Off unless said. */
+  get devOverlay(): boolean {
+    return (runtime().DEV_OVERLAY ?? '').trim().toLowerCase() === 'true';
+  },
+  /** The name of the browser the installation opens an IDE in; `undefined` unless the installation says. */
+  get requiredBrowserName(): string | undefined {
+    const raw =
+      runtime().REQUIRED_BROWSER_NAME ||
+      (import.meta.env.VITE_REQUIRED_BROWSER_NAME as string | undefined);
+    return raw?.trim() || undefined;
+  },
+  /** Where that browser is downloaded from; `undefined` unless the installation says. */
+  get requiredBrowserDownloadUrl(): string | undefined {
+    const raw =
+      runtime().REQUIRED_BROWSER_DOWNLOAD_URL ||
+      (import.meta.env.VITE_REQUIRED_BROWSER_DOWNLOAD_URL as string | undefined);
+    return raw?.trim() || undefined;
+  },
+  /** Whether the backend opens an IDE only in Construct Browser. Off unless said. */
+  get ideRequiresConstruct(): boolean {
+    const raw =
+      runtime().IDE_REQUIRES_CONSTRUCT ??
+      (import.meta.env.VITE_IDE_REQUIRES_CONSTRUCT as string | undefined);
+    return raw?.trim().toLowerCase() === 'true';
+  },
   /** Whether the sign-in screen offers GitLab. Off unless said, never guessed. */
   get gitlabSignIn(): boolean {
     const raw =
       runtime().GITLAB_SIGN_IN ?? (import.meta.env.VITE_GITLAB_SIGN_IN as string | undefined);
     return raw?.trim().toLowerCase() === 'true';
+  },
+  /** The social brokers to offer: alias → `on`, or `soon` (shown, switched off). None unless said. */
+  get signInProviders(): Map<string, 'on' | 'soon'> {
+    const raw =
+      runtime().SIGN_IN_PROVIDERS ??
+      (import.meta.env.VITE_SIGN_IN_PROVIDERS as string | undefined) ??
+      '';
+    const offered = new Map<string, 'on' | 'soon'>();
+    for (const item of raw.split(',')) {
+      const [alias, state] = item.trim().toLowerCase().split(':');
+      if (alias) offered.set(alias, state === 'soon' ? 'soon' : 'on');
+    }
+    return offered;
   },
 };
