@@ -79,6 +79,7 @@ jobs:
           sparse-checkout: |
             scripts/kit-pack.mjs
             scripts/kit-publish.sh
+            studio-frontend/src-app/app/mfe/kitSharedModules.json
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v4
         with:

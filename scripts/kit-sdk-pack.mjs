@@ -33,22 +33,11 @@ const frontend = join(root, 'studio-frontend');
 const sharedPackage = join(frontend, 'src-app', 'mfe_packages', 'shared');
 
 /** The modules the shell provides a kit's bundle at run time: the list every
- *  portal MFE and the hello-kit example externalize. */
-export const SHARED_MODULES = [
-  'react',
-  'react-dom',
-  '@gears-frontx/react',
-  '@gears-frontx/framework',
-  '@gears-frontx/state',
-  '@gears-frontx/mfes',
-  '@gears-frontx/routing',
-  '@gears-frontx/gts-plugin',
-  '@gears-frontx/api',
-  '@gears-frontx/i18n',
-  '@tanstack/react-query',
-  '@reduxjs/toolkit',
-  'react-redux',
-];
+ *  portal MFE and the hello-kit example externalize. One list, which the
+ *  shell's load-time check (`runtimeKits.ts`) and `kit-pack.mjs` read too. */
+export const SHARED_MODULES = JSON.parse(
+  readFileSync(join(frontend, 'src-app', 'app', 'mfe', 'kitSharedModules.json'), 'utf8'),
+);
 
 /** The portal itself, as a package: what carries the build plugin. */
 const TEMPLATE_SHELL = '@gears-frontx/frontx-template-shell';

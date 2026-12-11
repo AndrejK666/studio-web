@@ -718,7 +718,14 @@ through the same `registerMfePackage`: GTS validation, levels, placement,
 order and the `kit` gate apply alike. A runtime package may not own a domain,
 carry a frame entry, reuse an extension id, a route or a GTS package
 (`vendor.package`) a built-in screen has, or redefine a schema the type system
-already knows (its own unchanged schemas survive an upgrade); its extensions' `presentation.kit` is always its own slug. A
+already knows (its own unchanged schemas survive an upgrade); its extensions' `presentation.kit` is always its own slug.
+Nor may it be built against another major (for 0.x, another minor) of a
+module the shell shares with it (`kitSharedModules.json`: React, the
+`@gears-frontx/*` runtime, react-query, redux; #1155): `scripts/kit-pack.mjs`
+records `kit_shared: {module: version}` in the packed `kit.json` and at the
+top of each bundle's `mfe-manifest.json`, which reaches the shell as the
+package's `config`; the shell holds it against the versions it was built with
+(`mfe/kitShared.ts`). A package that records nothing is not checked. A
 package refused, not readable, or whose screen does not mount is a tile above
 the screen that the person can dismiss; the rest of the shell goes on.
 
