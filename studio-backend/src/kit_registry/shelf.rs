@@ -511,6 +511,18 @@ impl KitInstaller {
         self.add_on(ctx, PLATFORM_TENANT, input).await
     }
 
+    /// [`Self::add_platform_shelf_kit`] as the gear itself, for the sources
+    /// the deployment names (`STUDIO_KIT_PLATFORM_SOURCES`,
+    /// [`super::platform_sources`]). No person is checked: nothing a request
+    /// reaches calls this.
+    pub(super) async fn add_platform_shelf_kit_as_gear(
+        &self,
+        input: SourceInput,
+    ) -> Result<ShelfKit, Refusal> {
+        let ctx = service_context(PLATFORM_TENANT)?;
+        self.add_on(&ctx, PLATFORM_TENANT, input).await
+    }
+
     /// Re-pin a platform shelf kit at its ref. Installations keep the
     /// version they installed.
     pub async fn refresh_platform_shelf_kit(

@@ -1113,7 +1113,9 @@ for a digest until #1159. Three additions make that usable:
   document, `shelf` = `platform`. Every organization is offered it. It
   installs as a base kit or by an organization, and is read through the
   platform's connection. Versions it replaces or removes are kept for
-  installations elsewhere.
+  installations elsewhere. A deployment may name its sources in
+  `STUDIO_KIT_PLATFORM_SOURCES`; the gear adds the missing ones at start, as
+  itself, and installs those marked `base` as base kits.
 - **Editions** (#1157): a shelf kit's `editions` are held against the
   deployment's (ADR-0079 §5). A kit that names none runs everywhere.
   Otherwise it is refused (`KIT_NOT_IN_EDITION`), not listed and not loaded.

@@ -295,6 +295,12 @@ backend:
   # `slug`, `name`, `repository_url`, `default_version`. Empty is
   # Constructor's own kits; a value that does not read stops the backend.
   kitCatalogue: ""
+  # The platform shelf's kits a fresh installation comes up with
+  # (kit_registry/README.md, #1156): a JSON array of `{connection_id,
+  # repository, path?, ref?, slug?, base?}`, added at start through a
+  # connection the platform root holds. Empty adds none; a value that does not
+  # read stops the backend.
+  kitPlatformSources: ""
   # A model gateway (provider llm-gateway, src/llm_proxy/README.md): the
   # hosts a gateway connection may point at, comma separated. Empty offers
   # none.

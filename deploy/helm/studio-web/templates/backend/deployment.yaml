@@ -315,6 +315,12 @@ spec:
             - name: STUDIO_KIT_CATALOGUE
               value: {{ . | quote }}
             {{- end }}
+            # The platform shelf's kits added at start (kit_registry); unset
+            # adds none.
+            {{- with .Values.backend.kitPlatformSources }}
+            - name: STUDIO_KIT_PLATFORM_SOURCES
+              value: {{ . | quote }}
+            {{- end }}
             {{- if and .Values.backend.sessions.enabled .Values.backend.sessions.sharedWorkspaces.enabled }}
             # Where ingest looks FIRST: the checkout the IDE shares. It reads
             # `{root}/{workspace_id}/{repo_dir}`, which is this mount plus the
