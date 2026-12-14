@@ -460,7 +460,17 @@ async fn forward(
     };
     let token = match found.token_ref.as_deref() {
         None => None,
-        Some(reference) => match proxy.token(&ctx, reference).await {
+        // The organization's connection token, read in that organization:
+        // reading the project's sources above already showed the caller
+        // reaches it.
+        Some(reference) => match proxy
+            .token(
+                &crate::org_scope::in_org_of(proxy.account_management.as_ref(), &ctx, workspace_id)
+                    .await,
+                reference,
+            )
+            .await
+        {
             Ok(token) => Some(token),
             Err(error) => {
                 tracing::warn!(%workspace_id, source, %error, "studio-git: source token unavailable");

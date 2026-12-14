@@ -42,7 +42,11 @@ use time::OffsetDateTime;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::port::{Completion, CompletionError, CompletionRequest, ModelInfo, ModelProviders};
+use super::gateway::Route;
+use super::port::{
+    Completion, CompletionError, CompletionRequest, KeyOption, ModelInfo, ModelProviders,
+    not_offered,
+};
 use super::usage_tap::{Reported, Tapped, UsageScan};
 use crate::studio_session::sdk::WorkspaceAccess;
 use crate::usage::port::{Payer, Runtime, Source, TokenCounts, UsageRecord};
@@ -65,6 +69,9 @@ pub struct ProviderConfig {
     /// connector provider id an AI connection of this provider carries.
     pub name: String,
     pub base_url: String,
+    /// Temporary certificate exception for the configured Token Factory staging provider.
+    #[serde(default)]
+    pub allow_invalid_staging_certificate: bool,
     /// The credstore reference of a member's profile key, read as the caller.
     pub secret_ref: String,
     pub key_header: KeyHeader,
@@ -93,6 +100,26 @@ pub struct ProviderConfig {
     pub developer_message_settings: String,
 }
 
+const TOKEN_FACTORY_STAGING: &str = "https://23.111.239.47/v1";
+
+impl ProviderConfig {
+    pub fn staging_tls_enabled(&self) -> bool {
+        self.allow_invalid_staging_certificate
+            && self.name == "token-factory"
+            && self.base_url.trim_end_matches('/') == TOKEN_FACTORY_STAGING
+    }
+
+    fn uses_staging_tls(&self, url: &str) -> bool {
+        self.staging_tls_enabled()
+            && url.strip_prefix(TOKEN_FACTORY_STAGING).is_some_and(|rest| {
+                matches!(
+                    rest.split('?').next(),
+                    Some("/models" | "/chat/completions")
+                )
+            })
+    }
+}
+
 fn default_models_path() -> String {
     "models".into()
 }
@@ -109,10 +136,11 @@ fn default_developer_message_settings() -> String {
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 
 pub fn default_providers() -> Vec<ProviderConfig> {
-    vec![
+    let mut providers = vec![
         ProviderConfig {
             name: "anthropic".into(),
             base_url: "https://api.anthropic.com".into(),
+            allow_invalid_staging_certificate: false,
             secret_ref: "anthropic-key".into(),
             key_header: KeyHeader::XApiKey,
             models_path: "v1/models".into(),
@@ -127,6 +155,7 @@ pub fn default_providers() -> Vec<ProviderConfig> {
         ProviderConfig {
             name: "openai".into(),
             base_url: "https://api.openai.com/v1".into(),
+            allow_invalid_staging_certificate: false,
             secret_ref: "openai-key".into(),
             key_header: KeyHeader::Bearer,
             models_path: default_models_path(),
@@ -135,7 +164,42 @@ pub fn default_providers() -> Vec<ProviderConfig> {
             chat_path: default_chat_path(),
             developer_message_settings: default_developer_message_settings(),
         },
-    ]
+    ];
+    providers.extend(token_factory_from_env(|name| std::env::var(name).ok()));
+    providers
+}
+
+/// A Token Factory (LiteLLM) provider when the deployment names its address,
+/// `STUDIO_TOKEN_FACTORY_BASE_URL`; its model `STUDIO_TOKEN_FACTORY_MODEL`.
+/// A member keeps their key as the private profile entry `token-factory-key`
+/// (or an AI connection of provider `token-factory`). The staging address
+/// has no trusted certificate yet: `STUDIO_TOKEN_FACTORY_STAGING_TLS=true`
+/// accepts it there, and only there ([`ProviderConfig::staging_tls_enabled`]).
+fn token_factory_from_env(var: impl Fn(&str) -> Option<String>) -> Option<ProviderConfig> {
+    let base_url = var("STUDIO_TOKEN_FACTORY_BASE_URL")?.trim().to_owned();
+    if base_url.is_empty() {
+        return None;
+    }
+    let on = |name: &str| {
+        var(name).is_some_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+    };
+    Some(ProviderConfig {
+        name: "token-factory".into(),
+        base_url,
+        allow_invalid_staging_certificate: on("STUDIO_TOKEN_FACTORY_STAGING_TLS"),
+        secret_ref: "token-factory-key".into(),
+        key_header: KeyHeader::Bearer,
+        models_path: default_models_path(),
+        request_headers: BTreeMap::new(),
+        chat_model: var("STUDIO_TOKEN_FACTORY_MODEL").filter(|m| !m.trim().is_empty()),
+        chat_path: default_chat_path(),
+        developer_message_settings: default_developer_message_settings(),
+    })
 }
 
 /// Where a key comes from: a person's profile and connections in production
@@ -150,6 +214,55 @@ pub trait KeySource: Send + Sync {
         provider: &ProviderConfig,
         workspace: Option<Uuid>,
     ) -> anyhow::Result<Option<ProviderKey>>;
+
+    /// Every key this caller may use for `provider`, in the order
+    /// [`Self::key_for`] tries them: its answer is the first. What a person
+    /// picks another key from (issue #1130). A source that keeps one key per
+    /// provider offers just that one.
+    async fn keys_for(
+        &self,
+        ctx: &SecurityContext,
+        provider: &ProviderConfig,
+        workspace: Option<Uuid>,
+    ) -> anyhow::Result<Vec<OfferedKey>> {
+        Ok(self
+            .key_for(ctx, provider, workspace)
+            .await?
+            .map(|key| {
+                let scope = scope_of_payer(key.payer);
+                OfferedKey {
+                    id: format!("{scope}:{}", provider.name),
+                    scope: scope.to_owned(),
+                    label: provider.name.clone(),
+                    connection_id: None,
+                    key,
+                }
+            })
+            .into_iter()
+            .collect())
+    }
+}
+
+/// A key a caller may pick, and what they see of it -- never its value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OfferedKey {
+    /// What the caller names it by: the AI connection's id, or
+    /// `profile:<provider>` ([`super::port::profile_key_id`]).
+    pub id: String,
+    /// `profile` | `personal` | `workspace` | `organization` | `platform`.
+    pub scope: String,
+    pub label: String,
+    pub connection_id: Option<Uuid>,
+    pub key: ProviderKey,
+}
+
+/// The scope a key paid for by `payer` is from, in words.
+pub fn scope_of_payer(payer: Payer) -> &'static str {
+    match payer {
+        Payer::Personal => "personal",
+        Payer::Workspace => "workspace",
+        Payer::Organization => "organization",
+    }
 }
 
 /// A key a call goes out on, and whose money that is.
@@ -157,10 +270,60 @@ pub trait KeySource: Send + Sync {
 pub struct ProviderKey {
     pub value: String,
     pub payer: Payer,
+    /// Where a key read from a model gateway's connection goes instead of the
+    /// provider's own address ([`super::gateway`]); `None` for every other key.
+    pub route: Option<Route>,
+}
+
+impl ProviderKey {
+    /// A key for the provider's own address.
+    pub fn direct(value: String, payer: Payer) -> Self {
+        Self {
+            value,
+            payer,
+            route: None,
+        }
+    }
+
+    /// The base a call on this key goes to.
+    pub fn base_url<'a>(&'a self, provider: &'a ProviderConfig) -> &'a str {
+        self.route
+            .as_ref()
+            .map_or(provider.base_url.as_str(), |r| r.base_url.as_str())
+    }
+
+    /// How a call on this key carries it, when it speaks `provider`'s API.
+    pub fn key_header<'a>(&'a self, provider: &'a ProviderConfig) -> &'a KeyHeader {
+        self.route
+            .as_ref()
+            .map_or(&provider.key_header, |r| &r.key_header)
+    }
+
+    /// How a call on this key carries it on the OpenAI-compatible chat: a
+    /// bearer, as the OpenAI protocol has it, unless a gateway says otherwise.
+    pub fn chat_key_header(&self) -> &KeyHeader {
+        self.route
+            .as_ref()
+            .map_or(&KeyHeader::Bearer, |r| &r.key_header)
+    }
+
+    /// The models a call on this key may ask for; empty is any.
+    pub fn models(&self) -> &[String] {
+        self.route
+            .as_ref()
+            .map(|r| r.models.as_slice())
+            .unwrap_or_default()
+    }
+
+    /// Whether a call on this key may ask for `model`.
+    pub fn allows(&self, model: &str) -> bool {
+        self.route.as_ref().is_none_or(|r| r.allows(model))
+    }
 }
 
 pub struct Providers {
     pub client: reqwest::Client,
+    pub staging_client: Option<reqwest::Client>,
     pub list: Vec<ProviderConfig>,
     pub keys: Arc<dyn KeySource>,
     /// Whether a caller reaches the workspace a request names.
@@ -276,6 +439,26 @@ pub struct ChatChoice<'a> {
     pub key: ProviderKey,
 }
 
+/// The model a chat on `key` asks for: the provider's chat `model`, unless a
+/// gateway that does not offer it says otherwise -- then the first model it
+/// does offer.
+fn chat_model_on(key: &ProviderKey, model: &str) -> String {
+    if key.allows(model) {
+        model.to_owned()
+    } else {
+        key.models()[0].clone()
+    }
+}
+
+/// A provider a member may keep a profile key for: a private credstore
+/// secret, owned by the member, named by `secret_ref`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileKeySlot {
+    pub name: String,
+    pub secret_ref: String,
+    pub chat_model: Option<String>,
+}
+
 /// What [`Providers::client_config`] tells an IDE.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatSettings {
@@ -362,6 +545,24 @@ pub fn no_key_message(provider: &str) -> String {
     )
 }
 
+/// The most of a request body read to check its model against an allow-list:
+/// a conversation with its attachments, well past any prompt a model takes.
+const MAX_CHECKED_BODY: usize = 64 << 20;
+
+/// The `model` a JSON request body asks for, when it names one.
+pub fn requested_model(body: &[u8]) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_slice(body).ok()?;
+    Some(value.get("model")?.as_str()?.to_owned())
+}
+
+/// What a caller asking for a model outside the allow-list is told.
+pub fn model_refused(model: &str, offered: &[String]) -> String {
+    format!(
+        "The model {model:?} is not offered here; ask for one of: {}.",
+        offered.join(", ")
+    )
+}
+
 /// An OpenAI-shaped error, which every client of these routes reads.
 fn refuse(status: StatusCode, message: String) -> Response {
     (
@@ -431,6 +632,14 @@ fn stream_back(provider: &str, answer: reqwest::Response, call: Option<Call>) ->
 }
 
 impl Providers {
+    fn client_for(&self, config: &ProviderConfig, url: &str) -> &reqwest::Client {
+        if config.uses_staging_tls(url) {
+            self.staging_client.as_ref().unwrap_or(&self.client)
+        } else {
+            &self.client
+        }
+    }
+
     /// A refusal when the request names a workspace the caller does not
     /// reach. "Not yours" and "not there" are one answer (404), and no key is
     /// looked for at all.
@@ -479,18 +688,39 @@ impl Providers {
         };
 
         let (parts, body) = request.into_parts();
-        let url = upstream_url(&config.base_url, rest, parts.uri.query());
+        let posted = parts.method == axum::http::Method::POST;
+        // A key with a model allow-list (a gateway's) is held to it: the body
+        // is read first, and a call for another model never leaves.
+        let body = if parts.method == axum::http::Method::GET
+            || parts.method == axum::http::Method::HEAD
+        {
+            None
+        } else if posted && !key.models().is_empty() {
+            let Ok(bytes) = axum::body::to_bytes(body, MAX_CHECKED_BODY).await else {
+                return refuse(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "The request is too large to be checked against the models offered here."
+                        .to_owned(),
+                );
+            };
+            if let Some(model) = requested_model(&bytes).filter(|m| !key.allows(m)) {
+                return refuse(StatusCode::FORBIDDEN, model_refused(&model, key.models()));
+            }
+            Some(reqwest::Body::from(bytes))
+        } else {
+            Some(reqwest::Body::wrap_stream(body.into_data_stream()))
+        };
+        let url = upstream_url(key.base_url(config), rest, parts.uri.query());
         let method = reqwest::Method::from_bytes(parts.method.as_str().as_bytes())
             .unwrap_or(reqwest::Method::POST);
-        let mut upstream = self.client.request(method, url);
+        let mut upstream = self.client_for(config, &url).request(method, url);
         // A read (a model list, a batch's state) costs nothing to meter.
-        let call = (parts.method == axum::http::Method::POST)
-            .then(|| Call::new(ctx, workspace, provider, &key, &self.usage));
-        for (name, value) in upstream_headers(&parts.headers, &config.key_header, &key.value) {
+        let call = posted.then(|| Call::new(ctx, workspace, provider, &key, &self.usage));
+        for (name, value) in upstream_headers(&parts.headers, key.key_header(config), &key.value) {
             upstream = upstream.header(name.as_str(), value);
         }
-        if parts.method != axum::http::Method::GET && parts.method != axum::http::Method::HEAD {
-            upstream = upstream.body(reqwest::Body::wrap_stream(body.into_data_stream()));
+        if let Some(body) = body {
+            upstream = upstream.body(body);
         }
         match upstream.send().await {
             Ok(answer) => stream_back(provider, answer, call),
@@ -534,7 +764,7 @@ impl Providers {
                 Ok(Some(key)) => {
                     return Some(ChatChoice {
                         provider,
-                        model: model.to_owned(),
+                        model: chat_model_on(&key, model),
                         key,
                     });
                 }
@@ -547,6 +777,65 @@ impl Providers {
             }
         }
         None
+    }
+
+    /// Every key the chat may go out on for this caller, in the order
+    /// [`Self::chat_choice`] tries them -- providers in configuration order,
+    /// each provider's keys in [`KeySource::keys_for`]'s -- with what a
+    /// person sees of each. The first is `chat_choice`'s.
+    pub async fn chat_options(
+        &self,
+        ctx: &SecurityContext,
+        workspace: Option<Uuid>,
+    ) -> Vec<(KeyOption, ChatChoice<'_>)> {
+        let mut out = Vec::new();
+        for provider in &self.list {
+            let Some(model) = provider.chat_model.as_deref().filter(|m| !m.is_empty()) else {
+                continue;
+            };
+            match self.keys.keys_for(ctx, provider, workspace).await {
+                Ok(keys) => {
+                    for offered in keys {
+                        let model = chat_model_on(&offered.key, model);
+                        out.push((
+                            KeyOption {
+                                id: offered.id,
+                                provider: provider.name.clone(),
+                                scope: offered.scope,
+                                label: offered.label,
+                                connection_id: offered.connection_id,
+                                model: Some(model.clone()),
+                            },
+                            ChatChoice {
+                                provider,
+                                model,
+                                key: offered.key,
+                            },
+                        ));
+                    }
+                }
+                Err(error) => tracing::warn!(
+                    provider = %provider.name,
+                    %error,
+                    "studio-llm-proxy: the caller's keys could not be read; trying the next provider"
+                ),
+            }
+        }
+        out
+    }
+
+    /// The providers a member may keep a profile key for, in configuration
+    /// order: each one's name, the credstore reference its profile key is
+    /// saved under, and its chat model. Nothing secret, nothing per caller.
+    pub fn profile_key_slots(&self) -> Vec<ProfileKeySlot> {
+        self.list
+            .iter()
+            .map(|p| ProfileKeySlot {
+                name: p.name.clone(),
+                secret_ref: p.secret_ref.clone(),
+                chat_model: p.chat_model.clone().filter(|m| !m.trim().is_empty()),
+            })
+            .collect()
     }
 
     /// What the IDE configures its chat with, for this caller.
@@ -630,9 +919,15 @@ impl Providers {
         let provider = choice.provider.name.as_str();
         let mut call = Call::new(ctx, workspace, provider, &choice.key, &self.usage);
         call.model = Some(choice.model.clone());
-        let url = upstream_url(&choice.provider.base_url, &choice.provider.chat_path, None);
-        let mut upstream = self.client.post(url);
-        for (name, value) in upstream_headers(incoming, &KeyHeader::Bearer, &choice.key.value) {
+        let url = upstream_url(
+            choice.key.base_url(choice.provider),
+            &choice.provider.chat_path,
+            None,
+        );
+        let mut upstream = self.client_for(choice.provider, &url).post(url);
+        for (name, value) in
+            upstream_headers(incoming, choice.key.chat_key_header(), &choice.key.value)
+        {
             // The body is ours now (its model rewritten), so its type is too.
             if name != header::CONTENT_TYPE {
                 upstream = upstream.header(name.as_str(), value);
@@ -676,6 +971,16 @@ impl ModelProviders for Providers {
         base_url: Option<&str>,
         key: &str,
     ) -> anyhow::Result<Vec<ModelInfo>> {
+        self.list_models_at(provider, base_url, key, None).await
+    }
+
+    async fn list_models_at(
+        &self,
+        provider: &str,
+        base_url: Option<&str>,
+        key: &str,
+        key_header: Option<&KeyHeader>,
+    ) -> anyhow::Result<Vec<ModelInfo>> {
         let config = self
             .list
             .iter()
@@ -686,11 +991,12 @@ impl ModelProviders for Providers {
             &config.models_path,
             None,
         );
-        let mut request = self.client.get(url);
+        let mut request = self.client_for(config, &url).get(url);
         for (name, value) in &config.request_headers {
             request = request.header(name.as_str(), value.as_str());
         }
-        for (name, value) in upstream_headers(&HeaderMap::new(), &config.key_header, key) {
+        let key_header = key_header.unwrap_or(&config.key_header);
+        for (name, value) in upstream_headers(&HeaderMap::new(), key_header, key) {
             request = request.header(name.as_str(), value);
         }
         let answer = request
@@ -721,20 +1027,64 @@ impl ModelProviders for Providers {
         ctx: &SecurityContext,
         request: &CompletionRequest,
     ) -> Result<Completion, CompletionError> {
-        let Some(choice) = self.chat_choice(ctx, None).await else {
-            return Err(CompletionError::NoKey(no_key_message(
-                &self.chat_provider_names(),
-            )));
+        self.complete_on(ctx, request, None).await
+    }
+
+    async fn available_keys(&self, ctx: &SecurityContext) -> Vec<KeyOption> {
+        self.chat_options(ctx, None)
+            .await
+            .into_iter()
+            .map(|(option, _)| option)
+            .collect()
+    }
+
+    async fn complete_on(
+        &self,
+        ctx: &SecurityContext,
+        request: &CompletionRequest,
+        key: Option<&str>,
+    ) -> Result<Completion, CompletionError> {
+        let choice = match key {
+            None => self.chat_choice(ctx, None).await.ok_or_else(|| {
+                CompletionError::NoKey(no_key_message(&self.chat_provider_names()))
+            })?,
+            // Only a key the caller may use: one of the very list they were
+            // shown, resolved again as them now.
+            Some(id) => self
+                .chat_options(ctx, None)
+                .await
+                .into_iter()
+                .find(|(option, _)| option.id == id)
+                .map(|(_, choice)| choice)
+                .ok_or_else(|| CompletionError::NoKey(not_offered(id)))?,
         };
+        self.complete_with(ctx, request, choice).await
+    }
+}
+
+impl Providers {
+    /// One completion on `choice`'s key and model.
+    async fn complete_with(
+        &self,
+        ctx: &SecurityContext,
+        request: &CompletionRequest,
+        choice: ChatChoice<'_>,
+    ) -> Result<Completion, CompletionError> {
         let provider = choice.provider.name.clone();
         let mut call = Call::new(ctx, None, &provider, &choice.key, &self.usage);
         call.model = Some(choice.model.clone());
-        let url = upstream_url(&choice.provider.base_url, &choice.provider.chat_path, None);
+        let url = upstream_url(
+            choice.key.base_url(choice.provider),
+            &choice.provider.chat_path,
+            None,
+        );
         let body = completion_body(&choice.model, request);
-        let mut upstream = self.client.post(url);
-        for (name, value) in
-            upstream_headers(&HeaderMap::new(), &KeyHeader::Bearer, &choice.key.value)
-        {
+        let mut upstream = self.client_for(choice.provider, &url).post(url);
+        for (name, value) in upstream_headers(
+            &HeaderMap::new(),
+            choice.key.chat_key_header(),
+            &choice.key.value,
+        ) {
             upstream = upstream.header(name.as_str(), value);
         }
         let answer = upstream
@@ -891,10 +1241,7 @@ mod tests {
             Ok(self
                 .keys
                 .get(&(ctx.subject_id(), provider.name.clone(), workspace))
-                .map(|value| ProviderKey {
-                    value: value.clone(),
-                    payer: Payer::Personal,
-                }))
+                .map(|value| ProviderKey::direct(value.clone(), Payer::Personal)))
         }
     }
 
@@ -911,6 +1258,7 @@ mod tests {
     fn providers_with(list: Vec<ProviderConfig>, keys: Arc<Keys>, reach: bool) -> Providers {
         Providers {
             client: reqwest::Client::new(),
+            staging_client: None,
             list,
             keys,
             access: Arc::new(Reach(reach)),
@@ -932,6 +1280,41 @@ mod tests {
             upstream_url("https://api.openai.com/v1", "/responses", None),
             "https://api.openai.com/v1/responses"
         );
+    }
+
+    #[test]
+    fn token_factory_joins_the_defaults_only_when_its_address_is_set() {
+        let none = |_: &str| None;
+        assert!(token_factory_from_env(none).is_none());
+        let env = |name: &str| match name {
+            "STUDIO_TOKEN_FACTORY_BASE_URL" => Some("https://23.111.239.47/v1".to_owned()),
+            "STUDIO_TOKEN_FACTORY_MODEL" => Some("deepseek-v4.1-flash-1017".to_owned()),
+            "STUDIO_TOKEN_FACTORY_STAGING_TLS" => Some("true".to_owned()),
+            _ => None,
+        };
+        let p = token_factory_from_env(env).expect("configured");
+        assert_eq!(p.name, "token-factory");
+        assert_eq!(p.secret_ref, "token-factory-key");
+        assert_eq!(p.chat_model.as_deref(), Some("deepseek-v4.1-flash-1017"));
+        assert!(p.staging_tls_enabled());
+    }
+
+    #[test]
+    fn the_tls_exception_is_opt_in_and_limited_to_token_factory_staging() {
+        let mut provider = default_providers()[1].clone();
+        provider.name = "token-factory".into();
+        provider.base_url = "https://23.111.239.47/v1/".into();
+        let staging = "https://23.111.239.47/v1/chat/completions";
+        assert!(!provider.uses_staging_tls(staging));
+
+        provider.allow_invalid_staging_certificate = true;
+        assert!(provider.uses_staging_tls(staging));
+        assert!(provider.uses_staging_tls("https://23.111.239.47/v1/models"));
+        assert!(!provider.uses_staging_tls("https://23.111.239.47/v1/other"));
+        assert!(!provider.uses_staging_tls("https://23.111.239.48/v1/models"));
+
+        provider.name = "openai".into();
+        assert!(!provider.uses_staging_tls(staging));
     }
 
     #[test]
@@ -1193,6 +1576,31 @@ mod tests {
                 "{keys:?}"
             );
         }
+    }
+
+    /// Every configured provider is one a member may keep a profile key for,
+    /// in configuration order, under its own secret reference.
+    #[test]
+    fn profile_key_slots_follow_the_configuration() {
+        let mut list = default_providers();
+        list.push(ProviderConfig {
+            name: "silent".into(),
+            secret_ref: "silent-key".into(),
+            chat_model: Some(" ".into()),
+            ..default_providers()[1].clone()
+        });
+        let providers = providers_with(list.clone(), Keys::of(&[]), true);
+        let slots = providers.profile_key_slots();
+        assert_eq!(
+            slots.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>()
+        );
+        let anthropic = &slots[0];
+        assert_eq!(anthropic.secret_ref, "anthropic-key");
+        assert_eq!(anthropic.chat_model.as_deref(), Some("claude-sonnet-5-5"));
+        let silent = slots.last().expect("the added provider");
+        assert_eq!(silent.secret_ref, "silent-key");
+        assert_eq!(silent.chat_model, None, "a blank model is none");
     }
 
     /// No key for any chat provider: no model, and a reason that says where
@@ -1506,6 +1914,78 @@ mod tests {
             Err(CompletionError::NoKey(message)) => assert!(message.contains("anthropic")),
             other => panic!("expected no key, got {other:?}"),
         }
+    }
+
+    /// The keys a caller is offered come in the order a completion tries
+    /// them; a chosen one is used, and a key not among them is refused
+    /// before anything leaves (issue #1130).
+    #[tokio::test]
+    async fn a_completion_goes_out_on_the_key_the_caller_chose() {
+        let seen: Seen = Arc::new(Mutex::new(vec![]));
+        let answer = r#"{"choices":[{"message":{"role":"assistant","content":"ok"}}]}"#;
+        let address = serve(
+            stand_in(seen.clone(), "/v1/chat/completions", answer).merge(stand_in(
+                seen.clone(),
+                "/chat/completions",
+                answer,
+            )),
+        )
+        .await;
+        let providers = providers_with(
+            vec![
+                stand_in_provider("anthropic", address),
+                stand_in_provider("openai", address),
+            ],
+            Keys::of(&[
+                (0x7A5, "anthropic", None, "sk-ant-stale"),
+                (0x7A5, "openai", None, "sk-oai-fresh"),
+            ]),
+            true,
+        );
+        let vasil = person(0x7A5);
+        let offered = providers.available_keys(&vasil).await;
+        let ids: Vec<&str> = offered.iter().map(|k| k.id.as_str()).collect();
+        assert_eq!(ids, ["personal:anthropic", "personal:openai"]);
+        assert_eq!(offered[1].provider, "openai");
+        assert_eq!(offered[1].model.as_deref(), Some("gpt-4.1-mini"));
+
+        let request = CompletionRequest {
+            system: "s".into(),
+            prompt: "p".into(),
+            max_tokens: 10,
+        };
+        // No choice: the first offered.
+        let done = providers.complete(&vasil, &request).await.expect("answer");
+        assert_eq!(done.provider, "anthropic");
+        // The chosen one.
+        let done = providers
+            .complete_on(&vasil, &request, Some("personal:openai"))
+            .await
+            .expect("answer");
+        assert_eq!(
+            (done.provider.as_str(), done.model.as_str()),
+            ("openai", "gpt-4.1-mini")
+        );
+        assert_eq!(
+            seen.lock().unwrap().last().unwrap().1.as_deref(),
+            Some("Bearer sk-oai-fresh")
+        );
+        // A key that is not theirs never goes out.
+        let before = seen.lock().unwrap().len();
+        for foreign in ["profile:anthropic", "00000000-0000-0000-0000-000000000bad"] {
+            match providers.complete_on(&vasil, &request, Some(foreign)).await {
+                Err(CompletionError::NoKey(message)) => assert!(message.contains(foreign)),
+                other => panic!("expected a refusal, got {other:?}"),
+            }
+        }
+        // Nor does somebody else's offered key stand in for a caller.
+        assert!(
+            providers
+                .complete_on(&person(0xC011), &request, Some("personal:openai"))
+                .await
+                .is_err()
+        );
+        assert_eq!(seen.lock().unwrap().len(), before);
     }
 
     #[test]

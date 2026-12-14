@@ -151,7 +151,10 @@ impl KitInstaller {
         org: Uuid,
         slug: &str,
     ) -> Result<Option<OrgProjectType>, Refusal> {
-        if let Some(manifest) = project_type_kit(slug) {
+        // A built-in type whose kit this deployment does not run is offered
+        // nowhere here.
+        if let Some(manifest) = project_type_kit(slug).filter(|_| crate::composition::kit_on(slug))
+        {
             // A built-in type the organization installed itself comes at
             // that version; otherwise at Studio's.
             let version = self.organization_version(org, slug).await?;

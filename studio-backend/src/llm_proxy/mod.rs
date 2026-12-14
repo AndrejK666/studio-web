@@ -16,11 +16,15 @@ pub mod config;
 /// The model providers' connector drivers, contributed through
 /// studio-connector's driver port (ADR-0079).
 mod connector_drivers;
+pub mod gateway;
+#[cfg(test)]
+mod gateway_tests;
 pub mod gear;
 pub mod keys;
 pub mod port;
 pub mod providers;
 pub mod rest;
+pub mod session_models;
 pub mod usage_tap;
 
 // One module per plugin gear: `#[toolkit::gear]` aliases its dependencies at
@@ -29,6 +33,10 @@ pub mod usage_tap;
 /// key test goes out through this gear's provider layer.
 #[path = "plugins/anthropic/mod.rs"]
 mod anthropic_connector_plugin;
+/// A model gateway (Token Factory) at the installation's hosts, speaking
+/// Anthropic's or OpenAI's API ([`gateway`]).
+#[path = "plugins/llm_gateway/mod.rs"]
+mod llm_gateway_connector_plugin;
 /// OpenAI — what `@theia/ai-codex` uses.
 #[path = "plugins/openai/mod.rs"]
 mod openai_connector_plugin;
@@ -51,6 +59,12 @@ inventory::submit! {
 inventory::submit! {
     crate::composition::KitGear {
         gear: "openai-connector-plugin",
+        kit: "assistant",
+    }
+}
+inventory::submit! {
+    crate::composition::KitGear {
+        gear: "llm-gateway-connector-plugin",
         kit: "assistant",
     }
 }

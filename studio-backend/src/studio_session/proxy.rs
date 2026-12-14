@@ -9,6 +9,12 @@
 //! exactly as in the Docker path, so this stays a straight passthrough. An
 //! unknown id (or a Loopback/Docker session, which the browser opens directly)
 //! is a 404.
+//!
+//! With `require_construct_browser` on, every request here (the page, each
+//! asset, the WebSocket upgrade) must come from Construct Browser, or it is a
+//! 403 `DEVICE_NOT_TRUSTED` before the session is even looked up — so a session
+//! link copied into another browser does not open the IDE. A demo-grade check:
+//! the User-Agent is spoofable (see `device.rs`).
 
 use axum::body::Body;
 use axum::extract::{Extension, Path, Request};
@@ -67,6 +73,9 @@ async fn proxy(
     let Some(svc) = sessions.service.as_ref() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "IDE sessions disabled").into_response();
     };
+    if let Err(refused) = super::rest::check_device(svc, req.headers()) {
+        return refused.into_response();
+    }
     // Only Kubernetes (Service) sessions are proxied; a Docker (Loopback)
     // session is opened directly by the portal and never reaches here.
     let (host, port) = match svc.proxy_target(id).await {

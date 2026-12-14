@@ -18,7 +18,7 @@ import { OverlayDialog } from './OverlayDialog';
 import { OrganizationAccessGate, useHasNoOrganization } from './OrganizationAccessGate';
 import { useLiveChannelFollowsOrganization, useLiveChannelOpen } from '@/app/live/useLiveChannel';
 import { Presence } from './Presence';
-import { useShellLayout, useSidebarCollapsed } from '@/app/preferences/shellLayout';
+import { shownLayout, useShellLayout, useSidebarCollapsed } from '@/app/preferences/shellLayout';
 import { useRecordRecentProject } from './sidebar/recentProjects';
 import { ScreenBar, SidebarNav, useNarrowViewport } from './sidebar/SidebarLayout';
 
@@ -46,9 +46,11 @@ export const Layout: React.FC<LayoutProps> = ({ children }) => {
   // The person's layout (`shell.layout`): the top bar, or the sidebar. Both
   // draw the same levels' tabs and mount the same screen, which keeps its
   // place in the tree below, so switching moves the chrome and not the screen.
-  const [layout] = useShellLayout();
+  // A phone gets the sidebar as a drawer whatever was chosen (`shownLayout`).
+  const [chosen] = useShellLayout();
   const [collapsed, setCollapsed] = useSidebarCollapsed();
   const narrow = useNarrowViewport();
+  const layout = shownLayout(chosen, narrow);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const openDrawer = useCallback(() => setDrawerOpen(true), []);

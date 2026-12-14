@@ -35,6 +35,7 @@ import URI from '@theia/core/lib/common/uri';
 import { GraphOpenHandler } from './graph-open-handler';
 import { ObjectDetailsWidget } from './object-details-widget';
 import { bindAgentCredentials } from './agent-credentials';
+import { bindSessionDelegation } from './session-delegation-contribution';
 import { DesktopStudioWidget, DESKTOP_STUDIO_WIDGET_ID } from './desktop-studio-widget';
 import { DesktopStudioContribution } from './desktop-studio-contribution';
 import { DesktopAssistantsContribution } from './desktop-assistants-contribution';
@@ -78,6 +79,9 @@ import { OrcaPairingCommands, OrcaTerminalFrontendClient, OrcaTerminalOpener } f
 import { StudioDocumentOpener } from './studio-document-opener';
 import { StudioChromeMode } from './studio-chrome-mode';
 import { StudioModeLayout } from './studio-mode-layout';
+import { GlasshouseWorkbench } from './glasshouse-workbench';
+import { environment } from '@theia/core/shared/@theia/application-package/lib/environment';
+import { WorkspaceSuggestionGate } from './workspace-suggestion-gate';
 import { StudioModeBar, StudioModeBarContribution, StudioModeSwitch } from './studio-mode-bar';
 import { StudioStartPages } from './studio-start-pages';
 import { StudioModeStatus } from './studio-mode-status';
@@ -107,6 +111,8 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
     bind(CommandContribution).toService(StudioCliContribution);
     // ADR-0030: each window's agents run on that window's person.
     bindAgentCredentials(rebind);
+    // A terminal command acting as this window's person, through this window (Glasshouse demo B).
+    bindSessionDelegation(bind);
     rebind(ScmHistoryGraphWidget).to(StudioScmHistoryGraphWidget);
     bind(ExplorerPresentationService).toSelf().inSingletonScope();
     bind(FrontendApplicationContribution).toService(ExplorerPresentationService);
@@ -165,6 +171,12 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
     // What each mode keeps on its rails, whatever order the modes were visited in.
     bind(StudioModeLayout).toSelf().inSingletonScope();
     bind(FrontendApplicationContribution).toService(StudioModeLayout);
+    if (!environment.electron.is()) {
+        bind(GlasshouseWorkbench).toSelf().inSingletonScope();
+        bind(FrontendApplicationContribution).toService(GlasshouseWorkbench);
+        bind(CommandContribution).toService(GlasshouseWorkbench);
+        bind(WorkspaceSuggestionGate).toService(GlasshouseWorkbench);
+    }
     // The three modes, chosen explicitly, each with its own toolbar.
     bind(StudioModeBar).toSelf().inSingletonScope();
     bind(StudioModeSwitch).toSelf().inSingletonScope();

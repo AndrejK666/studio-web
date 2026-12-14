@@ -294,7 +294,7 @@ pub fn domain_action(prior: Option<&Step>, digest: &str, build: &BuildState) -> 
             if build.running {
                 DomainAction::Running
             } else if build.finished_at.is_some() {
-                DomainAction::Finished(build.error.clone())
+                DomainAction::Finished(build.stopped_because())
             } else {
                 // Lost with the process that ran it: what it kept is kept,
                 // and a new build starts where it stopped.

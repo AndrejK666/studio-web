@@ -207,6 +207,22 @@ function setUp({
     researchBuildImages: read('researchBuildImages', { items: [], total: 0 }),
     deploymentStatus: read('deploymentStatus', { deployment: deployment({}), workloads: [], hosts: [] }),
     taskRun: read('taskRun', { id: 'r', state: 'running' }),
+    projectBuild: read('projectBuild', { kind: 'gears', images: [] }),
+    saveProjectBuild: write('saveProjectBuild', { kind: 'gears', images: [] }),
+    projectBuildFile: read('projectBuildFile', { kind: 'gears', images: [] }),
+    // A repository with no Dockerfile: the form opens with every setting.
+    projectBuildDetected: read('projectBuildDetected', { build: null, required_args: [], dockerfiles: [], notes: [] }),
+    buildRefs: read('buildRefs', {
+      repository: 'acme/shop',
+      base_branch: 'main',
+      suggested: 'feature/form',
+      synced: true,
+      total: 2,
+      items: [
+        { name: 'feature/form', commit: 'abcdef1234567890', committed_at: '2026-12-02T10:00:00Z', subject: 'Fix the form' },
+        { name: 'main', commit: '1234567abcdef', committed_at: '2026-12-01T10:00:00Z', subject: null },
+      ],
+    }),
   });
 }
 
@@ -440,6 +456,39 @@ describe('ReleasesScreen', () => {
         profile: 'prod',
         action: 'uninstall',
       });
+    });
+
+    it('a deploy that succeeded opens the running product in a new tab, on the stage and in its detail', async () => {
+      const url = 'https://studio-glasshouse.example/fragments-playground/learner-app/';
+      setUp({
+        deployments: [
+          deployment({ id: 'd6', outcome: `shop installed into shop-dev; runs at ${url}`, public_url: url }),
+        ],
+      });
+      service.deployment = read('deployment', deployment({ id: 'd6', public_url: url }));
+      render(<ReleasesScreen bridge={null} />);
+      const stage = await openStage('deploy');
+      const open = (await waitFor(() => {
+        const a = stage.querySelector('[data-deploy-url] a[data-open-product]');
+        if (!a) throw new Error('not yet');
+        return a;
+      })) as HTMLAnchorElement;
+      expect(open.getAttribute('href')).toBe(url);
+      expect(open.getAttribute('target')).toBe('_blank');
+      expect(open.getAttribute('rel')).toContain('noopener');
+      expect(open.textContent).toBe('open_product');
+      fireEvent.click(stage.querySelector('[data-deploy-open-detail]') as HTMLElement);
+      const detail = await el('[data-deployment-detail="d6"] [data-deployment-url] a[data-open-product]');
+      expect(detail.getAttribute('href')).toBe(url);
+      expect(detail.getAttribute('target')).toBe('_blank');
+    });
+
+    it('a deploy that failed offers no product to open', async () => {
+      setUp({ deployments: [deployment({ id: 'd7', state: 'failed', outcome: 'boom at https://shop.example' })] });
+      render(<ReleasesScreen bridge={null} />);
+      const stage = await openStage('deploy');
+      await waitFor(() => expect(stage.querySelector('[data-deploy-current]')).toBeTruthy());
+      expect(stage.querySelector('[data-open-product]')).toBeNull();
     });
 
     it('a failed deploy shows its cause on the path and on the stage, which the page opens on', async () => {
@@ -983,5 +1032,372 @@ describe('ReleasesScreen', () => {
       await openStage('deploy');
       expect((await el('[data-releases-empty="history"]')).textContent).toContain('history_empty');
     });
+  });
+
+  describe('Build setup', () => {
+    const own = {
+      kind: 'own',
+      images: [
+        {
+          app: 'preview',
+          name: 'learn-preview',
+          dockerfile: 'deploy/glasshouse/Dockerfile',
+          context: '.',
+          build_args: { APP: 'learner-app' },
+        },
+      ],
+      chart: 'deploy/glasshouse/chart',
+      cache: { size: '20Gi', storage_class: 'cinder-postgres' },
+    };
+    const type = (input: Element, value: string) => fireEvent.change(input, { target: { value } });
+
+    it('says a project builds from product.gdl on gears, and saves an own build filled from the repository file', async () => {
+      service.projectBuildFile = read('projectBuildFile', own);
+      service.saveProjectBuild = write('saveProjectBuild', { ...own, images: [{ ...own.images[0], context: '.' }] });
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const card = await el('[data-build-setup="gears"]');
+      await waitFor(() => expect(card.textContent).toMatch(/build_setup_(gears|none)_about/));
+      fireEvent.click(card.querySelector('[data-build-setup-edit]') as HTMLElement);
+      // An empty form names what is missing before anything is sent.
+      fireEvent.click(await el('[data-build-setup-save]'));
+      expect(card.textContent).toContain('build_setup_need_app');
+      expect(calls.some((c) => c.name === 'saveProjectBuild')).toBe(false);
+      // Filled from the repository's file, at the path offered.
+      fireEvent.click(await el('[data-build-setup-fill]'));
+      await waitFor(() =>
+        expect(calls.find((c) => c.name === 'projectBuildFile')?.args[0]).toEqual({
+          projectId: 'p1',
+          path: 'deploy/glasshouse/studio/project-build.json',
+        })
+      );
+      await waitFor(() => expect((screen.getByDisplayValue('learn-preview') as HTMLInputElement).value).toBe('learn-preview'));
+      // A build arg is added as a row.
+      fireEvent.click(card.querySelector('[data-build-arg-add]') as HTMLElement);
+      const row = await el('[data-build-arg="1"]');
+      const [name, value] = row.querySelectorAll('input');
+      type(name, 'run_tests');
+      type(value, '0');
+      fireEvent.click(await el('[data-build-setup-save]'));
+      await waitFor(() => expect(calls.find((c) => c.name === 'saveProjectBuild')).toBeTruthy());
+      const saved = calls.find((c) => c.name === 'saveProjectBuild')!;
+      expect(saved.args).toEqual(['p1']);
+      expect(saved.body).toMatchObject({
+        kind: 'own',
+        chart: 'deploy/glasshouse/chart',
+        cache: { size: '20Gi', storage_class: 'cinder-postgres' },
+        images: [{ app: 'preview', name: 'learn-preview', build_args: { APP: 'learner-app', RUN_TESTS: '0' } }],
+      });
+      await waitFor(() => expect(document.querySelector('[data-build-setup="own"]')).toBeTruthy());
+      expect((await el('[data-build-setup-image="preview"]')).textContent).toContain('APP=learner-app');
+    });
+
+    it("reads the repository's Dockerfile, asks only SITE_ORIGIN and saves the whole build", async () => {
+      const showcase = {
+        build: {
+          kind: 'own',
+          images: [{ app: 'site', name: 'frontx-showcase', dockerfile: 'Dockerfile', context: '.', build_args: {} }],
+          chart: null,
+          web: { port: 8080, health_path: '/', writable_paths: [], run_as_user: 10001, read_only_root_filesystem: false },
+          cache: null,
+        },
+        required_args: [
+          {
+            name: 'SITE_ORIGIN',
+            comment: 'SITE_ORIGIN is required: docker build --build-arg SITE_ORIGIN=https://<domain>[/<sub-path>] .',
+            enforced: true,
+          },
+        ],
+        dockerfiles: [{ path: 'Dockerfile', stages: ['build'], port: 8080, user: 'site', run_as_user: 10001, health_path: '/' }],
+        notes: [],
+      };
+      service.projectBuildDetected = read('projectBuildDetected', showcase);
+      service.saveProjectBuild = write('saveProjectBuild', { ...showcase.build, images: [{ ...showcase.build.images[0], build_args: { SITE_ORIGIN: 'https://site.example.org' } }] });
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const card = await el('[data-build-setup="gears"]');
+      fireEvent.click(card.querySelector('[data-build-setup-edit]') as HTMLElement);
+      const summary = await el('[data-build-setup-summary]');
+      expect(calls.find((c) => c.name === 'projectBuildDetected')?.args[0]).toEqual({ projectId: 'p1' });
+      expect(summary.textContent).toContain('Dockerfile');
+      expect(summary.textContent).toContain('frontx-showcase');
+      expect(summary.textContent).toContain('build_setup_read_user_line');
+      expect(summary.textContent).toContain('build_setup_read_chart_default');
+      // Only SITE_ORIGIN is asked, with what the Dockerfile says of it; the full form stays folded.
+      const asked = summary.querySelectorAll('[data-build-setup-arg-input]');
+      expect([...asked].map((a) => a.getAttribute('data-build-setup-arg-input'))).toEqual(['SITE_ORIGIN']);
+      expect(asked[0].textContent).toContain('SITE_ORIGIN is required');
+      expect(card.querySelector('[data-build-setup-form]')).toBeNull();
+      // Blank, it is not sent.
+      fireEvent.click(await el('[data-build-setup-save]'));
+      expect(card.textContent).toContain('build_setup_need_arg');
+      expect(calls.some((c) => c.name === 'saveProjectBuild')).toBe(false);
+      type(asked[0].querySelector('input') as HTMLInputElement, 'https://site.example.org');
+      fireEvent.click(await el('[data-build-setup-save]'));
+      await waitFor(() => expect(calls.find((c) => c.name === 'saveProjectBuild')).toBeTruthy());
+      expect(calls.find((c) => c.name === 'saveProjectBuild')!.body).toEqual({
+        kind: 'own',
+        images: [
+          {
+            app: 'site',
+            name: 'frontx-showcase',
+            dockerfile: 'Dockerfile',
+            context: '.',
+            build_args: { SITE_ORIGIN: 'https://site.example.org' },
+            target: null,
+          },
+        ],
+        chart: null,
+        web: { port: 8080, health_path: '/', writable_paths: [], run_as_user: 10001, read_only_root_filesystem: false },
+        cache: null,
+      });
+    });
+
+    it("prefills an address arg from an environment's host and keeps every setting under Advanced", async () => {
+      service.targets = read('targets', {
+        organization_id: 'o1',
+        project_name: 'Shop',
+        environments: [{ environment: env({}), namespace: 'shop-dev' }],
+        bindings: [{ profile: 'prod', environment_id: 'e-dev', values: { host: 'shop.example.org' } }],
+        secrets: [],
+      });
+      service.projectBuildDetected = read('projectBuildDetected', {
+        build: {
+          kind: 'own',
+          images: [{ app: 'site', name: 'shop', dockerfile: 'Dockerfile', context: '.', build_args: {} }],
+          chart: null,
+          web: { port: 8080, health_path: '/' },
+        },
+        required_args: [{ name: 'SITE_ORIGIN', comment: null, enforced: true }],
+        dockerfiles: [{ path: 'Dockerfile' }],
+        notes: [],
+      });
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const card = await el('[data-build-setup="gears"]');
+      fireEvent.click(card.querySelector('[data-build-setup-edit]') as HTMLElement);
+      const input = (await el('[data-build-setup-arg-input="SITE_ORIGIN"] input')) as HTMLInputElement;
+      expect(input.value).toBe('https://shop.example.org');
+      fireEvent.click(await el('[data-build-setup-advanced]'));
+      await el('[data-build-setup-form]');
+      expect(card.querySelector('[data-build-setup-fill]')).toBeTruthy();
+      expect((screen.getByDisplayValue('SITE_ORIGIN') as HTMLInputElement).value).toBe('SITE_ORIGIN');
+    });
+
+    it("shows the server's refusal inline and goes back to gears", async () => {
+      service.projectBuild = read('projectBuild', own);
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const card = await el('[data-build-setup="own"]');
+      await waitFor(() => expect(card.textContent).toContain('deploy/glasshouse/chart'));
+      expect(card.textContent).toContain('20Gi');
+      service.saveProjectBuild = write('saveProjectBuild', new Error("'Preview' is not a values key"));
+      fireEvent.click(card.querySelector('[data-build-setup-edit]') as HTMLElement);
+      fireEvent.click(await el('[data-build-setup-save]'));
+      await waitFor(() => expect(card.textContent).toContain("'Preview' is not a values key"));
+      fireEvent.click(screen.getByText('cancel'));
+      service.saveProjectBuild = write('saveProjectBuild', { kind: 'gears', images: [] });
+      fireEvent.click(await el('[data-build-setup-gears]'));
+      fireEvent.click(await el('[data-confirm]'));
+      await waitFor(() => expect(calls.filter((c) => c.name === 'saveProjectBuild').at(-1)?.body).toEqual({ kind: 'gears' }));
+      await el('[data-build-setup="gears"]');
+    });
+  });
+});
+
+describe('ReleasesScreen › Build in an environment', () => {
+  beforeEach(() => {
+    scope.project = 'p1';
+    window.history.replaceState(null, '', '/');
+    setUp();
+  });
+  afterEach(() => {
+    vi.clearAllMocks();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('builds the branch last pushed from the IDE, offering the others newest first', async () => {
+    render(<ReleasesScreen bridge={null} />);
+    await openStage('build');
+    const picker = (await el('[data-build-ref]')) as HTMLInputElement;
+    await waitFor(() => expect(picker.value).toBe('feature/form'));
+    expect([...document.querySelectorAll('[data-build-ref-option]')].map((o) => o.getAttribute('value'))).toEqual([
+      'feature/form',
+      'main',
+    ]);
+    expect((await el('[data-build-ref-commit]')).textContent).toBe('abcdef1');
+    fireEvent.click(await el('[data-cluster-build]'));
+    await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
+    expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev', ref: 'feature/form' });
+    expect((await el('[data-deploy-notice]')).textContent).toContain('cluster_build_started_ref');
+  });
+
+  it('names no ref for the base branch, and takes a tag typed in', async () => {
+    render(<ReleasesScreen bridge={null} />);
+    await openStage('build');
+    const picker = (await el('[data-build-ref]')) as HTMLInputElement;
+    await waitFor(() => expect(picker.value).toBe('feature/form'));
+    fireEvent.change(picker, { target: { value: 'main' } });
+    fireEvent.click(await el('[data-cluster-build]'));
+    await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
+    expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev' });
+
+    calls.length = 0;
+    fireEvent.change(picker, { target: { value: 'v1.2.0' } });
+    await waitFor(() => expect((document.querySelector('[data-cluster-build]') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(await el('[data-cluster-build]'));
+    await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
+    expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev', ref: 'v1.2.0' });
+  });
+
+  it('will not build what is no ref', async () => {
+    render(<ReleasesScreen bridge={null} />);
+    await openStage('build');
+    const picker = (await el('[data-build-ref]')) as HTMLInputElement;
+    fireEvent.change(picker, { target: { value: 'not a ref' } });
+    expect(await el('[data-build-ref-invalid]')).toBeTruthy();
+    expect((document.querySelector('[data-cluster-build]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('shows the ref a Studio build took in the builds list', async () => {
+    setUp({
+      extraBuilds: [
+        buildNode('n4', {
+          build_id: 'studio-4',
+          where: 'studio',
+          status: 'passed',
+          product: 'shop',
+          commit: 'abcdef1234567890',
+          short_sha: 'abcdef1',
+          git_ref: 'feature/form',
+          environment: 'dev',
+          started_at: '2026-11-10T09:00:00Z',
+        }),
+      ],
+    });
+    render(<ReleasesScreen bridge={null} />);
+    await openStage('build');
+    const cell = await el('[data-build-took-ref="feature/form"]');
+    expect(cell.textContent).toContain('abcdef1');
+    expect(cell.textContent).toContain('feature/form');
+  });
+});
+
+describe('ReleasesScreen › Environment of a project with its own build', () => {
+  const image = { app: 'web', name: 'shop', dockerfile: 'Dockerfile' };
+  /** Studio's default chart runs the one image: it needs an address. */
+  const defaultChart = { kind: 'own', images: [image], chart: null, web: { port: 8080 } };
+  /** The repository's own chart: its settings as key/value rows. */
+  const repoChart = { kind: 'own', images: [image], chart: 'deploy/chart' };
+  const openEnvironment = async (env: string) => {
+    window.history.replaceState(null, '', `/?rel.stage=environment&rel.env=${env}`);
+    render(<ReleasesScreen bridge={null} />);
+    return el('[data-environment-chosen] [data-own-environment-settings]');
+  };
+  /** Waits for the settings' Deploy to be enabled. */
+  const deployButton = (settings: HTMLElement) =>
+    waitFor(() => {
+      const b = settings.querySelector('[data-own-deploy-run]') as HTMLButtonElement;
+      if (b.disabled) throw new Error('not yet');
+      return b;
+    });
+
+  beforeEach(() => {
+    scope.project = 'p1';
+    window.history.replaceState(null, '', '/');
+    setUp();
+  });
+  afterEach(() => {
+    vi.clearAllMocks();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('shows no profiles at all, and hides the profile check the path asks for', async () => {
+    const steps = readyPath().steps;
+    setUp({
+      path: readyPath({
+        steps: [
+          ...steps.filter((s) => s.id !== 'environment' && s.id !== 'running'),
+          {
+            id: 'environment',
+            state: 'blocked',
+            reason: '1 thing is missing before a deploy to prod.',
+            environment_id: 'e-prod',
+            checklist: [{ code: 'PROFILE_BOUND', text: 'A profile of the product is bound to prod.', done: false }],
+            action: { kind: 'bind_profile', label: 'Bind a profile', environment_id: 'e-prod' },
+          },
+          steps.find((s) => s.id === 'running')!,
+        ],
+      }),
+    });
+    service.projectBuild = read('projectBuild', defaultChart);
+    const settings = await openEnvironment('e-prod');
+    const stage = document.querySelector('[data-stage-panel="environment"]') as HTMLElement;
+    expect(stage.querySelector('[data-project-own-environments]')).toBeNull();
+    expect(stage.querySelector('[data-environment-config]')).toBeNull();
+    expect(stage.querySelector('[data-ladder-detail]')).toBeNull();
+    expect(stage.querySelector('[data-check="PROFILE_BOUND"]')).toBeNull();
+    expect(stage.querySelector('[data-path-action="bind_profile"]')).toBeNull();
+    expect(stage.textContent).not.toMatch(/profile/i);
+    // No previews: prod allows none.
+    expect(stage.querySelector('[data-environment-previews]')).toBeNull();
+    // The table stays.
+    expect(stage.querySelector('[data-environments-grid]')).toBeTruthy();
+    expect(settings.querySelector('[data-own-secrets]')?.textContent).toContain('own_secrets');
+  });
+
+  it('saves the address into the binding values, binding the environment by itself', async () => {
+    service.projectBuild = read('projectBuild', defaultChart);
+    const settings = await openEnvironment('e-prod');
+    const deploy = settings.querySelector('[data-own-deploy-run]') as HTMLButtonElement;
+    // The default chart needs an address before anything is deployed.
+    expect(deploy.disabled).toBe(true);
+    expect(settings.querySelector('[data-own-deploy-why]')?.textContent).toBe('own_address_first');
+    fireEvent.change(settings.querySelector('[data-own-address-input]') as HTMLInputElement, {
+      target: { value: 'https://Shop.Example.org/' },
+    });
+    fireEvent.click(settings.querySelector('[data-own-address-save]') as HTMLElement);
+    await waitFor(() => expect(calls.some((c) => c.name === 'saveBindings')).toBe(true));
+    expect(calls.find((c) => c.name === 'saveBindings')?.body).toEqual({
+      items: [
+        { profile: 'prod', environment_id: 'e-dev' },
+        { profile: 'prod', environment_id: 'e-prod', values: { host: 'shop.example.org' } },
+      ],
+    });
+  });
+
+  it('a deploy to an environment nothing is bound to binds it first', async () => {
+    service.projectBuild = read('projectBuild', repoChart);
+    const settings = await openEnvironment('e-prod');
+    // A repository chart: its own settings, no address required.
+    expect(settings.querySelector('[data-own-values]')).toBeTruthy();
+    expect(settings.querySelector('[data-own-address]')).toBeNull();
+    fireEvent.click(await deployButton(settings));
+    await waitFor(() => expect(calls.some((c) => c.name === 'createDeployment')).toBe(true));
+    const order = calls.filter((c) => c.name === 'saveBindings' || c.name === 'createDeployment').map((c) => c.name);
+    expect(order).toEqual(['saveBindings', 'createDeployment']);
+    expect(calls.find((c) => c.name === 'saveBindings')?.body).toEqual({
+      items: [
+        { profile: 'prod', environment_id: 'e-dev' },
+        { profile: 'prod', environment_id: 'e-prod' },
+      ],
+    });
+    expect(calls.find((c) => c.name === 'createDeployment')?.body).toEqual({ environment_id: 'e-prod', build: 'studio-2' });
+  });
+
+  it('deploys to a bound environment without binding again', async () => {
+    service.projectBuild = read('projectBuild', repoChart);
+    const settings = await openEnvironment('e-dev');
+    fireEvent.click(await deployButton(settings));
+    await waitFor(() => expect(calls.some((c) => c.name === 'createDeployment')).toBe(true));
+    expect(calls.some((c) => c.name === 'saveBindings')).toBe(false);
+  });
+
+  it('a project on gears keeps its profiles', async () => {
+    window.history.replaceState(null, '', '/?rel.stage=environment&rel.env=e-dev');
+    render(<ReleasesScreen bridge={null} />);
+    expect(await el('[data-project-own-environments]')).toBeTruthy();
+    expect(await el('[data-environment-chosen="dev"] [data-environment-config="dev"]')).toBeTruthy();
+    expect(document.querySelector('[data-own-environment-settings]')).toBeNull();
   });
 });

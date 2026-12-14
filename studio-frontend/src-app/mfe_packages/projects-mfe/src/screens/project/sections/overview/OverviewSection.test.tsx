@@ -126,6 +126,28 @@ describe('OverviewSection', () => {
     expect(screen.getAllByRole('button', { name: 'open_ide' })).toHaveLength(1);
   });
 
+  it('shows Open IDE disabled, with the reason, where this browser may not open an IDE', () => {
+    available.value = {
+      routes: ['/projects/overview', '/projects/specs', '/space'],
+      kits: null,
+      refused: { '/space': 'construct_browser' },
+    };
+    render(<OverviewSection projectId="p1" />);
+    const button = screen.getByRole('button', { name: 'open_ide' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe('open_ide_construct_browser');
+    expect(document.querySelector('[data-ide-refused]')?.textContent).toBe('open_ide_construct_browser');
+    fireEvent.click(button);
+    expect(openScreen).not.toHaveBeenCalled();
+  });
+
+  it('keeps Open IDE enabled and says nothing where nothing is refused', () => {
+    available.value = { routes: ['/projects/overview', '/projects/specs', '/space'], kits: null };
+    render(<OverviewSection projectId="p1" />);
+    expect((screen.getByRole('button', { name: 'open_ide' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(document.querySelector('[data-ide-refused]')).toBeNull();
+  });
+
   it('lists the signals with an action only where this portal has the screen', () => {
     render(<OverviewSection projectId="p1" />);
     expect(document.querySelector('[data-attention="build"]')).toBeTruthy();
@@ -218,6 +240,30 @@ describe('OverviewSection', () => {
     render(<OverviewSection projectId="p1" />);
     expect(document.querySelector('[data-stage]')).toBeNull();
     expect(deliveryRead).not.toHaveBeenCalled();
+  });
+
+  it('shows a minimal Studio (no kit draws a path) its verdict alone, with Open IDE', () => {
+    query.mockReturnValue(
+      ok({
+        ...blocked,
+        verdict: 'on_track',
+        label: 'On track',
+        reason: 'nothing needs attention',
+        more: 0,
+        signals: [],
+        path: [],
+        stages: [],
+        next: null,
+        unread: [],
+      }),
+    );
+    render(<OverviewSection projectId="p1" />);
+    expect(screen.getByText('nothing needs attention')).toBeTruthy();
+    expect(screen.queryByText(/path/i)).toBeNull();
+    expect(document.querySelector('[data-stage]')).toBeNull();
+    expect(document.querySelector('[data-next-step]')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'open_ide' })).toHaveLength(1);
+    expect(screen.getByText('nothing_waits')).toBeTruthy();
   });
 
   it('shows a 503 as studio-mcp being down, not as an empty project', () => {

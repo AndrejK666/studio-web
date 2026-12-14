@@ -15,7 +15,6 @@ import { UnresolvedScreen } from '@/app/layout/UnresolvedScreen';
 import { KitAbsentScreen } from '@/app/layout/KitAbsentScreen';
 import { KitSlot } from '@/app/layout/KitSlot';
 import { SHELL_SLOTS } from './slots';
-import { EditorBar } from './EditorBar';
 import { MfeContentSlots } from './MfeContentSlots';
 import type { MfeBootstrapStatus } from '@/app/slices/mfeBootstrapSlice';
 
@@ -55,9 +54,7 @@ export function MfeScreenContainer() {
       ) : status === 'ready' && app.mfeRegistry ? (
         <>
           {/* Kits' panels for the screen on display (slot screen.panels), e.g. on Project › Overview. */}
-          <KitSlot slot={SHELL_SLOTS.screenPanels} direction="column" className="shrink-0 px-6 pt-4" />
-          {/* Over the editor only: Reload, Stop, the desktop hand-off. */}
-          <EditorBar />
+          <KitSlot slot={SHELL_SLOTS.screenPanels} direction="column" className="shrink-0 px-4 pt-4 min-[900px]:px-6" />
           <div className="relative min-h-0 flex-1">
             <ExtensionDomainSlot
               registry={app.mfeRegistry}

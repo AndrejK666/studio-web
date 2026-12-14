@@ -130,7 +130,7 @@ pub struct EnvironmentDto {
     #[schema(value_type = Option<String>)]
     pub registry_connection_id: Option<Uuid>,
     pub namespace_pattern: String,
-    /// `none` | `shared` | `namespace`.
+    /// `none` | `shared` | `namespace` | `off` (no database).
     pub database: String,
     /// The image of a `namespace` database; absent for the default.
     pub database_image: Option<String>,
@@ -225,6 +225,7 @@ fn database_str(d: DatabaseMode) -> &'static str {
         DatabaseMode::None => "none",
         DatabaseMode::Shared => "shared",
         DatabaseMode::Namespace => "namespace",
+        DatabaseMode::Off => "off",
     }
 }
 
@@ -297,6 +298,15 @@ pub struct ProjectEnvironmentListDto {
 }
 
 /// How a project builds (ADR-0054 §7).
+/// A list or map a client sends as `null` reads as empty, as when absent.
+fn null_as_default<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + serde::Deserialize<'de>,
+{
+    Ok(<Option<T> as serde::Deserialize>::deserialize(d)?.unwrap_or_default())
+}
+
 #[derive(Debug)]
 #[toolkit_macros::api_dto(request, response)]
 pub struct ProjectBuildDto {
@@ -304,11 +314,117 @@ pub struct ProjectBuildDto {
     /// Dockerfiles and Helm chart.
     pub kind: String,
     /// For `own`: one image per Dockerfile.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub images: Vec<OwnImageDto>,
-    /// For `own`: the chart's folder in the repository.
+    /// For `own`: the chart's folder in the repository. Absent: Studio's
+    /// default chart runs the one image as a web app (Deployment, Service,
+    /// Ingress at the binding's `host`), as `web` says.
     #[serde(default)]
     pub chart: Option<String>,
+    /// For `own` without `chart`: how the default chart runs the image.
+    #[serde(default)]
+    pub web: Option<WebAppDto>,
+    /// For `own`: keep BuildKit's state on a claim in the build namespace
+    /// between builds (layers and `RUN --mount=type=cache`); absent, each
+    /// build starts cold.
+    #[serde(default)]
+    pub cache: Option<BuildCacheDto>,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request, response)]
+pub struct WebAppDto {
+    /// The port the container listens on; `8080` by default.
+    #[serde(default)]
+    pub port: Option<u32>,
+    /// The path the probes `GET`; `/` by default.
+    #[serde(default)]
+    pub health_path: Option<String>,
+    /// Folders the container writes, each an `emptyDir` (`/data`).
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub writable_paths: Vec<String>,
+    /// The user and group it runs as, never 0; the image's when absent.
+    #[serde(default)]
+    pub run_as_user: Option<u32>,
+    /// Mount the image's filesystem read-only.
+    #[serde(default)]
+    pub read_only_root_filesystem: Option<bool>,
+    /// Requests and limits, Kubernetes quantities; `50m`/`64Mi` asked,
+    /// `500m`/`256Mi` at most by default.
+    #[serde(default)]
+    pub resources: Option<WebResourcesDto>,
+    /// Plain environment variables; secrets are configuration secrets.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub env: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request, response)]
+pub struct WebResourcesDto {
+    #[serde(default)]
+    pub cpu_request: Option<String>,
+    #[serde(default)]
+    pub memory_request: Option<String>,
+    #[serde(default)]
+    pub cpu_limit: Option<String>,
+    #[serde(default)]
+    pub memory_limit: Option<String>,
+}
+
+fn web_dto(w: super::default_chart::WebApp) -> WebAppDto {
+    WebAppDto {
+        port: Some(w.port),
+        health_path: Some(w.health_path),
+        writable_paths: w.writable_paths,
+        run_as_user: w.run_as_user,
+        read_only_root_filesystem: Some(w.read_only_root_filesystem),
+        resources: Some(WebResourcesDto {
+            cpu_request: Some(w.resources.cpu_request),
+            memory_request: Some(w.resources.memory_request),
+            cpu_limit: Some(w.resources.cpu_limit),
+            memory_limit: Some(w.resources.memory_limit),
+        }),
+        env: w.env,
+    }
+}
+
+fn web_app(w: WebAppDto) -> super::default_chart::WebApp {
+    let d = super::default_chart::WebApp::default();
+    let given =
+        |v: Option<String>, default: String| v.filter(|s| !s.trim().is_empty()).unwrap_or(default);
+    let r = w.resources.unwrap_or(WebResourcesDto {
+        cpu_request: None,
+        memory_request: None,
+        cpu_limit: None,
+        memory_limit: None,
+    });
+    super::default_chart::WebApp {
+        port: w.port.unwrap_or(d.port),
+        health_path: given(w.health_path, d.health_path),
+        writable_paths: w.writable_paths,
+        run_as_user: w.run_as_user,
+        read_only_root_filesystem: w
+            .read_only_root_filesystem
+            .unwrap_or(d.read_only_root_filesystem),
+        resources: super::default_chart::WebResources {
+            cpu_request: given(r.cpu_request, d.resources.cpu_request),
+            memory_request: given(r.memory_request, d.resources.memory_request),
+            cpu_limit: given(r.cpu_limit, d.resources.cpu_limit),
+            memory_limit: given(r.memory_limit, d.resources.memory_limit),
+        },
+        env: w.env,
+    }
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request, response)]
+pub struct BuildCacheDto {
+    /// Whole gibibytes, `10Gi`..`500Gi`; default `50Gi`.
+    #[serde(default)]
+    pub size: Option<String>,
+    /// The claim's storage class; the cluster's default when absent.
+    #[serde(default)]
+    pub storage_class: Option<String>,
 }
 
 #[derive(Debug)]
@@ -343,6 +459,101 @@ pub struct OwnImageDto {
     /// `<app>.secretKeys`.
     #[serde(default)]
     pub secret_keys_path: Option<String>,
+    /// The Dockerfile's `ARG`s (`GEAR: simple-user-settings`), passed as
+    /// `--opt build-arg:K=V`: names `[A-Z0-9_]`, values on one line.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub build_args: std::collections::BTreeMap<String, String>,
+    /// The stage of a multi-stage Dockerfile to build (`--opt target=`);
+    /// the last stage when absent.
+    #[serde(default)]
+    pub target: Option<String>,
+    /// Secrets the Dockerfile reads while it builds (`RUN
+    /// --mount=type=secret,id=npmrc`): id -> the key of a configuration
+    /// secret of the project in the environment built in (`npmrc: NPMRC`).
+    /// Only the key is named here; the value stays in credstore and reaches
+    /// BuildKit alone, as `--secret id=<id>,src=<file>`.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub build_secrets: std::collections::BTreeMap<String, String>,
+}
+
+/// An own build proposed from the project's repository (`GET
+/// /project-build/detected`): nothing is saved.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct DetectedBuildDto {
+    /// The build proposed, `kind: own`, ready to save once `required_args`
+    /// have values; absent when the repository has no Dockerfile.
+    pub build: Option<ProjectBuildDto>,
+    /// The build args the proposed Dockerfile needs a value for.
+    pub required_args: Vec<RequiredArgDto>,
+    /// Every Dockerfile found, the proposed one first.
+    pub dockerfiles: Vec<DetectedDockerfileDto>,
+    /// What could not be read or assumed, in words.
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct RequiredArgDto {
+    /// The `ARG`'s name (`SITE_ORIGIN`).
+    pub name: String,
+    /// What the Dockerfile says of it: its error when missing, else a comment.
+    pub comment: Option<String>,
+    /// The Dockerfile refuses to build without it.
+    pub enforced: bool,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct DetectedDockerfileDto {
+    /// From the repository's root.
+    pub path: String,
+    /// Its named stages: what `target` can take.
+    pub stages: Vec<String>,
+    /// The port its last stage exposes.
+    pub port: Option<u32>,
+    /// Its `USER`, as written.
+    pub user: Option<String>,
+    /// That user's numeric uid, when the file says it.
+    pub run_as_user: Option<u32>,
+    /// The path its `HEALTHCHECK` asks for.
+    pub health_path: Option<String>,
+    /// The build args it needs a value for.
+    pub required_args: Vec<RequiredArgDto>,
+}
+
+fn required_arg_dto(a: super::build_detect::RequiredArg) -> RequiredArgDto {
+    RequiredArgDto {
+        name: a.name,
+        comment: a.comment,
+        enforced: a.enforced,
+    }
+}
+
+fn detected_dto(d: super::build_detect::Detected) -> DetectedBuildDto {
+    DetectedBuildDto {
+        build: d.build.map(|b| build_dto(Some(b))),
+        required_args: d.required_args.into_iter().map(required_arg_dto).collect(),
+        dockerfiles: d
+            .dockerfiles
+            .into_iter()
+            .map(|f| DetectedDockerfileDto {
+                path: f.path,
+                stages: f.parsed.stages,
+                port: f.parsed.port,
+                user: f.parsed.user,
+                run_as_user: f.parsed.run_as_user,
+                health_path: f.parsed.health_path,
+                required_args: f
+                    .parsed
+                    .required_args
+                    .into_iter()
+                    .map(required_arg_dto)
+                    .collect(),
+            })
+            .collect(),
+        notes: d.notes,
+    }
 }
 
 fn build_dto(b: Option<super::model::OwnBuild>) -> ProjectBuildDto {
@@ -351,6 +562,8 @@ fn build_dto(b: Option<super::model::OwnBuild>) -> ProjectBuildDto {
             kind: "gears".into(),
             images: Vec::new(),
             chart: None,
+            web: None,
+            cache: None,
         },
         Some(b) => ProjectBuildDto {
             kind: "own".into(),
@@ -367,9 +580,17 @@ fn build_dto(b: Option<super::model::OwnBuild>) -> ProjectBuildDto {
                     image_path: i.values.image,
                     secret_name_path: i.values.secret_name,
                     secret_keys_path: i.values.secret_keys,
+                    build_args: i.build_args,
+                    target: i.target,
+                    build_secrets: i.build_secrets,
                 })
                 .collect(),
-            chart: Some(b.chart),
+            chart: b.chart,
+            web: b.web.map(web_dto),
+            cache: b.cache.map(|c| BuildCacheDto {
+                size: Some(c.size),
+                storage_class: c.storage_class,
+            }),
         },
     }
 }
@@ -393,9 +614,20 @@ fn own_build(r: ProjectBuildDto) -> Result<Option<super::model::OwnBuild>, Canon
                         secret_name: i.secret_name_path,
                         secret_keys: i.secret_keys_path,
                     },
+                    build_args: i.build_args,
+                    target: i.target,
+                    build_secrets: i.build_secrets,
                 })
                 .collect(),
-            chart: r.chart.unwrap_or_default(),
+            chart: r.chart,
+            web: r.web.map(web_app),
+            cache: r.cache.map(|c| super::model::BuildCache {
+                size: c
+                    .size
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "50Gi".into()),
+                storage_class: c.storage_class,
+            }),
         })),
         other => Err(StudioEnvironmentsError::invalid_argument()
             .with_constraint(format!("kind is gears or own, not '{other}'"))
@@ -446,7 +678,8 @@ pub struct EnvironmentRequest {
     #[serde(default)]
     pub namespace_pattern: Option<String>,
     /// `none` (default) | `shared` | `namespace`: a Postgres of the
-    /// product's own in the project's namespace (ADR-0048 §7).
+    /// product's own in the project's namespace (ADR-0048 §7); `off`: no
+    /// database at all.
     #[serde(default)]
     pub database: Option<String>,
     /// The image of a `namespace` database; default `pgvector/pgvector:pg18`.
@@ -509,10 +742,11 @@ fn env_input(r: EnvironmentRequest) -> Result<EnvironmentInput, CanonicalError> 
         None | Some("" | "none") => DatabaseMode::None,
         Some("shared") => DatabaseMode::Shared,
         Some("namespace") => DatabaseMode::Namespace,
+        Some("off") => DatabaseMode::Off,
         Some(other) => {
             return Err(StudioEnvironmentsError::invalid_argument()
                 .with_constraint(format!(
-                    "database is none, shared or namespace, not '{other}'"
+                    "database is none, shared, namespace or off, not '{other}'"
                 ))
                 .create());
         }
@@ -637,6 +871,39 @@ pub struct StudioBuildDto {
     pub run_id: Uuid,
     /// Where it runs.
     pub namespace: String,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct BuildRefBranchDto {
+    /// `main`, `feature/x`.
+    pub name: String,
+    /// The full SHA of its tip.
+    pub commit: String,
+    /// When its tip was committed, RFC 3339.
+    pub committed_at: Option<String>,
+    /// Its tip's subject line.
+    pub subject: Option<String>,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct BuildRefsDto {
+    /// `owner/name`.
+    pub repository: String,
+    /// The branch a build takes when none is asked for.
+    pub base_branch: String,
+    /// The ref proposed: the branch last pushed (or the one the IDE works
+    /// on) when that is not the base, else the base.
+    pub suggested: String,
+    /// The server's checkout was synced; without one, no branches.
+    pub synced: bool,
+    /// The repository's branches as the checkout last fetched them, newest
+    /// tip first, at most 100.
+    pub items: Vec<BuildRefBranchDto>,
+    /// How many branches the checkout holds; more than `items` when it
+    /// holds over 100.
+    pub total: u32,
 }
 
 #[derive(Debug)]
@@ -849,6 +1116,16 @@ fn deployment_dto(d: Deployment) -> EnvironmentDeploymentDto {
             research
                 .then(|| d.outcome.as_deref().and_then(super::failure::public_url))
                 .flatten()
+        })
+        // A cluster deploy: the address its Ingress names (deploy::app_url).
+        .or_else(|| {
+            (d.state == super::model::DeploymentState::Succeeded)
+                .then(|| {
+                    d.outcome
+                        .as_deref()
+                        .and_then(super::deploy::app_url::in_outcome)
+                })
+                .flatten()
         });
     let cause = (d.state == super::model::DeploymentState::Failed).then(|| {
         path_routes::cause_dto(super::failure::explain(
@@ -930,9 +1207,13 @@ pub struct DeployImageItem {
 pub struct CreateDeploymentRequest {
     #[schema(value_type = String)]
     pub environment_id: Uuid,
-    /// The `kubernetes` profile the chart was generated for.
+    /// The `kubernetes` profile the chart was generated for; with `build`,
+    /// the build's when absent.
+    #[serde(default)]
     pub profile: String,
-    /// The product id: the Helm release.
+    /// The product id: the Helm release; with `build`, the build's when
+    /// absent.
+    #[serde(default)]
     pub product: String,
     #[serde(default)]
     pub commit: Option<String>,
@@ -1123,6 +1404,72 @@ async fn get_project_build(
         .await
         .map_err(problem)?;
     Ok(Json(build_dto(b)))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ProjectBuildFileQuery {
+    project_id: Uuid,
+    path: String,
+}
+
+async fn get_project_build_file(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(envs): Extension<Environments>,
+    Query(q): Query<ProjectBuildFileQuery>,
+) -> ApiResult<JsonBody<ProjectBuildDto>> {
+    let text = envs
+        .0
+        .project_build_file(&ctx, q.project_id, &q.path)
+        .await
+        .map_err(problem)?;
+    let dto: ProjectBuildDto = serde_json::from_str(&text).map_err(|e| {
+        StudioEnvironmentsError::invalid_argument()
+            .with_constraint(format!("{} is not a project build: {e}", q.path.trim()))
+            .create()
+    })?;
+    Ok(Json(dto))
+}
+
+async fn get_project_build_detected(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(envs): Extension<Environments>,
+    Query(q): Query<ProjectQuery>,
+) -> ApiResult<JsonBody<DetectedBuildDto>> {
+    let d = envs
+        .0
+        .detect_project_build(&ctx, q.project_id)
+        .await
+        .map_err(problem)?;
+    Ok(Json(detected_dto(d)))
+}
+
+async fn get_project_build_refs(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(envs): Extension<Environments>,
+    Query(q): Query<ProjectQuery>,
+) -> ApiResult<JsonBody<BuildRefsDto>> {
+    let r = envs
+        .0
+        .project_build_refs(&ctx, q.project_id)
+        .await
+        .map_err(problem)?;
+    Ok(Json(BuildRefsDto {
+        repository: r.repository,
+        base_branch: r.base_branch,
+        suggested: r.suggested,
+        synced: r.synced,
+        total: total(r.total),
+        items: r
+            .branches
+            .into_iter()
+            .map(|b| BuildRefBranchDto {
+                name: b.name,
+                commit: b.commit,
+                committed_at: b.committed_at,
+                subject: b.subject,
+            })
+            .collect(),
+    }))
 }
 
 async fn update_project_build(
@@ -2236,6 +2583,74 @@ pub fn register_routes(
         .error_401(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::get("/studio-environments/v1/project-build/file")
+        .operation_id("studio_environments.get_project_build_file")
+        .summary("A project build as a file in its repository writes it")
+        .description(
+            "For `?project_id=` and `?path=` (a `.json` file from the repository's root,              e.g. `deploy/studio/project-build.json`): the file's build, read from the              server's checkout of the project's repository at its last sync, to fill a              form from. Nothing is saved or checked beyond its shape; 404 when the              repository has no such file.",
+        )
+        .tag(TAG)
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param_typed("project_id", true, "The project", "string")
+        .query_param_typed("path", true, "The file, from the repository's root", "string")
+        .handler(get_project_build_file)
+        .json_response_with_schema::<ProjectBuildDto>(openapi, StatusCode::OK, "The file's build")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::get("/studio-environments/v1/project-build/detected")
+        .operation_id("studio_environments.get_project_build_detected")
+        .summary("An own build proposed from the project's repository")
+        .description(
+            "For `?project_id=`: the project's repository read from the server's checkout at \
+             its last sync (never the provider) -- its Dockerfiles (`Dockerfile` at the root \
+             first, then one folder down, then under `deploy/`), each read for its exposed \
+             port, user, health check path, stages and the build args it declares without a \
+             default and uses, and a Helm chart folder (`Chart.yaml`) if any, else Studio's \
+             default chart. Answers the build proposed, the args it still needs values for, \
+             every Dockerfile found and notes on what could not be read. Nothing is saved.",
+        )
+        .tag(TAG)
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param_typed("project_id", true, "The project", "string")
+        .handler(get_project_build_detected)
+        .json_response_with_schema::<DetectedBuildDto>(openapi, StatusCode::OK, "The proposal")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .error_503(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::get("/studio-environments/v1/project-build/refs")
+        .operation_id("studio_environments.list_project_build_refs")
+        .summary("The refs a build of the project can take")
+        .description(
+            "For `?project_id=`: the branches of the project's repository as the server's \
+             checkout last fetched them (a sync, which a push through Studio queues), newest \
+             tip first, each with its commit, and the ref proposed -- the branch last pushed \
+             or the one the IDE works on, else the base branch. Read from the checkout, never \
+             the provider; a repository never synced answers no branches (`synced: false`). \
+             A tag or a commit is asked for by name in `POST /builds` (`ref`).",
+        )
+        .tag(TAG)
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param_typed("project_id", true, "The project", "string")
+        .handler(get_project_build_refs)
+        .json_response_with_schema::<BuildRefsDto>(openapi, StatusCode::OK, "Its refs")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     router = OperationBuilder::put("/studio-environments/v1/project-build")

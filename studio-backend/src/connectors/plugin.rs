@@ -106,6 +106,9 @@ mod github_plugin;
 #[path = "plugins/bitbucket/mod.rs"]
 mod bitbucket_plugin;
 
+#[path = "plugins/gitea/mod.rs"]
+mod gitea_plugin;
+
 // The model providers' drivers (Anthropic, OpenAI) are the assistant kit's:
 // `llm_proxy::connector_drivers`, through the connector-driver port
 // (`sdk::drivers`, ADR-0079). So is a cluster's (Kubernetes), the delivery

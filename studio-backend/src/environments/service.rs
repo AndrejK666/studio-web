@@ -130,6 +130,9 @@ pub struct Targets {
     pub environments: Vec<(Environment, String)>,
     pub bindings: Vec<Binding>,
     pub secrets: Vec<ConfigSecret>,
+    /// The project builds from its repository's own Dockerfiles and chart
+    /// (ADR-0054 §7), not from a `product.gdl` on gears.
+    pub own_build: bool,
 }
 
 /// A deploy as asked for.
@@ -327,6 +330,10 @@ fn project_name_unreadable(project: Uuid, e: anyhow::Error) -> Refusal {
          {e:#}"
     ))
 }
+
+/// The `product_file` an own build that names none is recorded with; its
+/// `prepare` never reads it.
+const OWN_BUILD_PRODUCT_FILE: &str = "product.gdl";
 
 fn no_saved_product() -> Refusal {
     Refusal::Precondition(
@@ -1182,6 +1189,178 @@ impl EnvironmentService {
             .map(|(_, b)| b)
     }
 
+    /// The text of a JSON file in the project's repository that describes
+    /// its own build (`deploy/studio/project-build.json`), read from the
+    /// server's checkout (never the provider), for the portal to fill its
+    /// form from. Only a `.json` path; nothing is saved.
+    pub async fn project_build_file(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        path: &str,
+    ) -> Result<String> {
+        self.organization_of_project(ctx, project).await?;
+        let path = path.trim().trim_start_matches("./");
+        if !model::is_repo_path(path) || !path.ends_with(".json") {
+            return Err(Refusal::Invalid(format!(
+                "'{path}' is not a .json file in the repository"
+            )));
+        }
+        let files = self
+            .hub
+            .get::<dyn crate::product::port::ProjectFiles>()
+            .map_err(|_| {
+                Refusal::Unavailable(
+                    "the project's repository is not available in this deployment".into(),
+                )
+            })?;
+        files
+            .read(ctx, &project.to_string(), path)
+            .await
+            .map_err(|e| Refusal::Invalid(format!("{e:#}")))?
+            .ok_or_else(|| {
+                Refusal::NotFound(
+                    path.to_owned(),
+                    format!("the project's repository has no {path}"),
+                )
+            })
+    }
+
+    /// An own build proposed from the project's repository as the server's
+    /// checkout holds it (never the provider): its Dockerfiles found and
+    /// read -- port, user, health check, the build args it needs -- and its
+    /// Helm chart folder, else Studio's default chart. Nothing is saved.
+    pub async fn detect_project_build(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+    ) -> Result<super::build_detect::Detected> {
+        use super::build_detect as detect;
+        self.organization_of_project(ctx, project).await?;
+        let files = self
+            .hub
+            .get::<dyn crate::product::port::ProjectFiles>()
+            .map_err(|_| {
+                Refusal::Unavailable(
+                    "the project's repository is not available in this deployment".into(),
+                )
+            })?;
+        let key = project.to_string();
+        let target = files
+            .repository(ctx, &key)
+            .await
+            .map_err(|e| Refusal::Invalid(format!("{e:#}")))?;
+        // The checkout's file list, when it can be read; else the usual places.
+        let listing = match self
+            .hub
+            .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
+        {
+            Ok(checkouts) => match checkouts.checkout_of(ctx, project, &target.repo).await {
+                Some(c) => c
+                    .files()
+                    .await
+                    .map_err(|e| {
+                        tracing::warn!(%project, error = %format!("{e:#}"), "studio-environments: the checkout's files could not be listed");
+                    })
+                    .ok(),
+                None => None,
+            },
+            Err(_) => None,
+        };
+        let (dockerfiles, charts) = match &listing {
+            Some(paths) => (
+                detect::dockerfile_candidates(paths),
+                detect::chart_candidates(paths),
+            ),
+            None => (
+                detect::PROBED_DOCKERFILES
+                    .iter()
+                    .map(|s| (*s).to_owned())
+                    .collect(),
+                Vec::new(),
+            ),
+        };
+        let mut found = Vec::new();
+        for path in dockerfiles {
+            if found.len() >= detect::MAX_DOCKERFILES {
+                break;
+            }
+            match files.read(ctx, &key, &path).await {
+                Ok(Some(text)) => found.push(detect::DetectedDockerfile {
+                    parsed: detect::parse_dockerfile(&text),
+                    path,
+                }),
+                Ok(None) => {}
+                Err(e) => return Err(Refusal::Invalid(format!("{e:#}"))),
+            }
+        }
+        let chart = match &listing {
+            Some(_) => charts.into_iter().next(),
+            None => {
+                let mut chart = None;
+                for dir in detect::PROBED_CHARTS {
+                    if let Ok(Some(_)) = files.read(ctx, &key, &format!("{dir}/Chart.yaml")).await {
+                        chart = Some((*dir).to_owned());
+                        break;
+                    }
+                }
+                chart
+            }
+        };
+        Ok(detect::propose(
+            &target.repo,
+            found,
+            chart,
+            listing.is_some(),
+        ))
+    }
+
+    /// The refs a build of the project can take: its repository's branches
+    /// as the server's checkout last fetched them, newest first, and the one
+    /// proposed (`build_refs::suggested_ref`). Read from the checkout only;
+    /// a repository never synced answers its base branch alone.
+    pub async fn project_build_refs(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+    ) -> Result<super::build_refs::BuildRefs> {
+        self.organization_of_project(ctx, project).await?;
+        let files = self
+            .hub
+            .get::<dyn crate::product::port::ProjectFiles>()
+            .map_err(|_| {
+                Refusal::Unavailable(
+                    "the project's repository is not available in this deployment".into(),
+                )
+            })?;
+        let target = files
+            .repository(ctx, &project.to_string())
+            .await
+            .map_err(|e| Refusal::Invalid(format!("{e:#}")))?;
+        let checkout = match self
+            .hub
+            .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
+        {
+            Ok(checkouts) => checkouts.checkout_of(ctx, project, &target.repo).await,
+            Err(_) => None,
+        };
+        let read = match checkout {
+            Some(c) => c
+                .branches()
+                .await
+                .map_err(|e| {
+                    tracing::warn!(%project, error = %format!("{e:#}"), "studio-environments: the checkout's branches could not be read");
+                })
+                .ok(),
+            None => None,
+        };
+        Ok(super::build_refs::build_refs(
+            target.repo,
+            target.base_branch,
+            read,
+        ))
+    }
+
     /// Say which of the organization's clusters its projects may put
     /// environments of their own on (ADR-0054 §2). Administrators only.
     pub async fn put_open_clusters(
@@ -1427,6 +1606,7 @@ impl EnvironmentService {
             environments,
             bindings: list.items,
             secrets: list.secrets,
+            own_build: list.build.is_some(),
         })
     }
 
@@ -1762,11 +1942,23 @@ impl EnvironmentService {
         let secret_keys = super::gear_overrides::injected(secret_keys, &clashes);
         Ok(Config {
             infra,
-            values: list
-                .items
-                .into_iter()
-                .find(|b| b.profile == profile && b.environment_id == env.id)
-                .and_then(|b| b.values),
+            // The binding of this profile here; an own build has one implicit
+            // profile, so its environment's binding is it whatever the
+            // binding was saved under (the portal binds `prod`, the build
+            // says `own`).
+            values: {
+                let own = list.build.is_some();
+                let mut here = list
+                    .items
+                    .into_iter()
+                    .filter(|b| b.environment_id == env.id);
+                let exact: Vec<_> = here.by_ref().collect();
+                exact
+                    .iter()
+                    .find(|b| b.profile == profile)
+                    .or_else(|| if own { exact.first() } else { None })
+                    .and_then(|b| b.values.clone())
+            },
             secret_keys,
             build_namespace: None,
             own: list.build,
@@ -2652,8 +2844,7 @@ impl EnvironmentService {
         let product_file = product_file
             .map(str::to_owned)
             .or_else(|| description.as_ref().and_then(|d| d.path.clone()))
-            .or_else(|| saved.as_ref().map(|s| s.path.clone()))
-            .ok_or_else(no_saved_product)?;
+            .or_else(|| saved.as_ref().map(|s| s.path.clone()));
         let git_ref = match &description {
             Some(_) => git_ref,
             None => git_ref.or_else(|| saved.and_then(|s| s.branch)),
@@ -2672,12 +2863,39 @@ impl EnvironmentService {
         }
         // How the project builds (ADR-0054 §7): on gears, or the
         // repository's own Dockerfiles and chart.
-        let own = self
+        let bindings = self
             .store
             .read::<BindingList>(ctx, project, BINDINGS_METADATA_TYPE)
             .await?
-            .0
-            .build;
+            .0;
+        let own = bindings.build.clone();
+        // The configuration secrets the Dockerfiles read while they build,
+        // which this environment does not set: the build would fail at its
+        // start.
+        let unset_build_secrets: Vec<String> = own
+            .as_ref()
+            .map(|o| {
+                build::build_secret_files(o)
+                    .into_iter()
+                    .map(|(_, key)| key)
+                    .filter(|key| {
+                        !bindings
+                            .secrets
+                            .iter()
+                            .any(|s| s.environment_id == env.id && s.key == *key)
+                    })
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect()
+            })
+            .unwrap_or_default();
+        // A build of the repository's own Dockerfiles reads no description:
+        // a project that never saved a product builds all the same.
+        let product_file = match (product_file, &own) {
+            (Some(f), _) => f,
+            (None, Some(_)) => OWN_BUILD_PRODUCT_FILE.to_owned(),
+            (None, None) => return Err(no_saved_product()),
+        };
         if own.is_some() && research {
             return Err(Refusal::Precondition(
                 "OWN_BUILD_NOT_IN_RESEARCH",
@@ -2861,6 +3079,18 @@ impl EnvironmentService {
                 None
             }
         };
+        if !unset_build_secrets.is_empty() {
+            refuse(Refusal::Precondition(
+                "BUILD_SECRET_NOT_SET",
+                format!(
+                    "the Dockerfiles read build secrets from configuration secrets that \
+                     environment '{}' does not set ({}): set each as a configuration secret of \
+                     the project there",
+                    env.name,
+                    unset_build_secrets.join(", ")
+                ),
+            ));
+        }
         // The product signs its people in with an IdP of its own (ADR-0062 §9).
         if let Some(d) = &description
             && let Some((code, why)) = super::preflight::platform_idp_refusal(
@@ -3047,6 +3277,7 @@ impl EnvironmentService {
             own,
             source_refs: refs.git,
             strictness: Some(env.strictness().as_str().to_owned()),
+            build_resources: build::build_resources(),
         };
         if let Ok(builds) = super::build_records::OrgBuilds::of(&self.hub, org) {
             let mut running = crate::artifact_ingest::port::BuildOutcome::running(

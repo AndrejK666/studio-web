@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from '@gears-frontx/ui-kit/dropdown-menu';
 import { Check, ChevronDown, LayoutGrid, Server, Shield } from 'lucide-react';
+import { env } from '@/app/config/env';
 import { useShellText } from '@/app/i18n/shellTranslations';
 import { useMountedExtensions } from '@/app/mfe/domainOccupancy';
 import { placementOf, resolveLevelMenu, type StudioScreenExtension } from '@/app/mfe/screenLevels';
@@ -73,7 +74,7 @@ export const ProductMenu: React.FC<ProductMenuProps> = ({ trigger = 'wordmark' }
           <img src="/brand/constructor-weave.svg" alt="" width={28} height={28} className="size-7" />
         ) : (
           <>
-            Constructor Studio
+            {env.productName}
             <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
           </>
         )}
@@ -83,7 +84,7 @@ export const ProductMenu: React.FC<ProductMenuProps> = ({ trigger = 'wordmark' }
           onClick={() => eventBus.emit('app/context/level/requested', { level: 'organization' })}
         >
           <LayoutGrid aria-hidden="true" />
-          {t('product_studio')}
+          {env.edition === 'studio' ? t('product_studio') : env.productName}
           {inStudio && <Check className="ml-auto" aria-hidden="true" />}
         </DropdownMenuItem>
         {products.map((screen) => {

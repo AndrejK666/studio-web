@@ -172,7 +172,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
       <div className="auth-column">
         <p className="auth-brand">
           <img src={PRODUCT_MARK} alt="" width={24} height={24} />
-          Constructor Studio
+          {env.productName}
         </p>
         <h1 className="auth-title">
           Open-source <span className="auth-accent">AI fabric</span> <br />

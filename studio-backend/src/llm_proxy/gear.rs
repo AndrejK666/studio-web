@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::config::LlmProxyConfig;
 use super::keys::{ConnectorKeys, CredstoreProfile, PeopleKeys, ProfileKeys};
 use super::port::ModelProviders;
-use super::providers::Providers;
+use super::providers::{ProviderConfig, Providers};
 use super::rest;
 use crate::connectors::sdk::Connectors;
 use crate::studio_session::sdk::{TenantMembership, WorkspaceAccess};
@@ -78,10 +78,23 @@ impl Gear for LlmProxyGear {
 
         // Long timeout: chat completions stream for minutes. connect_timeout
         // still keeps dead upstreams from hanging the handler.
-        let client = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(600))
-            .build()?;
+        let client_builder = || {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(600))
+        };
+        let client = client_builder().build()?;
+        let staging_client = cfg
+            .providers
+            .iter()
+            .any(ProviderConfig::staging_tls_enabled)
+            .then(|| {
+                client_builder()
+                    .danger_accept_invalid_certs(true)
+                    .redirect(reqwest::redirect::Policy::none())
+                    .build()
+            })
+            .transpose()?;
 
         // A person's profile key lives in credstore; without one, only their
         // AI connections can answer (and those need credstore too).
@@ -106,8 +119,18 @@ impl Gear for LlmProxyGear {
             .collect();
         info!(chat = ?chat, "studio-llm-proxy: providers configured; every call goes out on the caller's key");
 
+        // The model names an IDE session's agents ask for (Token Factory's
+        // allow-list): studio-session asks through its port.
+        ctx.client_hub()
+            .register::<dyn crate::studio_session::sdk::SessionModelNames>(Arc::new(
+                super::session_models::ProxySessionModels {
+                    keys: keys.clone(),
+                    providers: cfg.providers.clone(),
+                },
+            ));
         let providers = Arc::new(Providers {
             client,
+            staging_client,
             list: cfg.providers.clone(),
             keys,
             access: Arc::new(HubMembership(ctx.client_hub())),
@@ -135,13 +158,15 @@ impl toolkit::contracts::RestApiCapability for LlmProxyGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(crate::studio_session::gate_api(router));
         }
         let providers = self
             .providers
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-llm-proxy not initialized"))?
             .clone();
-        Ok(rest::register_routes(router, openapi, providers))
+        Ok(crate::studio_session::gate_api(rest::register_routes(
+            router, openapi, providers,
+        )))
     }
 }

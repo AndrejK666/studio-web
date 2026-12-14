@@ -21,6 +21,29 @@ export interface StudioRuntimeEnv {
   CONSTRUCTOR_SIGN_IN?: string;
   /** `"true"` where the realm brokers GitLab (alias `gitlab`), for the same reason. */
   GITLAB_SIGN_IN?: string;
+  /**
+   * The installation's edition, as the backend's `STUDIO_EDITION`
+   * (`studio`, `glasshouse`): it names the product in the top bar, the
+   * sign-in screen and the browser tab.
+   */
+  EDITION?: string;
+  /**
+   * `"true"` where the backend opens an IDE only in Construct Browser
+   * (`STUDIO_IDE_REQUIRES_CONSTRUCT`, `studio_session/device.rs`): the portal
+   * then offers no Open IDE in another browser instead of failing on the click.
+   */
+  IDE_REQUIRES_CONSTRUCT?: string;
+}
+
+/** The product's name per edition; an edition with none is Constructor Studio. */
+const PRODUCT_NAMES: Readonly<Record<string, string>> = {
+  studio: 'Constructor Studio',
+  glasshouse: 'Glasshouse',
+};
+
+/** The product's name for `edition`. */
+export function productNameOf(edition: string | undefined): string {
+  return PRODUCT_NAMES[(edition ?? '').trim().toLowerCase()] ?? PRODUCT_NAMES.studio;
 }
 
 declare global {
@@ -48,6 +71,21 @@ export const env = {
     const raw =
       runtime().CONSTRUCTOR_SIGN_IN ??
       (import.meta.env.VITE_CONSTRUCTOR_SIGN_IN as string | undefined);
+    return raw?.trim().toLowerCase() === 'true';
+  },
+  /** The installation's edition (`studio` unless said). */
+  get edition(): string {
+    return runtime().EDITION || (import.meta.env.VITE_EDITION as string | undefined) || 'studio';
+  },
+  /** The product's name: "Constructor Studio", or "Glasshouse" on that edition. */
+  get productName(): string {
+    return productNameOf(this.edition);
+  },
+  /** Whether the backend opens an IDE only in Construct Browser. Off unless said. */
+  get ideRequiresConstruct(): boolean {
+    const raw =
+      runtime().IDE_REQUIRES_CONSTRUCT ??
+      (import.meta.env.VITE_IDE_REQUIRES_CONSTRUCT as string | undefined);
     return raw?.trim().toLowerCase() === 'true';
   },
   /** Whether the sign-in screen offers GitLab. Off unless said, never guessed. */
